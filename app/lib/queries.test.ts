@@ -38,6 +38,8 @@ describe("auth query cache", () => {
 
     expect(first.user?.id).toBe("u1");
     expect(second.user?.id).toBe("u1");
+    expect(first.activeStudentId).toBe("s1");
+    expect(second.activeStudentId).toBe("s1");
     expect(getAuthUser).toHaveBeenCalledTimes(1);
   });
 });

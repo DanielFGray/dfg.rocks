@@ -178,6 +178,27 @@ test.describe("active-student switching parity", () => {
     await expect(page.getByText("Message from Ben")).not.toBeVisible();
   });
 
+  test("a student's sent message is not an unread message on their dashboard", async ({
+    page,
+    testing,
+  }) => {
+    await testing.login({ username: "test_teacher_parity", role: "teacher", name: "Test Teacher" });
+    await page.goto("/login");
+    const teacherId = await currentUserId(page);
+    await testing.login({ username: "test_student_unread", role: "student", name: "Test Student" });
+    await loginViaUi(page, "test_student_unread", "testpassword123");
+    await postAsActiveStudent(page, "/api/messages", {
+      recipient_id: teacherId,
+      body: "A message I sent",
+    });
+    await page.reload();
+    await expect(page.getByTestId("dashboard")).toBeVisible();
+    await expect(page.getByText("A message I sent")).not.toBeVisible();
+    await expect(page.getByText("New Messages")).not.toBeVisible();
+    await page.goto("/messages");
+    await expect(page.getByText("A message I sent")).toBeVisible();
+  });
+
   test("practice log shows only on the dashboard of the child who logged it", async ({
     page,
     testing,
