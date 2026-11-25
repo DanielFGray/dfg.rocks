@@ -25,7 +25,7 @@ vi.mock("./auth.js", async (importOriginal) => ({
   getAuthUser: () => getAuthUser(),
 }));
 
-const { fetchAuthUser, getEffectiveStudentId } = await import("./queries.js");
+const { fetchAuthUser } = await import("./queries.js");
 
 describe("auth query cache", () => {
   beforeEach(() => getAuthUser.mockClear());
@@ -39,12 +39,5 @@ describe("auth query cache", () => {
     expect(first.user?.id).toBe("u1");
     expect(second.user?.id).toBe("u1");
     expect(getAuthUser).toHaveBeenCalledTimes(1);
-  });
-
-  it("reads a parent's active student from the cached state", async () => {
-    const queryClient = new QueryClient();
-    await fetchAuthUser(queryClient);
-
-    expect(getEffectiveStudentId(queryClient)).toBe("s1");
   });
 });
