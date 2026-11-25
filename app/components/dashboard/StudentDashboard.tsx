@@ -1,9 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useQueryClient } from "@tanstack/react-query";
 import type { Message, Lesson, Material, Course, Testimonial } from "../../../shared/schemas.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
-import { practiceLogsQuery, getEffectiveStudentId } from "../../lib/queries.js";
+import { practiceLogsQuery } from "../../lib/queries.js";
 import { Button } from "../ui/Button.js";
 import { Card } from "../ui/Card.js";
 import { locationLabel } from "./helpers.js";
@@ -28,10 +27,9 @@ export function StudentDashboard({
   onRefresh: () => Promise<void>;
 }) {
   const { user, activeStudentId, activeStudent } = useAuth();
-  const queryClient = useQueryClient();
 
-  // The effective student ID for this dashboard view
-  const effectiveStudentId = activeStudentId ?? getEffectiveStudentId(queryClient);
+  // The student this view is for: the active child for a parent, the user themself otherwise
+  const effectiveStudentId = activeStudentId ?? user?.id;
   // The effective student's name (for greeting)
   const effectiveStudentName = activeStudent?.name ?? user?.name;
   const firstName = effectiveStudentName ? effectiveStudentName.split(" ")[0] : null;
