@@ -30,7 +30,7 @@ type TestingApi = {
     file_size?: number;
     is_global?: boolean;
     source_file_path?: string;
-  }): Promise<void>;
+  }): Promise<string>;
   assignMaterial(
     username: string,
     materialTitle: string,
@@ -187,6 +187,8 @@ export const test = base.extend<{ testing: TestingApi; browserErrorGuard: void }
           data,
         });
         expect(res.ok(), `testing/seed-material failed: ${await res.text()}`).toBe(true);
+        const body = (await res.json()) as { materialId: string };
+        return body.materialId;
       },
 
       async enroll(username, courseTitle) {
