@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import { withAuthContext } from "../../../server/requestDatabase.js";
 import { useState } from "react";
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
@@ -10,27 +11,29 @@ import type { Course } from "../../../shared/schemas.js";
 import { Button } from "../../components/ui/Button.js";
 import { Card } from "../../components/ui/Card.js";
 import { EmptyState } from "../../components/ui/EmptyState.js";
+import { SubscribeCallout } from "../../components/subscriptions/SubscribeCallout.js";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog.js";
 import { CourseFormModal } from "../../components/CourseFormModal.js";
 import { Main } from "../../components/ui/Container.js";
-import { serverRuntime } from "../../../server/runtime.js";
+import { runServerEffect } from "../../lib/serverEffect.js";
 import { serializeCourse } from "../../../shared/responseMappers.js";
-import { toServerFunctionPayload } from "../../lib/serverFunctionPayload.js";
-import { requireSession, resolveEffectiveStudent } from "../../lib/sessionGuards.server.js";
-import { AuthenticatedRouteService } from "../../../server/services/authenticatedRouteService.js";
+import { Sessions, resolveEffectiveStudent } from "../../../server/services/sessions.js";
+import { Courses } from "../../../server/services/courses.js";
 
 type CoursesPageData = Course[];
 
 const getCoursesPageData = createServerFn({ method: "GET" }).handler(() =>
-  serverRuntime.runPromise(
+  runServerEffect(
     Effect.gen(function* () {
-      const session = yield* requireSession(getCookie("session"));
+      const session = yield* Sessions.use((sessions) =>
+        sessions.requireSession(getCookie("session")),
+      );
       const effective = resolveEffectiveStudent(session);
       const filterStudentId = effective.isActing ? effective.studentId : undefined;
-      const data = yield* AuthenticatedRouteService.use((authenticatedRouteService) =>
-        authenticatedRouteService.courses(session.session.id, filterStudentId),
+      const data = yield* Courses.use((courseService) =>
+        courseService.courses(filterStudentId).pipe(withAuthContext(session.session.id)),
       );
-      return toServerFunctionPayload(data.map(serializeCourse)) satisfies CoursesPageData;
+      return data.map(serializeCourse) satisfies CoursesPageData;
     }),
   ),
 );
@@ -39,12 +42,12 @@ export const Route = createFileRoute("/_authed/courses/")({
   head: () => ({ meta: [{ title: "Courses | DFG Portal" }] }),
   loader: () => getCoursesPageData(),
   component: CoursesPage,
-  pendingComponent: () => <Main className="text-muted dark:text-muted-dark">Loading...</Main>,
+  pendingComponent: () => <Main className="text-muted">Loading...</Main>,
 });
 
 function CoursesPage() {
   const { isAdmin } = useAuth();
-  const courses = Route.useLoaderData() as CoursesPageData;
+  const courses = Route.useLoaderData();
 
   return isAdmin ? <AdminCourses courses={courses} /> : <StudentCourses courses={courses} />;
 }
@@ -57,7 +60,8 @@ export function AdminCourses({ courses }: { courses: readonly Course[] }) {
   const [deleteTarget, setDeleteTarget] = useState<Course | null>(null);
 
   const deleteCourseMutation = useMutation({
-    mutationFn: (id: string) => Effect.runPromise(api.admin.deleteCourse({ params: { id } })),
+    mutationFn: (id: string) =>
+      Effect.runPromise(api.coursesAdmin.deleteCourse({ params: { id } })),
     onSettled: () => {
       void router.invalidate();
     },
@@ -98,21 +102,17 @@ export function AdminCourses({ courses }: { courses: readonly Course[] }) {
             <Card key={c.id}>
               <Link to="/courses/$id" params={{ id: c.id }} className="block no-underline">
                 <div className="flex items-start justify-between">
-                  <p className="font-medium text-primary dark:text-primary-dark">{c.title}</p>
+                  <p className="font-medium text-primary">{c.title}</p>
                   <span className="ml-2 shrink-0 rounded-full bg-accent/12 px-2 py-0.5 text-xs font-semibold text-accent">
                     {c.instrument}
                   </span>
                 </div>
               </Link>
-              <div className="mt-4 flex gap-2 border-t border-overlay/6 pt-3 dark:border-overlay-dark/6">
-                <Button variant="ghost" onClick={openEditCourse(c)} className="px-3 py-1.5 text-xs">
+              <div className="mt-4 flex gap-2 border-t border-overlay/6 pt-3">
+                <Button variant="ghost" onClick={openEditCourse(c)} size="sm">
                   Edit
                 </Button>
-                <Button
-                  variant="ghost"
-                  onClick={() => setDeleteTarget(c)}
-                  className="px-3 py-1.5 text-xs text-red-600 hover:text-red-300 dark:text-red-400"
-                >
+                <Button variant="ghost" onClick={() => setDeleteTarget(c)} size="sm" tone="danger">
                   Delete
                 </Button>
               </div>
@@ -158,14 +158,14 @@ export function StudentCourses({ courses }: { courses: readonly Course[] }) {
       </div>
 
       {courses.length === 0 ? (
-        <EmptyState message="You're not enrolled in any courses yet." />
+        <SubscribeCallout message="You're not enrolled in any courses yet." />
       ) : (
         <div className="flex flex-col gap-2">
           {courses.map((c) => (
             <Link key={c.id} to="/courses/$id" params={{ id: c.id }} className="no-underline">
               <Card>
                 <div className="flex items-center justify-between">
-                  <span className="font-medium text-primary dark:text-primary-dark">{c.title}</span>
+                  <span className="font-medium text-primary">{c.title}</span>
                   <span className="rounded-full bg-accent/12 px-2.5 py-0.5 text-sm font-semibold text-accent">
                     {c.instrument}
                   </span>

@@ -1,9 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
-import { serverRuntime } from "../../server/runtime.js";
-import { AuthRouteService } from "../../server/services/authRouteService.js";
-import { SessionService } from "../../server/services/sessionService.js";
-import type { MeResponse } from "../../shared/httpApi.js";
+import { runServerEffect } from "./serverEffect.js";
+import { Auth } from "../../server/services/auth.js";
+import { Effect } from "effect";
+import { Sessions } from "../../server/services/sessions.js";
+import { withAuthContext } from "../../server/requestDatabase.js";
+import { type MeResponse, signedOutMe } from "../../shared/api/auth.js";
 
 export type AuthUser = {
   id: string;
@@ -16,14 +18,6 @@ export type AuthUser = {
 
 export type AuthState = MeResponse;
 
-const anonymousAuthState = (): AuthState => ({
-  user: null,
-  isParent: false,
-  familyStudents: [],
-  activeStudentId: null,
-  activeStudent: null,
-});
-
 function toPlainAuthState(state: AuthState): AuthState {
   const plainUser = (user: NonNullable<AuthState["user"]>) => ({
     id: user.id,
@@ -35,6 +29,7 @@ function toPlainAuthState(state: AuthState): AuthState {
   });
   return {
     user: state.user ? plainUser(state.user) : null,
+    needsOnboarding: state.needsOnboarding,
     isParent: state.isParent,
     familyStudents: state.familyStudents.map(plainUser),
     activeStudentId: state.activeStudentId,
@@ -49,18 +44,18 @@ function toPlainAuthState(state: AuthState): AuthState {
 }
 
 export const getAuthUser = createServerFn({ method: "GET" }).handler(async () => {
-  const token = getCookie("session");
-  if (!token) return JSON.stringify(anonymousAuthState());
-
-  const session = await serverRuntime.runPromise(
-    SessionService.use((sessionService) => sessionService.validateSessionToken(token)),
-  );
-  if (!session) return JSON.stringify(anonymousAuthState());
-
-  const state = await serverRuntime.runPromise(
-    AuthRouteService.use((authRouteService) =>
-      authRouteService.me(session.session.id, session.user.id, session.session.active_student_id),
-    ),
+  const state = await runServerEffect(
+    Effect.gen(function* () {
+      const session = yield* Sessions.use((service) =>
+        service.validateSessionToken(getCookie("session")),
+      );
+      if (!session) {
+        return signedOutMe;
+      }
+      return yield* Auth.use((service) =>
+        service.me(session.session.id, session.user.id, session.session.active_student_id),
+      ).pipe(withAuthContext(session.session.id));
+    }),
   );
   return JSON.stringify(toPlainAuthState(state));
 });

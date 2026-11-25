@@ -1,7 +1,8 @@
 import { PgClient, PgTypes } from "@effect/sql-pg";
 import * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
-import { Effect, Context, Config, Schedule, Layer, Duration, Result } from "effect";
+import { Effect, Context, Config, Layer, Result } from "effect";
+import { waitFor } from "./dependencies.js";
 import {
   type CompiledQuery,
   DummyDriver,
@@ -11,9 +12,6 @@ import {
   PostgresQueryCompiler,
   sql,
 } from "kysely";
-import { EventEmitter } from "node:events";
-
-EventEmitter.defaultMaxListeners = 20;
 import type { DB } from "../generated/db.js";
 
 /** Anything Kysely can compile: query builders and `sql` template expressions. */
@@ -24,7 +22,7 @@ export interface Compilable<O> {
 /**
  * Kysely builds and compiles queries; the Effect SQL client runs them. Running
  * through the client keeps queries inside Effect transactions, which
- * `withAuthContext` needs for its per-transaction `set_config`.
+ * visitor queries need for their per-transaction `set_config`.
  *
  * Kysely's own `.execute()` methods are left unusable on purpose: the driver
  * rejects every connection, so a query that bypasses `execute` fails loudly
@@ -63,6 +61,9 @@ class RejectingDriver extends DummyDriver {
  * Result codecs for the shapes the response schemas expect. The driver decodes
  * `int8` as a bigint and `time` as a bigint of microseconds by default; counts
  * and ids fit in a number, and times are compared and shown as `HH:MM:SS`.
+ * The driver decodes `date` as its `YYYY-MM-DD` text, so a calendar day never
+ * moves with the server's time zone; `dateParser` in `.kysely-codegenrc.json`
+ * types those columns as `string` to match.
  * Parameters are unaffected: untyped parameters are sent as text.
  */
 export const pgTypes = PgTypes.makeRegistry();
@@ -105,65 +106,31 @@ pgTypes.register<string>(PgTypes.OID.time, {
   },
 });
 
-// Keeps retrying while Postgres is unreachable, e.g. while the container starts.
-const connectRetrySchedule = Schedule.exponential("100 millis").pipe(
-  Schedule.jittered,
-  Schedule.tap((meta) =>
-    Effect.logInfo(
-      `Retrying database connection in ${Duration.format(meta.output)} (attempt #${meta.attempt})`,
-    ),
-  ),
-);
-
 const clientLayer = (urlKey: string) =>
   PgClient.layerFrom(
     Config.Redacted(urlKey).pipe(
       Effect.flatMap((url) => PgClient.make({ url, types: pgTypes })),
-      Effect.retry({
-        schedule: connectRetrySchedule,
-        while: (error) => error._tag === "SqlError",
-      }),
+      waitFor(`postgres (${urlKey})`),
     ),
   );
 
-const databaseLayer = <Self>(tag: Context.Key<Self, Database>) =>
-  Layer.effect(
-    tag,
-    Effect.map(SqlClient.SqlClient, (client) => new Database(client)),
+/** The API login used for transactions under the visitor role. */
+export class PgAuthDB extends Context.Service<PgAuthDB, Database>()("dfg-rocks/db/PgAuthDB", {
+  make: Effect.map(SqlClient.SqlClient, (client) => new Database(client)),
+}) {
+  static readonly layer = Layer.effect(this, this.make).pipe(
+    Layer.provide(clientLayer("AUTH_DATABASE_URL")),
   );
-
-/** The API login, which `withAuthContext` switches to the visitor role. */
-export class PgAuthDB extends Context.Service<PgAuthDB, Database>()("PgAuthDB") {
-  static Live = databaseLayer(this).pipe(Layer.provide(clientLayer("AUTH_DATABASE_URL")));
 }
-
 /** The migration login, which owns the schema and bypasses row-level security. */
-export class PgRootDB extends Context.Service<PgRootDB, Database>()("PgRootDB") {
-  // Also exposes its PgClient, so scoped services such as RealtimeService share this pool.
-  static Live = databaseLayer(this).pipe(Layer.provideMerge(clientLayer("DATABASE_URL")));
-}
-
-export const withAuthContext = Effect.fnUntraced(function* <A, E, R>(
-  sessionId: string,
-  cb: (db: Database) => Effect.Effect<A, E, R>,
-) {
-  const db = yield* PgAuthDB;
-  const databaseVisitor = yield* Config.String("DATABASE_VISITOR");
-  return yield* db.withTransaction(
-    db
-      .execute(
-        db.selectNoFrom((eb) => [
-          eb
-            .fn<void>("set_config", [sql.lit("role"), eb.val(databaseVisitor), eb.lit(true)])
-            .as("_1"),
-          eb
-            .fn<void>("set_config", [sql.lit("my.session_id"), eb.val(sessionId), eb.lit(true)])
-            .as("_2"),
-        ]),
-      )
-      .pipe(Effect.andThen(cb(db))),
+export class PgRootDB extends Context.Service<PgRootDB, Database>()("dfg-rocks/db/PgRootDB", {
+  make: Effect.map(SqlClient.SqlClient, (client) => new Database(client)),
+}) {
+  // Realtime shares this pool's SQL client.
+  static readonly layer = Layer.effect(this, this.make).pipe(
+    Layer.provideMerge(clientLayer("DATABASE_URL")),
   );
-});
+}
 
 /**
  * Queues a graphile-worker job inside the current transaction. Only the job id

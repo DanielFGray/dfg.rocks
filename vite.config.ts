@@ -1,23 +1,18 @@
 import { defineConfig } from "vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import react from "@vitejs/plugin-react";
-import { alphaTabAssetsPlugin } from "./scripts/alphaTabAssetsPlugin.js";
+import { alphaTabAssets } from "gigbag.js/vite";
 import tailwind from "@tailwindcss/vite";
 
 export default defineConfig({
   plugins: [
-    alphaTabAssetsPlugin(),
+    // Serves alphaTab's fonts, sound font and UMD script under /alphatab/, and emits its worker and
+    // audio worklet as files, so the worklet is never inlined as a data: URL (which cannot import its core).
+    alphaTabAssets(),
     tanstackStart({
       srcDirectory: "app",
     }),
     react(),
     tailwind(),
   ],
-  optimizeDeps: {
-    exclude: ["@coderline/alphatab"],
-  },
-  server: {
-    host: process.env.HOST || "127.0.0.1",
-    port: Number(process.env.VITE_PORT || process.env.PORT || "3000"),
-  },
 });

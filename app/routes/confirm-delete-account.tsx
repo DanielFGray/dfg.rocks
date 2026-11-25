@@ -1,14 +1,15 @@
 import * as S from "effect/Schema";
+import { withAuthContext } from "../../server/requestDatabase.js";
 import { createServerFn } from "@tanstack/react-start";
 import { deleteCookie, getCookie } from "@tanstack/react-start/server";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { decodeAuthState, getAuthUser } from "../lib/auth.js";
 import { Card } from "../components/ui/Card.js";
 import { TokenSearch } from "../../shared/schemas.js";
-import { serverRuntime } from "../../server/runtime.js";
+import { runServerEffect } from "../lib/serverEffect.js";
 import { HttpError } from "../../server/pgErrors.js";
-import { SessionService } from "../../server/services/sessionService.js";
-import { AuthenticatedRouteService } from "../../server/services/authenticatedRouteService.js";
+import { Sessions } from "../../server/services/sessions.js";
+import { Account } from "../../server/services/account.js";
 
 const confirmDeleteAccountAction = createServerFn({ method: "POST" })
   .validator((data) => {
@@ -19,8 +20,8 @@ const confirmDeleteAccountAction = createServerFn({ method: "POST" })
   })
   .handler(async ({ data }) => {
     const sessionToken = getCookie("session");
-    const auth = await serverRuntime.runPromise(
-      SessionService.use((sessionService) => sessionService.validateSessionToken(sessionToken)),
+    const auth = await runServerEffect(
+      Sessions.use((sessionService) => sessionService.validateSessionToken(sessionToken)),
     );
     if (!auth) {
       throw redirect({
@@ -29,18 +30,18 @@ const confirmDeleteAccountAction = createServerFn({ method: "POST" })
       });
     }
 
-    const deleted = await serverRuntime.runPromise(
-      AuthenticatedRouteService.use((authenticatedRouteService) =>
-        authenticatedRouteService.confirmDeleteAccount(auth.session.id, data.token),
+    const deleted = await runServerEffect(
+      Account.use((accountService) =>
+        accountService.confirmDeleteAccount(data.token).pipe(withAuthContext(auth.session.id)),
       ),
     );
 
     if (!deleted) {
-      throw new HttpError(400, "Invalid or expired deletion token");
+      throw new HttpError({ status: 400, message: "Invalid or expired deletion token" });
     }
 
-    await serverRuntime.runPromise(
-      SessionService.use((sessionService) => sessionService.deleteAllUserSessions(auth.user.id)),
+    await runServerEffect(
+      Sessions.use((sessionService) => sessionService.deleteAllUserSessions(auth.user.id)),
     );
     deleteCookie("session");
     throw redirect({ to: "/" });
@@ -49,7 +50,7 @@ const confirmDeleteAccountAction = createServerFn({ method: "POST" })
 export const Route = createFileRoute("/confirm-delete-account")({
   head: () => ({ meta: [{ title: "Confirm Delete Account | DFG Portal" }] }),
   validateSearch: (search: Record<string, unknown>): S.Schema.Type<typeof TokenSearch> =>
-    S.decodeUnknownSync(TokenSearch)(search),
+    S.decodeSync(TokenSearch)(search),
   loader: async () => decodeAuthState(await getAuthUser()),
   component: ConfirmDeleteAccountPage,
 });
@@ -64,7 +65,7 @@ function ConfirmDeleteAccountPage() {
         <div className="w-full max-w-md">
           <Card className="text-center">
             <h1 className="text-3xl font-bold tracking-tight">Invalid Link</h1>
-            <p className="mt-3 text-sm text-muted dark:text-muted-dark">
+            <p className="mt-3 text-sm text-muted">
               This delete-account link is missing its confirmation token.
             </p>
             <div className="mt-6 flex justify-center">
@@ -86,7 +87,7 @@ function ConfirmDeleteAccountPage() {
         <div className="w-full max-w-md">
           <Card className="text-center">
             <h1 className="text-3xl font-bold tracking-tight">Sign In Required</h1>
-            <p className="mt-3 text-sm text-muted dark:text-muted-dark">
+            <p className="mt-3 text-sm text-muted">
               Sign in to the account that requested deletion before confirming this action.
             </p>
             <div className="mt-6 flex justify-center">
@@ -113,19 +114,19 @@ function ConfirmDeleteAccountPage() {
         <Card>
           <div className="text-center">
             <h1 className="text-3xl font-bold tracking-tight">Delete Account</h1>
-            <p className="mt-3 text-sm text-muted dark:text-muted-dark">
+            <p className="mt-3 text-sm text-muted">
               You&apos;re about to permanently delete the account for{" "}
-              <span className="font-semibold text-primary dark:text-primary-dark">
+              <span className="font-semibold text-primary">
                 {user.email || user.username}
               </span>
               .
             </p>
-            <p className="mt-2 text-sm text-muted dark:text-muted-dark">
+            <p className="mt-2 text-sm text-muted">
               This action removes your access to the student portal and cannot be undone.
             </p>
           </div>
 
-          <div className="mt-6 rounded-lg border border-red-500/20 bg-red-500/5 px-4 py-4 text-sm text-muted dark:text-muted-dark">
+          <div className="mt-6 rounded-lg border border-red-500/20 bg-red-500/5 px-4 py-4 text-sm text-muted">
             <p className="font-medium text-red-600 dark:text-red-400">Before you continue</p>
             <ul className="mt-2 list-disc space-y-1 pl-5">
               <li>Your lessons, messages, and account access will be removed.</li>
@@ -137,7 +138,7 @@ function ConfirmDeleteAccountPage() {
           <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:justify-end">
             <Link
               to="/settings"
-              className="inline-flex items-center justify-center rounded-xl px-6 py-3 text-sm font-semibold text-muted transition-colors hover:bg-overlay/5 hover:text-primary dark:text-muted-dark dark:hover:bg-overlay-dark/5 dark:hover:text-primary-dark"
+              className="inline-flex items-center justify-center rounded-xl px-6 py-3 text-sm font-semibold text-muted transition-colors hover:bg-overlay/5 hover:text-primary"
             >
               Cancel
             </Link>

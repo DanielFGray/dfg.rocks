@@ -12,6 +12,7 @@ import { Tabs, TabList, Tab, TabPanel } from "../ui/Tabs.js";
 import { Modal } from "../ui/Modal.js";
 import { getErrorMessage } from "../../lib/errors.js";
 import { formatCents, dateLabel, dateTimeLabel, billStatusBadge, statusLabel } from "./helpers.js";
+import { Table, TableHead, TableFoot, Tr, Th, Td } from "../ui/Table.js";
 
 export function BillDetailView({
   bill,
@@ -25,12 +26,12 @@ export function BillDetailView({
   const [adjustOpen, setAdjustOpen] = useState(false);
 
   const issue = useMutation({
-    mutationFn: () => Effect.runPromise(api.admin.issueBill({ params: { id: bill.id } })),
+    mutationFn: () => Effect.runPromise(api.billsAdmin.issueBill({ params: { id: bill.id } })),
     onSuccess: onRefresh,
   });
 
   const cancel = useMutation({
-    mutationFn: () => Effect.runPromise(api.admin.cancelBill({ params: { id: bill.id } })),
+    mutationFn: () => Effect.runPromise(api.billsAdmin.cancelBill({ params: { id: bill.id } })),
     onSuccess: onRefresh,
   });
 
@@ -39,10 +40,8 @@ export function BillDetailView({
       <div className="mb-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold text-primary dark:text-primary-dark">
-              Bill #{bill.bill_number}
-            </h1>
-            <p className="mt-1 text-sm text-muted dark:text-muted-dark">
+            <h1 className="text-2xl font-bold text-primary">Bill #{bill.bill_number}</h1>
+            <p className="mt-1 text-sm text-muted">
               <Link
                 to="/billing/payers/$payerId"
                 params={{ payerId: bill.payer_id }}
@@ -59,19 +58,15 @@ export function BillDetailView({
       <div className="mb-6 grid gap-4 sm:grid-cols-4">
         <Card>
           <div className="p-4">
-            <p className="text-xs font-medium tracking-wide text-muted uppercase dark:text-muted-dark">
-              Subtotal
-            </p>
-            <p className="mt-1 text-lg font-bold text-primary dark:text-primary-dark">
+            <p className="text-xs font-medium tracking-wide text-muted uppercase">Subtotal</p>
+            <p className="mt-1 text-lg font-bold text-primary">
               {formatCents(bill.subtotal_cents)}
             </p>
           </div>
         </Card>
         <Card>
           <div className="p-4">
-            <p className="text-xs font-medium tracking-wide text-muted uppercase dark:text-muted-dark">
-              Discount
-            </p>
+            <p className="text-xs font-medium tracking-wide text-muted uppercase">Discount</p>
             <p className="mt-1 text-lg font-bold text-green-600 dark:text-green-400">
               {bill.discount_cents > 0 ? `-${formatCents(bill.discount_cents)}` : "—"}
             </p>
@@ -79,39 +74,27 @@ export function BillDetailView({
         </Card>
         <Card>
           <div className="p-4">
-            <p className="text-xs font-medium tracking-wide text-muted uppercase dark:text-muted-dark">
-              Tax
-            </p>
-            <p className="mt-1 text-lg font-bold text-primary dark:text-primary-dark">
+            <p className="text-xs font-medium tracking-wide text-muted uppercase">Tax</p>
+            <p className="mt-1 text-lg font-bold text-primary">
               {bill.tax_cents > 0 ? formatCents(bill.tax_cents) : "—"}
             </p>
           </div>
         </Card>
         <Card>
           <div className="p-4">
-            <p className="text-xs font-medium tracking-wide text-primary uppercase dark:text-primary-dark">
-              Total
-            </p>
-            <p className="mt-1 text-lg font-bold text-primary dark:text-primary-dark">
-              {formatCents(bill.total_cents)}
-            </p>
+            <p className="text-xs font-medium tracking-wide text-primary uppercase">Total</p>
+            <p className="mt-1 text-lg font-bold text-primary">{formatCents(bill.total_cents)}</p>
           </div>
         </Card>
       </div>
 
       <div className="mb-6 flex flex-wrap gap-2">
-        {bill.notes ? (
-          <p className="w-full text-sm text-muted dark:text-muted-dark">Notes: {bill.notes}</p>
-        ) : null}
+        {bill.notes ? <p className="w-full text-sm text-muted">Notes: {bill.notes}</p> : null}
         {bill.issued_at && (
-          <span className="text-xs text-muted dark:text-muted-dark">
-            Issued: {dateTimeLabel(bill.issued_at)}
-          </span>
+          <span className="text-xs text-muted">Issued: {dateTimeLabel(bill.issued_at)}</span>
         )}
         {bill.due_date && (
-          <span className="text-xs text-muted dark:text-muted-dark">
-            Due: {dateLabel(bill.due_date)}
-          </span>
+          <span className="text-xs text-muted">Due: {dateLabel(bill.due_date)}</span>
         )}
         {bill.paid_at && (
           <span className="text-xs text-green-600 dark:text-green-400">
@@ -130,82 +113,60 @@ export function BillDetailView({
 
         <TabPanel id="lineItems" className="mt-6">
           {bill.line_items.length === 0 ? (
-            <p className="text-sm text-muted dark:text-muted-dark">No line items.</p>
+            <p className="text-sm text-muted">No line items.</p>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-overlay/10 dark:border-overlay-dark/10">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-overlay/4 text-xs text-muted dark:bg-overlay-dark/4 dark:text-muted-dark">
+            <Table>
+              <TableHead>
+                <Th>Description</Th>
+                <Th>Type</Th>
+                <Th>Qty</Th>
+                <Th>Unit Price</Th>
+                <Th>Amount</Th>
+              </TableHead>
+              <tbody>
+                {bill.line_items.map((li) => (
+                  <Tr key={li.id}>
+                    <Td className="font-medium text-primary">{li.description}</Td>
+                    <Td className="text-muted">{statusLabel(li.line_type)}</Td>
+                    <Td>{li.quantity}</Td>
+                    <Td>{formatCents(li.unit_price_cents)}</Td>
+                    <Td className="font-medium">{formatCents(li.amount_cents)}</Td>
+                  </Tr>
+                ))}
+              </tbody>
+              <TableFoot>
+                <tr>
+                  <Td colSpan={4} className="py-2 text-right font-medium">
+                    Subtotal
+                  </Td>
+                  <Td className="py-2 font-medium">{formatCents(bill.subtotal_cents)}</Td>
+                </tr>
+                {bill.discount_cents > 0 && (
                   <tr>
-                    <th className="px-4 py-3 font-medium">Description</th>
-                    <th className="px-4 py-3 font-medium">Type</th>
-                    <th className="px-4 py-3 font-medium">Qty</th>
-                    <th className="px-4 py-3 font-medium">Unit Price</th>
-                    <th className="px-4 py-3 font-medium">Amount</th>
+                    <Td colSpan={4} className="py-2 text-right text-muted">
+                      Discount
+                    </Td>
+                    <Td className="py-2 text-green-600 dark:text-green-400">
+                      -{formatCents(bill.discount_cents)}
+                    </Td>
                   </tr>
-                </thead>
-                <tbody>
-                  {bill.line_items.map((li) => (
-                    <tr
-                      key={li.id}
-                      className="border-t border-overlay/8 dark:border-overlay-dark/8"
-                    >
-                      <td className="px-4 py-3 font-medium text-primary dark:text-primary-dark">
-                        {li.description}
-                      </td>
-                      <td className="px-4 py-3 text-muted dark:text-muted-dark">
-                        {statusLabel(li.line_type)}
-                      </td>
-                      <td className="px-4 py-3">{li.quantity}</td>
-                      <td className="px-4 py-3">{formatCents(li.unit_price_cents)}</td>
-                      <td className="px-4 py-3 font-medium">{formatCents(li.amount_cents)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot className="bg-overlay/4 text-xs dark:bg-overlay-dark/4">
+                )}
+                {bill.tax_cents > 0 && (
                   <tr>
-                    <td colSpan={4} className="px-4 py-2 text-right font-medium">
-                      Subtotal
-                    </td>
-                    <td className="px-4 py-2 font-medium">{formatCents(bill.subtotal_cents)}</td>
+                    <Td colSpan={4} className="py-2 text-right text-muted">
+                      Tax
+                    </Td>
+                    <Td className="py-2">{formatCents(bill.tax_cents)}</Td>
                   </tr>
-                  {bill.discount_cents > 0 && (
-                    <tr>
-                      <td
-                        colSpan={4}
-                        className="px-4 py-2 text-right text-muted dark:text-muted-dark"
-                      >
-                        Discount
-                      </td>
-                      <td className="px-4 py-2 text-green-600 dark:text-green-400">
-                        -{formatCents(bill.discount_cents)}
-                      </td>
-                    </tr>
-                  )}
-                  {bill.tax_cents > 0 && (
-                    <tr>
-                      <td
-                        colSpan={4}
-                        className="px-4 py-2 text-right text-muted dark:text-muted-dark"
-                      >
-                        Tax
-                      </td>
-                      <td className="px-4 py-2">{formatCents(bill.tax_cents)}</td>
-                    </tr>
-                  )}
-                  <tr>
-                    <td
-                      colSpan={4}
-                      className="px-4 py-2 text-right font-semibold text-primary dark:text-primary-dark"
-                    >
-                      Total
-                    </td>
-                    <td className="px-4 py-2 font-bold text-primary dark:text-primary-dark">
-                      {formatCents(bill.total_cents)}
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
+                )}
+                <tr>
+                  <Td colSpan={4} className="py-2 text-right font-semibold text-primary">
+                    Total
+                  </Td>
+                  <Td className="py-2 font-bold text-primary">{formatCents(bill.total_cents)}</Td>
+                </tr>
+              </TableFoot>
+            </Table>
           )}
         </TabPanel>
 
@@ -214,76 +175,58 @@ export function BillDetailView({
             <AdjustmentForm billId={bill.id} onSaved={onRefresh} />
           </div>
           {bill.adjustments.length === 0 ? (
-            <p className="text-sm text-muted dark:text-muted-dark">No adjustments.</p>
+            <p className="text-sm text-muted">No adjustments.</p>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-overlay/10 dark:border-overlay-dark/10">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-overlay/4 text-xs text-muted dark:bg-overlay-dark/4 dark:text-muted-dark">
-                  <tr>
-                    <th className="px-4 py-3 font-medium">Amount</th>
-                    <th className="px-4 py-3 font-medium">Reason</th>
-                    <th className="px-4 py-3 font-medium">Date</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {bill.adjustments.map((adj) => (
-                    <tr
-                      key={adj.id}
-                      className="border-t border-overlay/8 dark:border-overlay-dark/8"
-                    >
-                      <td className="px-4 py-3 font-medium">
-                        <span
-                          className={
-                            adj.amount_cents < 0
-                              ? "text-red-600 dark:text-red-400"
-                              : "text-green-600 dark:text-green-400"
-                          }
-                        >
-                          {adj.amount_cents < 0 ? "-" : "+"}
-                          {formatCents(Math.abs(adj.amount_cents))}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-muted dark:text-muted-dark">{adj.reason}</td>
-                      <td className="px-4 py-3 text-muted dark:text-muted-dark">
-                        {dateTimeLabel(adj.created_at)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <Table>
+              <TableHead>
+                <Th>Amount</Th>
+                <Th>Reason</Th>
+                <Th>Date</Th>
+              </TableHead>
+              <tbody>
+                {bill.adjustments.map((adj) => (
+                  <Tr key={adj.id}>
+                    <Td className="font-medium">
+                      <span
+                        className={
+                          adj.amount_cents < 0
+                            ? "text-red-600 dark:text-red-400"
+                            : "text-green-600 dark:text-green-400"
+                        }
+                      >
+                        {adj.amount_cents < 0 ? "-" : "+"}
+                        {formatCents(Math.abs(adj.amount_cents))}
+                      </span>
+                    </Td>
+                    <Td className="text-muted">{adj.reason}</Td>
+                    <Td className="text-muted">{dateTimeLabel(adj.created_at)}</Td>
+                  </Tr>
+                ))}
+              </tbody>
+            </Table>
           )}
         </TabPanel>
 
         <TabPanel id="creditApps" className="mt-6">
           {bill.credit_applications.length === 0 ? (
-            <p className="text-sm text-muted dark:text-muted-dark">No credit applications.</p>
+            <p className="text-sm text-muted">No credit applications.</p>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-overlay/10 dark:border-overlay-dark/10">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-overlay/4 text-xs text-muted dark:bg-overlay-dark/4 dark:text-muted-dark">
-                  <tr>
-                    <th className="px-4 py-3 font-medium">Amount</th>
-                    <th className="px-4 py-3 font-medium">Date</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {bill.credit_applications.map((ca) => (
-                    <tr
-                      key={ca.id}
-                      className="border-t border-overlay/8 dark:border-overlay-dark/8"
-                    >
-                      <td className="px-4 py-3 font-medium text-green-600 dark:text-green-400">
-                        -{formatCents(ca.amount_cents)}
-                      </td>
-                      <td className="px-4 py-3 text-muted dark:text-muted-dark">
-                        {dateTimeLabel(ca.created_at)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <Table>
+              <TableHead>
+                <Th>Amount</Th>
+                <Th>Date</Th>
+              </TableHead>
+              <tbody>
+                {bill.credit_applications.map((ca) => (
+                  <Tr key={ca.id}>
+                    <Td className="font-medium text-green-600 dark:text-green-400">
+                      -{formatCents(ca.amount_cents)}
+                    </Td>
+                    <Td className="text-muted">{dateTimeLabel(ca.created_at)}</Td>
+                  </Tr>
+                ))}
+              </tbody>
+            </Table>
           )}
         </TabPanel>
 
@@ -345,7 +288,7 @@ function AdjustmentForm({ billId, onSaved }: { billId: string; onSaved: () => vo
   const save = useMutation({
     mutationFn: () =>
       Effect.runPromise(
-        api.admin.adjustBill({
+        api.billsAdmin.adjustBill({
           params: { id: billId },
           payload: {
             amount_cents: Math.round(Number(amount) * 100),
@@ -363,7 +306,7 @@ function AdjustmentForm({ billId, onSaved }: { billId: string; onSaved: () => vo
   return (
     <form
       data-testid="adjust-bill-form"
-      className="flex flex-wrap items-end gap-3 rounded-lg border border-overlay/10 p-4 dark:border-overlay-dark/10"
+      className="flex flex-wrap items-end gap-3 rounded-lg border border-overlay/10 p-4"
       onSubmit={(e) => {
         e.preventDefault();
         save.mutate();
@@ -417,7 +360,7 @@ function AdjustModal({
   const save = useMutation({
     mutationFn: () =>
       Effect.runPromise(
-        api.admin.adjustBill({
+        api.billsAdmin.adjustBill({
           params: { id: billId },
           payload: {
             amount_cents: Math.round(Number(amount) * 100),
@@ -493,7 +436,7 @@ function VoidModal({
 
   const save = useMutation({
     mutationFn: () =>
-      Effect.runPromise(api.admin.voidBill({ params: { id: billId }, payload: { reason } })),
+      Effect.runPromise(api.billsAdmin.voidBill({ params: { id: billId }, payload: { reason } })),
     onSuccess: () => {
       onSaved();
       onClose();

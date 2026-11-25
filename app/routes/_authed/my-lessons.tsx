@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Effect } from "effect";
+import { withAuthContext } from "../../../server/requestDatabase.js";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
@@ -12,11 +13,11 @@ import { Button } from "../../components/ui/Button.js";
 import { Modal } from "../../components/ui/Modal.js";
 import { api } from "../../lib/api.js";
 import { getErrorMessage } from "../../lib/errors.js";
-import { serverRuntime } from "../../../server/runtime.js";
-import { AuthenticatedRouteService } from "../../../server/services/authenticatedRouteService.js";
+import { runServerEffect } from "../../lib/serverEffect.js";
+import { Lessons } from "../../../server/services/lessons.js";
 import { serializeLesson, serializeLessonNote } from "../../../shared/responseMappers.js";
-import { toServerFunctionPayload } from "../../lib/serverFunctionPayload.js";
-import { requireSession, resolveEffectiveStudent } from "../../lib/sessionGuards.server.js";
+import { formatDateTime } from "../../components/lessons/helpers.js";
+import { Sessions, resolveEffectiveStudent } from "../../../server/services/sessions.js";
 
 type MyLessonsPageData = {
   lessons: Lesson[];
@@ -24,23 +25,25 @@ type MyLessonsPageData = {
 };
 
 const getMyLessonsPageData = createServerFn({ method: "GET" }).handler(() =>
-  serverRuntime.runPromise(
+  runServerEffect(
     Effect.gen(function* () {
-      const session = yield* requireSession(getCookie("session"));
-      const authSvc = yield* AuthenticatedRouteService;
+      const session = yield* Sessions.use((sessions) =>
+        sessions.requireSession(getCookie("session")),
+      );
+      const lessonService = yield* Lessons;
 
       const effective = resolveEffectiveStudent(session);
       const filterStudentId = effective.isActing ? effective.studentId : undefined;
 
       const [lessons, notes] = yield* Effect.all([
-        authSvc.myLessons(session.session.id, { limit: 50, offset: 0 }, filterStudentId),
-        authSvc.myLessonNotesList(session.session.id, { limit: 100, offset: 0 }, filterStudentId),
-      ]);
+        lessonService.myLessons({ limit: 50, offset: 0 }, filterStudentId),
+        lessonService.myLessonNotesList({ limit: 100, offset: 0 }, filterStudentId),
+      ]).pipe(withAuthContext(session.session.id));
 
-      return toServerFunctionPayload({
+      return {
         lessons: lessons.map(serializeLesson),
         notes: notes.map(serializeLessonNote),
-      }) satisfies MyLessonsPageData;
+      } satisfies MyLessonsPageData;
     }),
   ),
 );
@@ -50,9 +53,7 @@ export const Route = createFileRoute("/_authed/my-lessons")({
   loader: () => getMyLessonsPageData(),
   component: MyLessonsPage,
   pendingComponent: () => (
-    <main className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 text-muted md:px-8 dark:text-muted-dark">
-      Loading...
-    </main>
+    <main className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 text-muted md:px-8">Loading...</main>
   ),
 });
 
@@ -81,26 +82,13 @@ const locationLabel: Record<string, string> = {
   online: "Online",
 };
 
-function formatDateTime(iso: string): string {
-  const d = new Date(iso);
-  return d.toLocaleDateString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
-function toLocalDateTimeInput(iso: string): string {
-  const date = new Date(iso);
+function toLocalDateTimeInput(date: Date): string {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
   return local.toISOString().slice(0, 16);
 }
 
 function isFutureScheduledLesson(lesson: Lesson): boolean {
-  return lesson.status === "scheduled" && new Date(lesson.scheduled_at).getTime() > Date.now();
+  return lesson.status === "scheduled" && lesson.scheduled_at.getTime() > Date.now();
 }
 
 function formatMoney(amountCents: number): string {
@@ -131,13 +119,13 @@ function PolicySummary({ policy }: { policy: LessonCancellationPolicy }) {
     <section
       data-testid="cancellation-policy"
       aria-label="Cancellation policy"
-      className="rounded-lg border border-overlay/10 bg-overlay/3 p-4 text-sm dark:border-overlay-dark/10 dark:bg-overlay-dark/3"
+      className="rounded-lg border border-overlay/10 bg-overlay/3 p-4 text-sm"
     >
-      <p className="font-semibold text-primary dark:text-primary-dark">
+      <p className="font-semibold text-primary">
         {policy.is_late ? "Late cancellation policy" : "Cancellation policy"}
       </p>
-      <p className="mt-1 text-muted dark:text-muted-dark">{outcome}</p>
-      <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-muted dark:text-muted-dark">
+      <p className="mt-1 text-muted">{outcome}</p>
+      <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-muted">
         <dt>Billing</dt>
         <dd>{policy.billing_model === "monthly_prepaid" ? "Monthly prepaid" : "Single booking"}</dd>
         <dt>Amount</dt>
@@ -157,46 +145,38 @@ function NoteSection({ note }: { note: LessonNote }) {
 
   if (!hasContent) {
     return (
-      <div className="mt-4 border-t border-overlay/5 pt-4 dark:border-overlay-dark/5">
-        <p className="text-sm text-muted dark:text-muted-dark">No details in this note.</p>
+      <div className="mt-4 border-t border-overlay/5 pt-4">
+        <p className="text-sm text-muted">No details in this note.</p>
       </div>
     );
   }
 
   return (
-    <div className="mt-4 flex flex-col gap-3 border-t border-overlay/5 pt-4 dark:border-overlay-dark/5">
+    <div className="mt-4 flex flex-col gap-3 border-t border-overlay/5 pt-4">
       {note.topics_covered ? (
         <div>
-          <p className="mb-1 text-xs font-semibold tracking-wider text-muted uppercase dark:text-muted-dark">
+          <p className="mb-1 text-xs font-semibold tracking-wider text-muted uppercase">
             Topics Covered
           </p>
-          <p className="text-sm text-primary dark:text-primary-dark">{note.topics_covered}</p>
+          <p className="text-sm text-primary">{note.topics_covered}</p>
         </div>
       ) : null}
       {note.homework ? (
         <div>
-          <p className="mb-1 text-xs font-semibold tracking-wider text-muted uppercase dark:text-muted-dark">
-            Homework
-          </p>
-          <p className="text-sm text-primary dark:text-primary-dark">{note.homework}</p>
+          <p className="mb-1 text-xs font-semibold tracking-wider text-muted uppercase">Homework</p>
+          <p className="text-sm text-primary">{note.homework}</p>
         </div>
       ) : null}
       {note.progress_observations ? (
         <div>
-          <p className="mb-1 text-xs font-semibold tracking-wider text-muted uppercase dark:text-muted-dark">
-            Progress
-          </p>
-          <p className="text-sm text-primary dark:text-primary-dark">
-            {note.progress_observations}
-          </p>
+          <p className="mb-1 text-xs font-semibold tracking-wider text-muted uppercase">Progress</p>
+          <p className="text-sm text-primary">{note.progress_observations}</p>
         </div>
       ) : null}
       {note.notes ? (
         <div>
-          <p className="mb-1 text-xs font-semibold tracking-wider text-muted uppercase dark:text-muted-dark">
-            Notes
-          </p>
-          <p className="text-sm text-primary dark:text-primary-dark">{note.notes}</p>
+          <p className="mb-1 text-xs font-semibold tracking-wider text-muted uppercase">Notes</p>
+          <p className="text-sm text-primary">{note.notes}</p>
         </div>
       ) : null}
     </div>
@@ -215,17 +195,17 @@ function MyLessonsPage() {
   const [cancellationReason, setCancellationReason] = useState("");
   const [newScheduledAt, setNewScheduledAt] = useState("");
   const [rescheduleValidationError, setRescheduleValidationError] = useState<string | null>(null);
-  const { lessons, notes } = Route.useLoaderData() as MyLessonsPageData;
+  const { lessons, notes } = Route.useLoaderData();
 
   const policyMutation = useMutation({
     mutationFn: (lessonId: string) =>
-      Effect.runPromise(api.authenticated.myLessonCancellationPolicy({ params: { id: lessonId } })),
+      Effect.runPromise(api.lessons.myLessonCancellationPolicy({ params: { id: lessonId } })),
   });
 
   const cancelMutation = useMutation({
     mutationFn: ({ lessonId, reason }: { lessonId: string; reason?: string }) =>
       Effect.runPromise(
-        api.authenticated.cancelMyLesson({
+        api.lessons.cancelMyLesson({
           params: { id: lessonId },
           payload: reason ? { reason } : {},
         }),
@@ -239,9 +219,9 @@ function MyLessonsPage() {
   });
 
   const rescheduleMutation = useMutation({
-    mutationFn: ({ lessonId, scheduledAt }: { lessonId: string; scheduledAt: string }) =>
+    mutationFn: ({ lessonId, scheduledAt }: { lessonId: string; scheduledAt: Date }) =>
       Effect.runPromise(
-        api.authenticated.rescheduleMyLesson({
+        api.lessons.rescheduleMyLesson({
           params: { id: lessonId },
           payload: { scheduled_at: scheduledAt },
         }),
@@ -304,9 +284,7 @@ function MyLessonsPage() {
       ) : (
         <div className="flex flex-col gap-3">
           {lessons.map((lesson) => {
-            const badge =
-              statusBadgeClass[lesson.status] ??
-              "bg-overlay/10 dark:bg-overlay-dark/10 text-muted dark:text-muted-dark";
+            const badge = statusBadgeClass[lesson.status] ?? "bg-overlay/10 text-muted";
             const label = statusLabel[lesson.status] ?? lesson.status;
             const location = locationLabel[lesson.location_type] ?? lesson.location_type;
             const note = noteMap.get(lesson.id);
@@ -318,14 +296,14 @@ function MyLessonsPage() {
                   <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0">
                       <div className="mb-1 flex items-center gap-3">
-                        <span className="font-semibold text-primary dark:text-primary-dark">
+                        <span className="font-semibold text-primary">
                           {formatDateTime(lesson.scheduled_at)}
                         </span>
                         <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${badge}`}>
                           {label}
                         </span>
                       </div>
-                      <p className="text-sm text-muted dark:text-muted-dark">
+                      <p className="text-sm text-muted">
                         {lesson.duration_minutes} min · {location}
                       </p>
                       {lesson.cancellation_reason ? (
@@ -338,7 +316,7 @@ function MyLessonsPage() {
                       <div className="flex shrink-0 flex-wrap justify-end gap-2">
                         <Button
                           variant="outline"
-                          className="px-3 py-1.5 text-xs"
+                          size="sm"
                           data-testid="reschedule-my-lesson"
                           onClick={() => openReschedule(lesson)}
                         >
@@ -346,7 +324,7 @@ function MyLessonsPage() {
                         </Button>
                         <Button
                           variant="danger"
-                          className="px-3 py-1.5 text-xs"
+                          size="sm"
                           data-testid="cancel-my-lesson"
                           onClick={() => openCancel(lesson)}
                         >
@@ -360,7 +338,7 @@ function MyLessonsPage() {
                       >
                         <DisclosureTrigger
                           data-testid="toggle-notes"
-                          className="shrink-0 rounded-lg px-3 py-1.5 text-xs text-violet-400 transition-colors hover:bg-overlay/5 hover:text-violet-300 data-[expanded]:text-violet-300 dark:hover:bg-overlay-dark/5"
+                          className="shrink-0 rounded-lg px-3 py-1.5 text-xs text-violet-400 transition-colors hover:bg-overlay/5 hover:text-violet-300 data-[expanded]:text-violet-300"
                         >
                           {isExpanded ? "Hide Notes" : "View Notes"}
                         </DisclosureTrigger>
@@ -368,10 +346,8 @@ function MyLessonsPage() {
                           {note ? (
                             <NoteSection note={note} />
                           ) : (
-                            <div className="mt-4 border-t border-overlay/5 pt-4 dark:border-overlay-dark/5">
-                              <p className="text-sm text-muted dark:text-muted-dark">
-                                No notes for this lesson.
-                              </p>
+                            <div className="mt-4 border-t border-overlay/5 pt-4">
+                              <p className="text-sm text-muted">No notes for this lesson.</p>
                             </div>
                           )}
                         </DisclosurePanel>
@@ -400,16 +376,13 @@ function MyLessonsPage() {
           }}
         >
           {cancelTarget ? (
-            <p className="text-sm text-muted dark:text-muted-dark">
+            <p className="text-sm text-muted">
               Cancel the lesson scheduled for {formatDateTime(cancelTarget.scheduled_at)}?
             </p>
           ) : null}
 
           {policyMutation.isPending ? (
-            <p
-              data-testid="cancellation-policy-loading"
-              className="text-sm text-muted dark:text-muted-dark"
-            >
+            <p data-testid="cancellation-policy-loading" className="text-sm text-muted">
               Loading the cancellation policy...
             </p>
           ) : null}
@@ -420,7 +393,7 @@ function MyLessonsPage() {
             </p>
           ) : null}
 
-          <label className="flex flex-col gap-1.5 text-sm font-medium text-muted dark:text-muted-dark">
+          <label className="flex flex-col gap-1.5 text-sm font-medium text-muted">
             Reason (optional)
             <textarea
               name="reason"
@@ -429,7 +402,7 @@ function MyLessonsPage() {
               maxLength={1000}
               rows={3}
               onChange={(event) => setCancellationReason(event.target.value)}
-              className="resize-y rounded-lg border border-overlay/10 bg-card px-4 py-3 text-primary outline-hidden transition-colors focus:border-accent focus:ring-1 focus:ring-accent/50 dark:border-overlay-dark/10 dark:bg-card-dark dark:text-primary-dark"
+              className="resize-y rounded-lg border border-overlay/10 bg-card px-4 py-3 text-primary outline-hidden transition-colors focus:border-accent focus:ring-1 focus:ring-accent/50"
             />
           </label>
 
@@ -472,24 +445,24 @@ function MyLessonsPage() {
             setRescheduleValidationError(null);
             rescheduleMutation.mutate({
               lessonId: rescheduleTarget.id,
-              scheduledAt: parsedDate.toISOString(),
+              scheduledAt: parsedDate,
             });
           }}
         >
-          <label className="flex flex-col gap-1.5 text-sm font-medium text-muted dark:text-muted-dark">
+          <label className="flex flex-col gap-1.5 text-sm font-medium text-muted">
             New date and time
             <input
               type="datetime-local"
               name="new_scheduled_at"
               data-testid="new-lesson-date-time"
               required
-              min={toLocalDateTimeInput(new Date().toISOString())}
+              min={toLocalDateTimeInput(new Date())}
               value={newScheduledAt}
               onChange={(event) => {
                 setNewScheduledAt(event.target.value);
                 setRescheduleValidationError(null);
               }}
-              className="rounded-lg border border-overlay/10 bg-card px-4 py-3 text-primary outline-hidden transition-colors focus:border-accent focus:ring-1 focus:ring-accent/50 dark:border-overlay-dark/10 dark:bg-card-dark dark:text-primary-dark"
+              className="rounded-lg border border-overlay/10 bg-card px-4 py-3 text-primary outline-hidden transition-colors focus:border-accent focus:ring-1 focus:ring-accent/50"
             />
           </label>
 
@@ -499,9 +472,7 @@ function MyLessonsPage() {
             </p>
           ) : null}
           {policyMutation.isPending ? (
-            <p className="text-sm text-muted dark:text-muted-dark">
-              Loading the cancellation policy...
-            </p>
+            <p className="text-sm text-muted">Loading the cancellation policy...</p>
           ) : null}
           {policyMutation.data ? <PolicySummary policy={policyMutation.data} /> : null}
           {policyMutation.isError ? (

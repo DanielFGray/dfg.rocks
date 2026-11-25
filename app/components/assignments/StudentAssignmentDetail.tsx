@@ -1,20 +1,21 @@
 import { Effect } from "effect";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useRef, useState } from "react";
+import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../lib/api.js";
 import { getErrorMessage } from "../../lib/errors.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
 import type {
   AssignedMaterial,
-  AssignmentProgress,
-  AssignmentReview,
+  AssignmentTracking,
   Material,
   PracticeLog,
 } from "../../../shared/schemas.js";
 import { findNotationTrack, formatNotationTrackLabel } from "../../../shared/notationTracks.js";
 import { MaterialPreview } from "../library/MaterialPreview.js";
+import type { StaticScore } from "gigbag.js/static";
 import { categorize } from "../library/helpers.js";
 import { Button } from "../ui/Button.js";
+import { PracticeTakes } from "./PracticeTakes.js";
 
 export function getAssignedTrackLabel(material: {
   notation_tracks: Material["notation_tracks"];
@@ -25,8 +26,7 @@ export function getAssignedTrackLabel(material: {
   return track ? formatNotationTrackLabel(track) : null;
 }
 
-export function formatDate(iso: string): string {
-  const d = new Date(iso);
+export function formatDate(d: Date): string {
   const now = new Date();
   const diffMs = now.getTime() - d.getTime();
   const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
@@ -59,7 +59,7 @@ function StarIcon({ filled }: { filled: boolean }) {
       height="18"
       viewBox="0 0 20 20"
       fill={filled ? "currentColor" : "none"}
-      className={filled ? "text-amber-400" : "text-muted/40 dark:text-muted-dark/40"}
+      className={filled ? "text-amber-400" : "text-muted/40"}
     >
       <path
         d="M10 2.5L12.318 7.196L17.5 7.949L13.75 11.603L14.635 16.761L10 14.324L5.365 16.761L6.25 11.603L2.5 7.949L7.682 7.196L10 2.5Z"
@@ -92,7 +92,7 @@ function RatingSelector({
             type="button"
             onClick={() => onChange(stars)}
             disabled={disabled}
-            className="cursor-pointer rounded-md p-1 transition-colors hover:bg-overlay/6 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-overlay-dark/6"
+            className="cursor-pointer rounded-md p-1 transition-colors hover:bg-overlay/6 disabled:cursor-not-allowed disabled:opacity-50"
             aria-label={`Rate ${stars} out of 5`}
           >
             <StarIcon filled={active} />
@@ -113,21 +113,34 @@ function StarsDisplay({ stars }: { stars: number }) {
   );
 }
 
+/**
+ * The student's listening time and self-reviews. It sits under ["assignments"], so the realtime
+ * events for progress and reviews refresh it.
+ */
+const assignmentTrackingQuery = (materialId: string) =>
+  queryOptions({
+    queryKey: ["assignments", materialId, "tracking"],
+    queryFn: () => Effect.runPromise(api.materials.assignmentTracking({ params: { materialId } })),
+  });
+
+/** Render it with `key={material.id}`, so its state starts over for each assignment. */
 export function StudentAssignmentDetail({
   material,
-  initialProgress,
-  initialReviews,
+  staticScore,
 }: {
   material: AssignedMaterial;
-  initialProgress: AssignmentProgress | null;
-  initialReviews: AssignmentReview[];
+  /** The assigned track drawn on the server; see MaterialPreview. */
+  staticScore?: StaticScore | null;
 }) {
-  const { user, isParent } = useAuth();
+  const { user, isParent, activeStudentId } = useAuth();
+  const takesStudentId = isParent ? activeStudentId : user?.id;
   const canTrackAssignments = user?.role === "student" || isParent;
   const queryClient = useQueryClient();
   const category = categorize(material.mime_type, material.original_filename);
-  const [progress, setProgress] = useState<AssignmentProgress | null>(initialProgress);
-  const [reviews, setReviews] = useState<AssignmentReview[]>(initialReviews);
+  const tracking = assignmentTrackingQuery(material.id);
+  const { data: trackingData } = useQuery({ ...tracking, enabled: canTrackAssignments });
+  const updateTracking = (update: (current: AssignmentTracking) => AssignmentTracking) =>
+    queryClient.setQueryData(tracking.queryKey, (current) => current && update(current));
   const [selectedStars, setSelectedStars] = useState<number | null>(null);
   const [durationSeconds, setDurationSeconds] = useState<number | null>(null);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
@@ -137,35 +150,17 @@ export function StudentAssignmentDetail({
   const unloggedPlaybackRef = useRef(0);
   const autoLoggedRef = useRef(false);
 
-  useEffect(() => {
-    setProgress(initialProgress);
-  }, [initialProgress]);
-
-  useEffect(() => {
-    setReviews(initialReviews);
-  }, [initialReviews]);
-
-  useEffect(() => {
-    setSelectedStars(null);
-    setDurationSeconds(null);
-    setPlaybackError(null);
-    setReviewError(null);
-    setPracticeRating(null);
-    unloggedPlaybackRef.current = 0;
-    autoLoggedRef.current = false;
-  }, [material.id]);
-
   const playbackMutation = useMutation({
     mutationFn: (seconds: number) =>
       Effect.runPromise(
-        api.authenticated.recordAssignmentPlayback({
+        api.materials.recordAssignmentPlayback({
           params: { materialId: material.id },
           payload: { seconds },
         }),
       ),
     onSuccess: (data) => {
       setPlaybackError(null);
-      setProgress(data);
+      updateTracking((current) => ({ ...current, listened_seconds: data.listened_seconds }));
     },
     onError: (error) => {
       setPlaybackError(mutationErrorMessage(error, "Failed to save playback time"));
@@ -175,7 +170,7 @@ export function StudentAssignmentDetail({
   const reviewMutation = useMutation({
     mutationFn: (stars: number) =>
       Effect.runPromise(
-        api.authenticated.createAssignmentReview({
+        api.materials.createAssignmentReview({
           params: { materialId: material.id },
           payload: { stars },
         }),
@@ -183,7 +178,7 @@ export function StudentAssignmentDetail({
     onSuccess: (data) => {
       setReviewError(null);
       setSelectedStars(null);
-      setReviews((current) => [data, ...current]);
+      updateTracking((current) => ({ ...current, reviews: [data, ...current.reviews] }));
     },
     onError: (error) => {
       setReviewError(mutationErrorMessage(error, "Failed to save self-review"));
@@ -193,7 +188,7 @@ export function StudentAssignmentDetail({
   const createLogMutation = useMutation({
     mutationFn: (durationMinutes: number) =>
       Effect.runPromise(
-        api.authenticated.createPracticeLog({
+        api.practice.createPracticeLog({
           payload: {
             material_id: material.id,
             duration_minutes: durationMinutes,
@@ -210,7 +205,7 @@ export function StudentAssignmentDetail({
   const rateLogMutation = useMutation({
     mutationFn: (rating: number) =>
       Effect.runPromise(
-        api.authenticated.ratePracticeLog({
+        api.practice.ratePracticeLog({
           payload: { material_id: material.id, rating },
         }),
       ),
@@ -235,10 +230,11 @@ export function StudentAssignmentDetail({
   const { data: practiceLogs = [] } = useQuery({
     queryKey: ["practice-logs", material.id],
     queryFn: () =>
-      Effect.runPromise(api.authenticated.practiceLogs({ query: { material_id: material.id } })),
+      Effect.runPromise(api.practice.practiceLogs({ query: { material_id: material.id } })),
   });
 
-  const listenedSeconds = progress?.listened_seconds ?? 0;
+  const listenedSeconds = trackingData?.listened_seconds ?? 0;
+  const reviews = trackingData?.reviews ?? [];
   const latestReview = reviews[0] ?? null;
   const reviewUnlocked =
     category !== "notation" ||
@@ -249,6 +245,7 @@ export function StudentAssignmentDetail({
     <>
       <MaterialPreview
         material={material}
+        staticScore={staticScore}
         notationPlayerProps={
           category === "notation"
             ? {
@@ -272,7 +269,7 @@ export function StudentAssignmentDetail({
           <p className="mt-4 text-sm text-red-600 dark:text-red-400">{playbackError}</p>
         ) : null}
 
-        <div className="flex flex-col gap-2 text-sm text-muted md:flex-row md:items-center md:justify-between md:text-right dark:text-muted-dark">
+        <div className="flex flex-col gap-2 text-sm text-muted md:flex-row md:items-center md:justify-between md:text-right">
           {latestReview
             ? `Latest ${latestReview.stars}/5 ${formatDate(latestReview.created_at)}`
             : category === "notation" && !reviewUnlocked
@@ -290,7 +287,7 @@ export function StudentAssignmentDetail({
               />
               <Button
                 variant="outline"
-                className="px-3 py-1.5 text-xs"
+                size="sm"
                 disabled={reviewMutation.isPending || selectedStars === null}
                 onClick={() => {
                   if (selectedStars === null) return;
@@ -306,7 +303,7 @@ export function StudentAssignmentDetail({
             </>
           )
         ) : (
-          <p className="mt-4 text-sm text-muted dark:text-muted-dark">
+          <p className="mt-4 text-sm text-muted">
             Self-reviews can only be recorded from the student account.
           </p>
         )}
@@ -314,23 +311,24 @@ export function StudentAssignmentDetail({
         {reviews.length === 0 ? null : (
           <div className="mt-4 flex flex-col gap-2">
             {reviews.map((review) => (
-              <div
-                key={review.id}
-                className="rounded-lg border border-overlay/6 px-3 py-3 dark:border-overlay-dark/6"
-              >
+              <div key={review.id} className="rounded-lg border border-overlay/6 px-3 py-3">
                 <div className="flex items-center justify-between gap-3">
                   <StarsDisplay stars={review.stars} />
-                  <span className="text-xs text-muted/60 dark:text-muted-dark/60">
-                    {formatDate(review.created_at)}
-                  </span>
+                  <span className="text-xs text-muted/60">{formatDate(review.created_at)}</span>
                 </div>
               </div>
             ))}
           </div>
         )}
 
+        {category === "notation" && takesStudentId ? (
+          <div className="mt-6 border-t border-overlay/6 pt-4">
+            <PracticeTakes materialId={material.id} studentId={takesStudentId} />
+          </div>
+        ) : null}
+
         {canTrackAssignments ? (
-          <div className="mt-6 border-t border-overlay/6 pt-4 dark:border-overlay-dark/6">
+          <div className="mt-6 border-t border-overlay/6 pt-4">
             <h4 className="mb-3 text-sm font-medium">Self-Assessment</h4>
             {ratingSaved ? (
               <p className="text-sm text-green-600 dark:text-green-400">Saved!</p>
@@ -347,32 +345,21 @@ export function StudentAssignmentDetail({
 
             {practiceLogs.length > 0 ? (
               <div className="mt-4 flex flex-col gap-2">
-                <h4 className="text-xs font-medium text-muted dark:text-muted-dark">
-                  Practice History
-                </h4>
+                <h4 className="text-xs font-medium text-muted">Practice History</h4>
                 {practiceLogs.map((log: PracticeLog) => (
-                  <div
-                    key={log.id}
-                    className="rounded-lg border border-overlay/6 px-3 py-2 dark:border-overlay-dark/6"
-                  >
+                  <div key={log.id} className="rounded-lg border border-overlay/6 px-3 py-2">
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2">
                         {log.rating != null ? (
                           <StarsDisplay stars={log.rating} />
                         ) : (
-                          <span className="text-xs text-muted/60 dark:text-muted-dark/60">
-                            &mdash;
-                          </span>
+                          <span className="text-xs text-muted/60">&mdash;</span>
                         )}
                         {log.duration_minutes != null ? (
-                          <span className="text-xs text-muted dark:text-muted-dark">
-                            {log.duration_minutes}m
-                          </span>
+                          <span className="text-xs text-muted">{log.duration_minutes}m</span>
                         ) : null}
                       </div>
-                      <span className="text-xs text-muted/60 dark:text-muted-dark/60">
-                        {formatDate(log.logged_at)}
-                      </span>
+                      <span className="text-xs text-muted/60">{formatDate(log.logged_at)}</span>
                     </div>
                   </div>
                 ))}

@@ -1,6 +1,7 @@
+import { runPlatform, testClient } from "./framework.js";
+import { insertSubscription } from "./subscriptionRow.js";
 import { it, expect, describe, beforeAll, afterAll, vi } from "@effect/vitest";
 import * as FileSystem from "effect/FileSystem";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
@@ -8,18 +9,19 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as HttpBody from "effect/http/HttpBody";
 import * as Cookies from "effect/http/Cookies";
-import { Effect, ManagedRuntime, Layer, Option } from "effect";
-import { Logger, consoleLogFactory } from "graphile-worker";
+import { Effect, Layer, Option, Schedule, Stream } from "effect";
+
 import pg from "pg";
-import generatePrepaidPeriodTask from "../../worker/tasks/lessons__generate_prepaid_period.js";
-import { StorageService } from "../services/storageService.js";
+import { runWorkerJob } from "../../worker/test/jobs.js";
+import { Storage } from "../services/storage.js";
+import { withAuthContext } from "../requestDatabase.js";
 import type { MonthlyPaymentStatus } from "../../shared/schemas.js";
 
 let testDb: pg.Pool;
 let adminCookie: string;
 let studentCookie: string;
 let studentId: string;
-let rt: ManagedRuntime.ManagedRuntime<any, any>;
+let rt: ReturnType<typeof testClient>;
 
 const testApplePrivateKey = "-----BEGIN PRIVATE KEY-----\\nAQAB\\n-----END PRIVATE KEY-----";
 
@@ -35,13 +37,18 @@ function forceIpv4(urlString: string): string {
   return url.toString();
 }
 
-function runPlatform<A, E>(effect: Effect.Effect<A, E, NodeServices.NodeServices>): Promise<A> {
-  return Effect.runPromise(effect.pipe(Effect.provide(NodeServices.layer)));
-}
-
 const TEST_ROOT_URL = "http://127.0.0.1:3000";
+// The server's VITE_ROOT_URL. It differs from TEST_ROOT_URL as it does in production, where
+// Traefik ends TLS and the app receives plain-HTTP requests: OAuth redirect URIs must come from
+// this value, not from the request.
+const CONFIGURED_ROOT_URL = "https://dfg.test";
 type TitledItem = { title: string };
-type SubmissionSummary = { id: string; email: string; is_read: boolean };
+type SubmissionSummary = {
+  id: string;
+  email: string;
+  is_read: boolean;
+  spam_reason: string | null;
+};
 type StudentSummary = { username: string };
 
 function makeTestRequest(
@@ -81,20 +88,17 @@ function reqEffect(
   path: string,
   opts: { body?: unknown; cookie?: string; csrf?: boolean } = {},
 ) {
-  return Effect.tryPromise(() =>
-    rt.runPromise(HttpClient.execute(makeTestRequest(method, path, opts))),
-  );
+  return Effect.tryPromise(() => rt.request(makeTestRequest(method, path, opts)));
 }
 
 function resJson(res: HttpClientResponse.HttpClientResponse): Effect.Effect<any, Error> {
-  return Effect.tryPromise(() => rt.runPromise(res.json));
+  return res.json;
 }
 
 describe("DFG Portal API", () => {
   beforeAll(async () => {
     const dbUrl = forceIpv4(requiredEnv("DATABASE_URL"));
     const authDbUrl = forceIpv4(requiredEnv("AUTH_DATABASE_URL"));
-    const viteRootUrl = forceIpv4(process.env.VITE_ROOT_URL || "http://localhost:5174");
     const adminEmail = process.env.ADMIN_EMAIL || "admin@test.com";
     const childEnv = Object.fromEntries(
       Object.entries({
@@ -104,7 +108,7 @@ describe("DFG Portal API", () => {
         NOCONFIRM: "1",
         NODE_ENV: "test",
         PORT: "0",
-        VITE_ROOT_URL: viteRootUrl,
+        VITE_ROOT_URL: CONFIGURED_ROOT_URL,
         ADMIN_EMAIL: adminEmail,
         GOOGLE_CALENDAR_CLIENT_ID: process.env.GOOGLE_CALENDAR_CLIENT_ID || "gcal-client-id",
         GOOGLE_CALENDAR_CLIENT_SECRET:
@@ -137,7 +141,7 @@ describe("DFG Portal API", () => {
       adminResult.rows[0].id,
     ]);
 
-    const { handleApiRequest } = await import("../app.js");
+    const { handleApiRequest } = await import("./apiHandler.js");
 
     const httpClient = HttpClient.make((request, url, _signal, _fiber) =>
       Effect.tryPromise({
@@ -164,9 +168,9 @@ describe("DFG Portal API", () => {
       }),
     );
 
-    rt = ManagedRuntime.make(Layer.succeed(HttpClient.HttpClient, httpClient));
+    rt = testClient(httpClient);
 
-    const adminLoginRes = await Effect.runPromise(
+    const adminLoginRes = await runPlatform(
       reqEffect("POST", "/api/login", {
         body: { id: "admin", password: "admin123" },
       }),
@@ -174,7 +178,7 @@ describe("DFG Portal API", () => {
     adminCookie = getCookie(adminLoginRes)!;
     if (!adminCookie)
       throw new Error(
-        `Admin login failed (${adminLoginRes.status}): ${await rt.runPromise(adminLoginRes.text)}`,
+        `Admin login failed (${adminLoginRes.status}): ${await rt.text(adminLoginRes)}`,
       );
 
     const studentResult = await testDb.query(
@@ -183,7 +187,7 @@ describe("DFG Portal API", () => {
     );
     studentId = studentResult.rows[0].id;
 
-    const studentLoginRes = await Effect.runPromise(
+    const studentLoginRes = await runPlatform(
       reqEffect("POST", "/api/login", {
         body: { id: "student1", password: "student123" },
       }),
@@ -191,7 +195,7 @@ describe("DFG Portal API", () => {
     studentCookie = getCookie(studentLoginRes)!;
     if (!studentCookie)
       throw new Error(
-        `Student login failed (${studentLoginRes.status}): ${await rt.runPromise(studentLoginRes.text)}`,
+        `Student login failed (${studentLoginRes.status}): ${await rt.text(studentLoginRes)}`,
       );
   }, 120_000);
 
@@ -202,9 +206,9 @@ describe("DFG Portal API", () => {
   it.effect(
     "public: health check and contact form",
     Effect.fnUntraced(function* () {
-      const health = yield* reqEffect("GET", "/api/health");
+      const health = yield* reqEffect("GET", "/healthz");
       expect(health.status).toBe(200);
-      expect(yield* resJson(health)).toEqual({ success: true });
+      expect(yield* resJson(health)).toEqual({ status: "ok", commit: expect.any(String) });
 
       const contact = yield* reqEffect("POST", "/api/contact", {
         body: {
@@ -293,6 +297,99 @@ describe("DFG Portal API", () => {
   );
 
   it.effect(
+    "auth: a magic-link login verifies no other address of the account",
+    Effect.fnUntraced(function* () {
+      const query = (sql: string, params: unknown[]) =>
+        Effect.tryPromise(() => testDb.query(sql, params));
+      const created = yield* query(
+        `select id from app_private.really_create_user('magic1', 'Magic One', null, true, 'magic1@test.com', 'magic123')`,
+        [],
+      );
+      const userId = created.rows[0].id;
+      yield* query(
+        `insert into app_public.user_emails (user_id, email) values ($1, 'not-theirs@test.com')`,
+        [userId],
+      );
+
+      const sent = yield* reqEffect("POST", "/api/magic-link", {
+        body: { email: "magic1@test.com" },
+      });
+      expect(sent.status).toBe(200);
+      const secrets = yield* query(
+        `select magic_link_token from app_private.user_secrets where user_id = $1`,
+        [userId],
+      );
+      const verified = yield* reqEffect("POST", "/api/magic-link/verify", {
+        body: { token: secrets.rows[0].magic_link_token },
+      });
+      expect(verified.status).toBe(200);
+      expect(getCookie(verified)).toBeTruthy();
+
+      const addresses = yield* query(
+        `select email, is_verified from app_public.user_emails where user_id = $1 order by email`,
+        [userId],
+      );
+      expect(addresses.rows).toEqual([
+        { email: "magic1@test.com", is_verified: true },
+        { email: "not-theirs@test.com", is_verified: false },
+      ]);
+    }),
+  );
+
+  it.effect(
+    "onboarding: a refused answer saves nothing, and a finished account cannot finish again",
+    Effect.fnUntraced(function* () {
+      const query = (sql: string, params: unknown[]) =>
+        Effect.tryPromise(() => testDb.query(sql, params));
+      const created = yield* query(
+        `select id from app_private.really_create_user('onb1', 'Onb One', null, true, 'onb1@test.com', 'onb12345')`,
+        [],
+      );
+      const userId = created.rows[0].id;
+      const login = yield* reqEffect("POST", "/api/login", {
+        body: { id: "onb1", password: "onb12345" },
+      });
+      const cookie = getCookie(login)!;
+      const me = yield* resJson(yield* reqEffect("GET", "/api/me", { cookie }));
+      expect(me.needsOnboarding).toBe(true);
+
+      const finish = (body: unknown) =>
+        reqEffect("POST", "/api/onboarding/finish", { body, cookie });
+      const profile = { background: "Saved?", instruments: [] };
+
+      const taken = yield* finish({ name: "Renamed", username: "admin", profile });
+      expect(taken.status).toBe(409);
+      const hasPassword = yield* finish({
+        name: "Renamed",
+        username: "onb1_new",
+        password: "another-pass",
+        profile,
+      });
+      expect(hasPassword.status).toBe(409);
+      const after = yield* query(
+        `select u.name, u.username, u.onboarded_at, p.user_id as profile
+           from app_public.users u left join app_public.student_profiles p on p.user_id = u.id
+          where u.id = $1`,
+        [userId],
+      );
+      expect(after.rows).toEqual([
+        { name: "Onb One", username: "onb1", onboarded_at: null, profile: null },
+      ]);
+      const oldPassword = yield* reqEffect("POST", "/api/login", {
+        body: { id: "onb1", password: "onb12345" },
+      });
+      expect(oldPassword.status).toBe(200);
+
+      const done = yield* finish({ name: "Renamed", username: "onb1_new", profile });
+      expect(done.status).toBe(200);
+      const again = yield* finish({ name: "Again", username: "onb1_again" });
+      expect(again.status).toBe(409);
+      const meAfter = yield* resJson(yield* reqEffect("GET", "/api/me", { cookie }));
+      expect(meAfter).toMatchObject({ needsOnboarding: false, user: { username: "onb1_new" } });
+    }),
+  );
+
+  it.effect(
     "auth: admin authorization follows live DB session and role state",
     Effect.fnUntraced(function* () {
       const loginRes = yield* reqEffect("POST", "/api/login", {
@@ -355,7 +452,7 @@ describe("DFG Portal API", () => {
       expect(googleLocation.searchParams.get("client_id")).toBe(process.env.GOOGLE_CLIENT_ID);
       expect(googleLocation.searchParams.get("access_type")).toBe("offline");
       expect(googleLocation.searchParams.get("redirect_uri")).toBe(
-        `${TEST_ROOT_URL}/api/oauth/google/callback`,
+        `${CONFIGURED_ROOT_URL}/api/oauth/google/callback`,
       );
       expect(googleLocation.searchParams.get("code_challenge")).toBeTruthy();
       expect(googleLocation.searchParams.get("state")).toBeTruthy();
@@ -380,7 +477,7 @@ describe("DFG Portal API", () => {
       const appleLocation = new URL(appleStart.headers["location"]!);
       expect(appleLocation.searchParams.get("client_id")).toBe(process.env.APPLE_CLIENT_ID);
       expect(appleLocation.searchParams.get("redirect_uri")).toBe(
-        `${TEST_ROOT_URL}/api/oauth/apple/callback`,
+        `${CONFIGURED_ROOT_URL}/api/oauth/apple/callback`,
       );
       expect(appleLocation.searchParams.get("response_mode")).toBe("form_post");
       expect(appleLocation.searchParams.get("state")).toBeTruthy();
@@ -417,7 +514,7 @@ describe("DFG Portal API", () => {
       expect(authUrl.searchParams.get("client_id")).toBe(process.env.GOOGLE_CALENDAR_CLIENT_ID);
       expect(authUrl.searchParams.get("access_type")).toBe("offline");
       expect(authUrl.searchParams.get("redirect_uri")).toBe(
-        `${TEST_ROOT_URL}/api/admin/gcal/callback`,
+        `${CONFIGURED_ROOT_URL}/api/admin/gcal/callback`,
       );
       expect(authUrl.searchParams.get("code_challenge")).toBeTruthy();
       expect(authUrl.searchParams.get("state")).toBeTruthy();
@@ -441,23 +538,23 @@ describe("DFG Portal API", () => {
     Effect.fnUntraced(function* () {
       const bytes = Buffer.from(`%PDF-1.4\n% dedupe test ${Date.now()}\n`);
 
-      const uploadMaterial = (title: string, filename: string, isGlobal: boolean) => {
+      const uploadMaterial = (title: string, filename: string, visibility: "global" | "course") => {
         const formData = new FormData();
         formData.append("file", new File([bytes], filename, { type: "application/pdf" }));
         formData.append("title", title);
-        formData.append("is_global", isGlobal ? "true" : "false");
+        formData.append("visibility", visibility);
         return reqEffect("POST", "/api/admin/materials/upload", {
           body: formData,
           cookie: adminCookie,
         });
       };
 
-      const firstUpload = yield* uploadMaterial("Original Title", "original-upload.pdf", true);
+      const firstUpload = yield* uploadMaterial("Original Title", "original-upload.pdf", "global");
       expect(firstUpload.status).toBe(200);
       const firstMaterial = yield* resJson(firstUpload);
       expect(firstMaterial.title).toBe("Original Title");
       expect(firstMaterial.original_filename).toBe("original-upload.pdf");
-      expect(firstMaterial.is_global).toBe(true);
+      expect(firstMaterial.visibility).toBe("global");
 
       const firstRow = (yield* Effect.tryPromise(() =>
         testDb.query(
@@ -467,12 +564,12 @@ describe("DFG Portal API", () => {
       )).rows[0];
       expect(firstRow.content_hash).toBeTruthy();
 
-      yield* StorageService.use((storageService) =>
+      yield* Storage.use((storageService) =>
         storageService.delete({
           storageBackend: firstRow.storage_backend,
           storageKey: firstRow.storage_key,
         }),
-      ).pipe(Effect.provide(StorageService.layer), Effect.provide(NodeFileSystem.layer));
+      ).pipe(Effect.provide(Storage.layer.pipe(Layer.provide(NodeFileSystem.layer))));
 
       const missingDownload = yield* reqEffect(
         "GET",
@@ -484,13 +581,17 @@ describe("DFG Portal API", () => {
         error: "Internal Server Error",
       });
 
-      const secondUpload = yield* uploadMaterial("Conflicting Title", "renamed-upload.pdf", false);
+      const secondUpload = yield* uploadMaterial(
+        "Conflicting Title",
+        "renamed-upload.pdf",
+        "course",
+      );
       expect(secondUpload.status).toBe(200);
       const secondMaterial = yield* resJson(secondUpload);
       expect(secondMaterial.id).toBe((firstMaterial as any).id);
       expect(secondMaterial.title).toBe("Original Title");
       expect(secondMaterial.original_filename).toBe("original-upload.pdf");
-      expect(secondMaterial.is_global).toBe(true);
+      expect(secondMaterial.visibility).toBe("global");
 
       const matchingRows = yield* Effect.tryPromise(() =>
         testDb.query(
@@ -500,13 +601,235 @@ describe("DFG Portal API", () => {
       );
       expect(matchingRows.rows[0]?.count).toBe(1);
       expect(
-        yield* StorageService.use((storageService) =>
+        yield* Storage.use((storageService) =>
           storageService.exists({
             storageBackend: firstRow.storage_backend,
             storageKey: firstRow.storage_key,
           }),
-        ).pipe(Effect.provide(StorageService.layer), Effect.provide(NodeFileSystem.layer)),
+        ).pipe(Effect.provide(Storage.layer.pipe(Layer.provide(NodeFileSystem.layer)))),
       ).toBe(true);
+    }),
+  );
+
+  it.effect(
+    "materials: download of a material the reader cannot read answers 404",
+    Effect.fnUntraced(function* () {
+      const formData = new FormData();
+      formData.append(
+        "file",
+        new File([Buffer.from(`%PDF-1.4\n% unreadable ${Date.now()}\n`)], "unreadable.pdf", {
+          type: "application/pdf",
+        }),
+      );
+      formData.append("title", "Unreadable Material");
+      formData.append("visibility", "course");
+      const upload = yield* reqEffect("POST", "/api/admin/materials/upload", {
+        body: formData,
+        cookie: adminCookie,
+      });
+      expect(upload.status).toBe(200);
+      const material = yield* resJson(upload);
+
+      const download = yield* reqEffect("GET", `/api/materials/${(material as any).id}/download`, {
+        cookie: studentCookie,
+      });
+      expect(download.status).toBe(404);
+      expect(yield* resJson(download)).toEqual({ error: "Material not found" });
+
+      // The admin gets the same material, so the 404 above comes from the reader's access rule
+      // and not from a material that does not exist.
+      const adminDownload = yield* reqEffect(
+        "GET",
+        `/api/materials/${(material as any).id}/download`,
+        { cookie: adminCookie },
+      );
+      expect(adminDownload.status).toBe(200);
+    }),
+  );
+
+  it.effect(
+    "courses: a parent acting as a child sees a course that the family's subscription or the child's schedule opens",
+    Effect.fnUntraced(function* () {
+      const createUser = (username: string, role: string) =>
+        Effect.tryPromise(async () => {
+          const r = await testDb.query(
+            `select id from app_private.really_create_user($1::citext, $2, null, true, $3::citext, $4)`,
+            [username, username, `${username}@test.com`, `${username}123`],
+          );
+          await testDb.query(`update app_public.users set role = $1 where id = $2`, [
+            role,
+            r.rows[0].id,
+          ]);
+          return r.rows[0].id as string;
+        });
+      // Each family has one parent (billing contact) and one child with no enrollment, so the
+      // course can open for them only through the subscription or the schedule.
+      const makeFamily = (slug: string, parentId: string, childId: string) =>
+        Effect.tryPromise(async () => {
+          const f = await testDb.query(
+            `insert into app_public.families (slug, name) values ($1::citext, $1) returning id`,
+            [slug],
+          );
+          await testDb.query(
+            `insert into app_public.family_memberships (family_id, user_id, is_owner, is_billing_contact)
+             values ($1, $2, true, true), ($1, $3, false, false)`,
+            [f.rows[0].id, parentId, childId],
+          );
+        });
+
+      const subParent = yield* createUser("subparent", "parent");
+      const subChild = yield* createUser("subchild", "student");
+      yield* makeFamily("sub-family", subParent, subChild);
+      yield* Effect.tryPromise(() =>
+        insertSubscription((text, params) => testDb.query(text, params), {
+          payerId: subParent,
+          customerId: "cus_sub",
+        }),
+      );
+
+      const schedParent = yield* createUser("schedparent", "parent");
+      const schedChild = yield* createUser("schedchild", "student");
+      yield* makeFamily("sched-family", schedParent, schedChild);
+      yield* Effect.tryPromise(() =>
+        testDb.query(
+          `with rate as (
+             insert into app_public.student_rates (student_id, rate_cents, lesson_duration_minutes, location_type)
+             values ($1, 4000, 30, 'online') returning id
+           )
+           insert into app_public.recurring_schedules
+             (student_rate_id, day_of_week, local_start_time, starts_on, active)
+           select id, 2, '16:00', (now() at time zone 'America/Chicago')::date - 30, true from rate`,
+          [schedChild],
+        ),
+      );
+
+      const courseResult = yield* Effect.tryPromise(() =>
+        testDb.query(
+          `insert into app_public.courses (title) values ('Subscription Course') returning id`,
+        ),
+      );
+      const newCourseId = courseResult.rows[0].id as string;
+
+      const coursesFor = (parent: string, child: string) =>
+        Effect.gen(function* () {
+          const login = yield* reqEffect("POST", "/api/login", {
+            body: { id: parent, password: `${parent}123` },
+          });
+          expect(login.status).toBe(200);
+          const cookie = getCookie(login)!;
+          const sw = yield* reqEffect("POST", "/api/switch-active-student", {
+            body: { student_id: child },
+            cookie,
+          });
+          expect(sw.status).toBe(200);
+          const res = yield* reqEffect("GET", "/api/courses", { cookie });
+          expect(res.status).toBe(200);
+          return (yield* resJson(res)) as Array<{ id: string }>;
+        });
+
+      expect((yield* coursesFor("subparent", subChild)).map((c) => c.id)).toContain(newCourseId);
+      expect((yield* coursesFor("schedparent", schedChild)).map((c) => c.id)).toContain(
+        newCourseId,
+      );
+    }),
+  );
+
+  it.effect(
+    "assignments: tracking shows the active child's time and self-reviews, and a review records its own student's time",
+    Effect.fnUntraced(function* () {
+      const sql = (text: string, values: unknown[] = []) =>
+        Effect.tryPromise(() => testDb.query(text, values));
+      const createUser = (username: string, role: string) =>
+        Effect.gen(function* () {
+          const created = yield* sql(
+            `select id from app_private.really_create_user($1::citext, $2, null, true, $3::citext, $4)`,
+            [username, username, `${username}@test.com`, `${username}123`],
+          );
+          const id = created.rows[0].id as string;
+          yield* sql(`update app_public.users set role = $1 where id = $2`, [role, id]);
+          return id;
+        });
+      const loginAs = (username: string) =>
+        Effect.gen(function* () {
+          const login = yield* reqEffect("POST", "/api/login", {
+            body: { id: username, password: `${username}123` },
+          });
+          expect(login.status).toBe(200);
+          return getCookie(login)!;
+        });
+
+      const parent = yield* createUser("trackparent", "parent");
+      const childA = yield* createUser("trackchilda", "student");
+      const childB = yield* createUser("trackchildb", "student");
+      const family = yield* sql(
+        `insert into app_public.families (slug, name) values ($1::citext, $2) returning id`,
+        ["track-family", "Track Family"],
+      );
+      yield* sql(
+        `insert into app_public.family_memberships (family_id, user_id, is_owner, is_billing_contact)
+         values ($1, $2, true, true), ($1, $3, false, false), ($1, $4, false, false)`,
+        [family.rows[0].id, parent, childA, childB],
+      );
+      const material = yield* sql(
+        `insert into app_public.materials (title, original_filename, storage_key, mime_type, file_size, visibility) values ($1, $2, $3, $4, $5, $6) returning id`,
+        ["Tracked Etude", "tracked.pdf", "/data/tracked.pdf", "application/pdf", 1024, "course"],
+      );
+      const materialId = material.rows[0].id as string;
+      yield* sql(
+        `insert into app_public.student_materials (student_id, material_id) values ($1, $3), ($2, $3)`,
+        [childA, childB, materialId],
+      );
+      yield* sql(
+        `insert into app_public.assignment_progress (student_id, material_id, listened_seconds)
+         values ($2, $3, 7), ($1, $3, 100)`,
+        [childA, childB, materialId],
+      );
+      yield* sql(
+        `insert into app_public.assignment_reviews (student_id, material_id, stars, listened_seconds)
+         values ($1, $3, 4, 90), ($2, $3, 2, 5)`,
+        [childA, childB, materialId],
+      );
+
+      const parentCookie = yield* loginAs("trackparent");
+      const trackingFor = (child: string) =>
+        Effect.gen(function* () {
+          const sw = yield* reqEffect("POST", "/api/switch-active-student", {
+            body: { student_id: child },
+            cookie: parentCookie,
+          });
+          expect(sw.status).toBe(200);
+          const res = yield* reqEffect("GET", `/api/assignments/${materialId}/tracking`, {
+            cookie: parentCookie,
+          });
+          expect(res.status).toBe(200);
+          return (yield* resJson(res)) as {
+            listened_seconds: number;
+            reviews: Array<{ stars: number }>;
+          };
+        });
+      const a = yield* trackingFor(childA);
+      expect(a.listened_seconds).toBe(100);
+      expect(a.reviews.map((review) => review.stars)).toEqual([4]);
+      const b = yield* trackingFor(childB);
+      expect(b.listened_seconds).toBe(7);
+      expect(b.reviews.map((review) => review.stars)).toEqual([2]);
+
+      // Child B's progress row is also visible to the family, so the review must take child A's.
+      const childCookie = yield* loginAs("trackchilda");
+      const review = yield* reqEffect("POST", `/api/assignments/${materialId}/reviews`, {
+        body: { stars: 5 },
+        cookie: childCookie,
+      });
+      expect(review.status).toBe(200);
+      expect(((yield* resJson(review)) as { listened_seconds: number }).listened_seconds).toBe(100);
+      const own = yield* reqEffect("GET", `/api/assignments/${materialId}/tracking`, {
+        cookie: childCookie,
+      });
+      expect(
+        ((yield* resJson(own)) as { reviews: Array<{ stars: number }> }).reviews.map(
+          (entry) => entry.stars,
+        ),
+      ).toEqual([5, 4]);
     }),
   );
 
@@ -544,14 +867,14 @@ describe("DFG Portal API", () => {
       ];
       const notationMat = (yield* Effect.tryPromise(() =>
         testDb.query(
-          `insert into app_public.materials (title, original_filename, storage_key, mime_type, file_size, is_global, notation_tracks) values ($1, $2, $3, $4, $5, $6, $7::jsonb) returning id`,
+          `insert into app_public.materials (title, original_filename, storage_key, mime_type, file_size, visibility, notation_tracks) values ($1, $2, $3, $4, $5, $6, $7::jsonb) returning id`,
           [
             "Etude in G",
             "etude.gp5",
             "/data/etude.gp5",
             "application/octet-stream",
             4096,
-            false,
+            "course",
             JSON.stringify(notationTracks),
           ],
         ),
@@ -669,15 +992,15 @@ describe("DFG Portal API", () => {
 
       const globalMat = (yield* Effect.tryPromise(() =>
         testDb.query(
-          `insert into app_public.materials (title, original_filename, storage_key, mime_type, file_size, is_global) values ($1, $2, $3, $4, $5, $6) returning id`,
-          ["Chord Chart", "chords.pdf", "/data/chords.pdf", "application/pdf", 12345, true],
+          `insert into app_public.materials (title, original_filename, storage_key, mime_type, file_size, visibility) values ($1, $2, $3, $4, $5, $6) returning id`,
+          ["Chord Chart", "chords.pdf", "/data/chords.pdf", "application/pdf", 12345, "global"],
         ),
       )).rows[0];
 
       const privateMat = (yield* Effect.tryPromise(() =>
         testDb.query(
-          `insert into app_public.materials (title, original_filename, storage_key, mime_type, file_size, is_global) values ($1, $2, $3, $4, $5, $6) returning id`,
-          ["Private Notes", "notes.pdf", "/data/notes.pdf", "application/pdf", 5432, false],
+          `insert into app_public.materials (title, original_filename, storage_key, mime_type, file_size, visibility) values ($1, $2, $3, $4, $5, $6) returning id`,
+          ["Private Notes", "notes.pdf", "/data/notes.pdf", "application/pdf", 5432, "course"],
         ),
       )).rows[0];
 
@@ -711,8 +1034,11 @@ describe("DFG Portal API", () => {
       const courses = yield* reqEffect("GET", "/api/courses", { cookie: studentCookie });
       expect(courses.status).toBe(200);
       const courseList = yield* resJson(courses);
-      expect(courseList).toHaveLength(1);
-      expect(courseList[0].title).toBe("Guitar 101");
+      // The enrolled course, and the free course the migrations seed, which any account reads.
+      expect(courseList.map((c: { title: string }) => c.title).sort()).toEqual([
+        "Drum rudiments",
+        "Guitar 101",
+      ]);
 
       const detail = yield* reqEffect("GET", `/api/courses/${courseId}`, { cookie: studentCookie });
       expect(detail.status).toBe(200);
@@ -744,7 +1070,10 @@ describe("DFG Portal API", () => {
 
       const empty = yield* reqEffect("GET", "/api/courses", { cookie: studentCookie });
       expect(empty.status).toBe(200);
-      expect(yield* resJson(empty)).toHaveLength(0);
+      // Only the free course is left once the enrollment ends.
+      expect((yield* resJson(empty)).map((c: { title: string }) => c.title)).toEqual([
+        "Drum rudiments",
+      ]);
 
       expect(
         (yield* reqEffect("DELETE", `/api/admin/modules/${moduleId}`, { cookie: adminCookie }))
@@ -775,10 +1104,51 @@ describe("DFG Portal API", () => {
       });
       expect(patch.status).toBe(200);
 
-      const students = yield* reqEffect("GET", "/api/admin/students", { cookie: adminCookie });
+      const students = yield* reqEffect("GET", "/api/admin/people", { cookie: adminCookie });
       expect(students.status).toBe(200);
       const studentList = (yield* resJson(students)) as StudentSummary[];
       expect(studentList.some((student) => student.username === "student1")).toBe(true);
+    }),
+  );
+
+  it.effect(
+    "admin: the submissions list leaves spam out and the spam filter shows it",
+    Effect.fnUntraced(function* () {
+      yield* Effect.tryPromise(() =>
+        testDb.query(
+          `insert into app_public.contact_submissions (name, email, instrument, format, spam_reason)
+           values ('Spam Row', 'spam-row@example.com', 'drums', 'in-person', 'proxy')`,
+        ),
+      );
+      const list = (path: string) =>
+        reqEffect("GET", path, { cookie: adminCookie }).pipe(
+          Effect.flatMap(resJson),
+          Effect.map((rows) => rows as SubmissionSummary[]),
+        );
+
+      const inbox = yield* list("/api/admin/submissions");
+      expect(inbox.some((row) => row.email === "jane@example.com")).toBe(true);
+      expect(inbox.some((row) => row.email === "spam-row@example.com")).toBe(false);
+      expect(inbox.every((row) => row.spam_reason === null)).toBe(true);
+
+      const spam = yield* list("/api/admin/submissions?spam=true");
+      expect(spam.map((row) => row.email)).toContain("spam-row@example.com");
+      expect(spam.every((row) => row.spam_reason !== null)).toBe(true);
+    }),
+  );
+
+  it.effect(
+    "public: the contact form refuses an instrument or format outside the form's options",
+    Effect.fnUntraced(function* () {
+      const base = { name: "Jane Doe", email: "bad-option@example.com" };
+      const badInstrument = yield* reqEffect("POST", "/api/contact", {
+        body: { ...base, instrument: "kazoo", format: "online" },
+      });
+      expect(badInstrument.status).toBe(400);
+      const badFormat = yield* reqEffect("POST", "/api/contact", {
+        body: { ...base, instrument: "guitar", format: "carrier-pigeon" },
+      });
+      expect(badFormat.status).toBe(400);
     }),
   );
 
@@ -930,21 +1300,10 @@ describe("DFG Portal API", () => {
         billingMonth: "2026-08-01",
       });
 
-      const workerLogger = new Logger(consoleLogFactory, { label: "test" });
-      const poolClient = Object.assign(testDb, { release: () => undefined }) as any;
-      const workerHelpers = {
-        withPgClient: async (callback: (client: typeof poolClient) => Promise<unknown>) =>
-          callback(poolClient),
-        logger: workerLogger,
-      } as any;
-      yield* Effect.promise(() =>
-        Promise.resolve(
-          generatePrepaidPeriodTask(
-            { studentId: first.student_id, billingMonth: "2026-08-01" },
-            workerHelpers,
-          ),
-        ),
-      );
+      yield* runWorkerJob("lessons__generate_prepaid_period", {
+        studentId: first.student_id,
+        billingMonth: "2026-08-01",
+      });
 
       const generated = yield* Effect.tryPromise(() =>
         testDb.query(
@@ -957,14 +1316,10 @@ describe("DFG Portal API", () => {
       );
       expect(generated.rows).toHaveLength(4);
 
-      yield* Effect.promise(() =>
-        Promise.resolve(
-          generatePrepaidPeriodTask(
-            { studentId: first.student_id, billingMonth: "2026-08-01" },
-            workerHelpers,
-          ),
-        ),
-      );
+      yield* runWorkerJob("lessons__generate_prepaid_period", {
+        studentId: first.student_id,
+        billingMonth: "2026-08-01",
+      });
       const generatedAgain = yield* Effect.tryPromise(() =>
         testDb.query(
           `select count(*)::integer as count
@@ -1150,6 +1505,55 @@ describe("DFG Portal API", () => {
   );
 
   it.effect(
+    "a removal that leaves a student without a parent billing contact answers 409 with the SQL message",
+    Effect.fnUntraced(function* () {
+      const makeUser = (username: string, role: string) =>
+        Effect.tryPromise(async () => {
+          const result = await testDb.query(
+            `select * from app_private.really_create_user($1::citext, $2, null, true, $3::citext, $4)`,
+            [username, username, `${username}@test.com`, `${username}123`],
+          );
+          await testDb.query(`update app_public.users set role = $1 where id = $2`, [
+            role,
+            result.rows[0].id,
+          ]);
+          return result.rows[0].id as string;
+        });
+      const ownerId = yield* makeUser("bc_api_owner", "admin");
+      const guardianId = yield* makeUser("bc_api_parent", "parent");
+      const kidId = yield* makeUser("bc_api_kid", "student");
+
+      const familyId = yield* Effect.tryPromise(async () => {
+        const family = await testDb.query(
+          `insert into app_public.families (slug, name) values ('bc-api-family', 'Billing API Family') returning id`,
+        );
+        await testDb.query(
+          `insert into app_public.family_memberships (family_id, user_id, is_owner, is_billing_contact)
+           values ($1, $2, true, false), ($1, $3, false, true), ($1, $4, false, false)`,
+          [family.rows[0].id, ownerId, guardianId, kidId],
+        );
+        return family.rows[0].id as string;
+      });
+      expect(familyId).toBeTruthy();
+
+      const login = yield* reqEffect("POST", "/api/login", {
+        body: { id: "bc_api_owner", password: "bc_api_owner123" },
+      });
+      expect(login.status).toBe(200);
+      const cookie = getCookie(login)!;
+
+      const remove = yield* reqEffect("POST", "/api/family/remove-member", {
+        body: { user_id: guardianId },
+        cookie,
+      });
+      expect(remove.status).toBe(409);
+      expect(yield* resJson(remove)).toEqual({
+        error: "A family needs a parent as its billing contact before it can have students",
+      });
+    }),
+  );
+
+  it.effect(
     "effective-student: parent acts as selected child for writes and reads",
     Effect.fnUntraced(function* () {
       const parentResult = yield* Effect.tryPromise(() =>
@@ -1196,7 +1600,7 @@ describe("DFG Portal API", () => {
 
       yield* Effect.tryPromise(() =>
         testDb.query(
-          `insert into app_public.family_memberships (family_id, user_id, is_owner) values ($1, $2, true), ($1, $3, false)`,
+          `insert into app_public.family_memberships (family_id, user_id, is_owner, is_billing_contact) values ($1, $2, true, true), ($1, $3, false, false)`,
           [familyId, parentId, childId],
         ),
       );
@@ -1207,6 +1611,16 @@ describe("DFG Portal API", () => {
       expect(parentLoginRes.status).toBe(200);
       const parentCookie = getCookie(parentLoginRes)!;
       expect(parentCookie).toBeTruthy();
+
+      const createChild = yield* reqEffect("POST", "/api/create-child", {
+        body: { name: "New Child" },
+        cookie: parentCookie,
+      });
+      expect(createChild.status).toBe(200);
+      const createdChild: { id: string } = yield* resJson(createChild);
+      const afterCreate = yield* reqEffect("GET", "/api/me", { cookie: parentCookie });
+      const afterCreateMe = yield* resJson(afterCreate);
+      expect(afterCreateMe.activeStudentId).toBe(createdChild.id);
 
       const setActive = yield* reqEffect("POST", "/api/switch-active-student", {
         body: { student_id: childId },
@@ -1227,13 +1641,15 @@ describe("DFG Portal API", () => {
           cookieIdFromToken(parentCookie),
         ]),
       );
-      const [{ serverRuntime }, { AuthRouteService }] = yield* Effect.promise(() =>
-        Promise.all([import("../runtime.js"), import("../services/authRouteService.js")]),
+      const [{ runApiEffect }, { Auth }] = yield* Effect.promise(() =>
+        Promise.all([import("./apiHandler.js"), import("../services/auth.js")]),
       );
       const directMe = yield* Effect.promise(() =>
-        serverRuntime.runPromise(
-          AuthRouteService.use((authRouteService) =>
-            authRouteService.me(sessionResult.rows[0].id, parentId, childId),
+        runApiEffect(
+          Auth.use((authService) =>
+            authService
+              .me(sessionResult.rows[0].id, parentId, childId)
+              .pipe(withAuthContext(sessionResult.rows[0].id)),
           ),
         ),
       );
@@ -1242,14 +1658,14 @@ describe("DFG Portal API", () => {
       const notationTracks = [{ index: 0, name: "Piano", short_name: "Pno", is_percussion: false }];
       const material = yield* Effect.tryPromise(() =>
         testDb.query(
-          `insert into app_public.materials (title, original_filename, storage_key, mime_type, file_size, is_global, notation_tracks) values ($1, $2, $3, $4, $5, $6, $7::jsonb) returning id`,
+          `insert into app_public.materials (title, original_filename, storage_key, mime_type, file_size, visibility, notation_tracks) values ($1, $2, $3, $4, $5, $6, $7::jsonb) returning id`,
           [
             "Twinkle Twinkle",
             "twinkle.gp5",
             "/data/twinkle.gp5",
             "application/octet-stream",
             2048,
-            false,
+            "course",
             JSON.stringify(notationTracks),
           ],
         ),
@@ -1355,6 +1771,388 @@ describe("DFG Portal API", () => {
       yield* Effect.tryPromise(() =>
         testDb.query("delete from app_public.users where id = $1", [parentId]),
       );
+    }),
+  );
+  it.live(
+    "delivers a change to the signed-in user it concerns over /api/events",
+    () =>
+      Effect.gen(function* () {
+        const { handleApiRequest } = yield* Effect.promise(() => import("./apiHandler.js"));
+        const res = yield* Effect.promise(() =>
+          handleApiRequest(
+            new Request(`${TEST_ROOT_URL}/api/events`, {
+              headers: { Cookie: `session=${studentCookie}` },
+            }),
+          ),
+        );
+        expect(res.status).toBe(200);
+        const body = res.body;
+        if (body === null) return yield* Effect.die("the events response has no body");
+
+        const firstMessage = Stream.fromReadableStream({
+          evaluate: () => body,
+          onError: (cause) => cause,
+        }).pipe(
+          Stream.decodeText,
+          Stream.filter((chunk) => chunk.startsWith("data: ")),
+          Stream.runHead,
+        );
+        // The stream subscribes when it is first read, so the change is written until one arrives.
+        const writeChange = Effect.promise(() =>
+          testDb.query(
+            `insert into app_private.realtime_events (topic, event, subject) values ('rt:messages', 'insert', $1)`,
+            [studentId],
+          ),
+        ).pipe(Effect.repeat(Schedule.spaced("200 millis")));
+
+        const message = yield* Effect.raceFirst(
+          firstMessage,
+          writeChange.pipe(Effect.andThen(Effect.never)),
+        ).pipe(Effect.timeout("10 seconds"));
+        expect(message).toStrictEqual(
+          Option.some(
+            `data: ${JSON.stringify({ event: "insert", subject: studentId, queryKeys: [["messages"]] })}\n\n`,
+          ),
+        );
+      }),
+    30_000,
+  );
+
+  it.effect(
+    "serves family billing only to the family that pays it",
+    () =>
+      Effect.gen(function* () {
+        const query = (text: string, values: ReadonlyArray<unknown>) =>
+          Effect.promise(() => testDb.query(text, [...values]));
+        const makeUser = Effect.fn(function* (username: string, role: string) {
+          const created = yield* query(
+            `select id from app_private.really_create_user($1::citext, $2, null, true, $3::citext, $4)`,
+            [username, username, `${username}@test.com`, `${username}123`],
+          );
+          const id: string = created.rows[0].id;
+          yield* query(`update app_public.users set role = $1 where id = $2`, [role, id]);
+          const login = yield* reqEffect("POST", "/api/login", {
+            body: { id: username, password: `${username}123` },
+          });
+          return { id, cookie: getCookie(login) ?? "" };
+        });
+        const makeFamily = Effect.fn(function* (slug: string, payerId: string) {
+          const family = yield* query(
+            `insert into app_public.families (slug, name) values ($1, $2) returning id`,
+            [slug, slug],
+          );
+          yield* query(
+            `insert into app_public.family_memberships (family_id, user_id, is_owner, is_billing_contact) values ($1, $2, true, true)`,
+            [family.rows[0].id, payerId],
+          );
+        });
+
+        const payer = yield* makeUser("fam_http_payer", "parent");
+        const otherPayer = yield* makeUser("fam_http_other", "parent");
+        const teacher = yield* makeUser("fam_http_teacher", "teacher");
+        yield* makeFamily("fam-http-payer", payer.id);
+        yield* makeFamily("fam-http-other", otherPayer.id);
+        const bill = yield* query(
+          `insert into app_public.bills (payer_id, bill_number, billing_period_start, billing_period_end, due_date, subtotal_cents, discount_cents, tax_cents, total_cents, status)
+           values ($1, app_public.next_bill_number(), '2026-07-01', '2026-07-31', '2026-07-15', 5000, 0, 0, 5000, 'draft') returning id`,
+          [payer.id],
+        );
+        const billId: string = bill.rows[0].id;
+        yield* query(
+          `update app_public.bills set status = 'issued', issued_at = now() where id = $1`,
+          [billId],
+        );
+        const payment = yield* query(
+          `insert into app_public.payments (payer_id, payment_number, amount_cents, method, received_at)
+           values ($1, app_public.next_payment_number(), 5000, 'check', now()) returning id`,
+          [payer.id],
+        );
+        const paymentId: string = payment.rows[0].id;
+
+        const lists = [
+          "/api/family/billing",
+          "/api/family/billing/bills",
+          "/api/family/billing/payments",
+          "/api/family/billing/credits",
+        ];
+        const records = [
+          `/api/family/billing/bills/${billId}`,
+          `/api/family/billing/bills/${billId}/pdf`,
+          `/api/family/billing/payments/${paymentId}`,
+          `/api/family/billing/payments/${paymentId}/receipt`,
+        ];
+        const statuses = (paths: ReadonlyArray<string>, cookie?: string) =>
+          Effect.forEach(paths, (path) =>
+            reqEffect("GET", path, { cookie }).pipe(Effect.map((res) => [path, res.status])),
+          );
+        const all = [...lists, ...records];
+
+        expect(yield* statuses(all)).toEqual(all.map((path) => [path, 401]));
+        expect(yield* statuses(all, teacher.cookie)).toEqual(all.map((path) => [path, 403]));
+        expect(yield* statuses(records, otherPayer.cookie)).toEqual(
+          records.map((path) => [path, 404]),
+        );
+        const otherBills = yield* reqEffect("GET", "/api/family/billing/bills", {
+          cookie: otherPayer.cookie,
+        }).pipe(Effect.flatMap(resJson));
+        expect(otherBills).toEqual([]);
+
+        // The payer reads every one of the same URLs, so the refusals above come from access rules.
+        expect(yield* statuses(all, payer.cookie)).toEqual(all.map((path) => [path, 200]));
+        const payerBills = yield* reqEffect("GET", "/api/family/billing/bills", {
+          cookie: payer.cookie,
+        }).pipe(Effect.flatMap(resJson));
+        expect(payerBills.map((row: { id: string }) => row.id)).toEqual([billId]);
+      }),
+    60_000,
+  );
+
+  // An admin's bad request is a 4xx, never a database error answered as 500: an update that names
+  // no field is a 400 before any SQL runs, an id that matches no row is a 404, and a row that refers
+  // to a missing one is a 409 (a foreign-key violation).
+  it.effect("admin writes answer 4xx for no fields and unknown ids", () =>
+    Effect.gen(function* () {
+      const id = "00000000-0000-0000-0000-000000000000";
+      const cases = [
+        ["PATCH", `/api/admin/courses/${id}`, {}, 400],
+        ["PATCH", `/api/admin/modules/${id}`, {}, 400],
+        ["PATCH", `/api/admin/billing/discounts/${id}`, {}, 400],
+        ["PATCH", `/api/admin/lessons/${id}`, {}, 400],
+        ["PATCH", `/api/admin/courses/${id}`, { title: "Renamed" }, 404],
+        ["PATCH", `/api/admin/modules/${id}`, { title: "Renamed" }, 404],
+        ["PATCH", `/api/admin/lessons/${id}`, { duration_minutes: 30 }, 404],
+        ["DELETE", `/api/admin/lessons/${id}`, undefined, 404],
+        ["POST", `/api/admin/lessons/${id}/notes`, { notes: "Scales" }, 409],
+      ] as const;
+      const statuses = yield* Effect.forEach(cases, ([method, path, body]) =>
+        reqEffect(method, path, { cookie: adminCookie, body }).pipe(
+          Effect.map((res) => [method, path, res.status]),
+        ),
+      );
+      expect(statuses).toEqual(cases.map(([method, path, , status]) => [method, path, status]));
+    }),
+  );
+
+  // Only an admin changes a role, through the route. A teacher is refused by the admin guard, an
+  // admin cannot change their own role, and a parent who is billing contact of a family with a
+  // student answers 409 at commit.
+  it.effect("an admin sets a person's role through the API", () =>
+    Effect.gen(function* () {
+      const createRoleUser = async (username: string, role: string) => {
+        const r = await testDb.query<{ id: string }>(
+          `select * from app_private.really_create_user($1::citext, $2, null, true, $3::citext, $4)`,
+          [username, "Role Test", `${username}@test.com`, `${username}123`],
+        );
+        await testDb.query(`update app_public.users set role = $1 where id = $2`, [
+          role,
+          r.rows[0].id,
+        ]);
+        return r.rows[0].id;
+      };
+      const kidId = yield* Effect.tryPromise(() => createRoleUser("role_api_kid", "student"));
+      yield* Effect.tryPromise(() => createRoleUser("role_api_teacher", "teacher"));
+      const teacherLogin = yield* reqEffect("POST", "/api/login", {
+        body: { id: "role_api_teacher", password: "role_api_teacher123" },
+      });
+      const teacherCookie = getCookie(teacherLogin)!;
+      const adminRow = yield* Effect.tryPromise(() =>
+        testDb.query<{ id: string }>(`select id from app_public.users where username = 'admin'`),
+      );
+      const adminId = adminRow.rows[0].id;
+
+      const promote = yield* reqEffect("PATCH", `/api/admin/people/${kidId}/role`, {
+        cookie: adminCookie,
+        body: { role: "parent" },
+      });
+      expect(promote.status).toBe(200);
+      expect(yield* resJson(promote)).toEqual({ id: kidId, role: "parent" });
+
+      const byTeacher = yield* reqEffect("PATCH", `/api/admin/people/${kidId}/role`, {
+        cookie: teacherCookie,
+        body: { role: "admin" },
+      });
+      expect(byTeacher.status).toBe(403);
+
+      const ownRole = yield* reqEffect("PATCH", `/api/admin/people/${adminId}/role`, {
+        cookie: adminCookie,
+        body: { role: "teacher" },
+      });
+      expect(ownRole.status).toBe(400);
+
+      const billingParentId = yield* Effect.tryPromise(() =>
+        createRoleUser("role_api_billing", "parent"),
+      );
+      const familyId = yield* Effect.tryPromise(() =>
+        testDb.query<{ id: string }>(
+          `insert into app_public.families (slug, name) values ('role-api-family', 'Role API Family') returning id`,
+        ),
+      );
+      const memberId = yield* Effect.tryPromise(() => createRoleUser("role_api_member", "student"));
+      yield* Effect.tryPromise(() =>
+        testDb.query(
+          `insert into app_public.family_memberships (family_id, user_id, is_owner, is_billing_contact)
+           values ($1, $2, true, true), ($1, $3, false, false)`,
+          [familyId.rows[0].id, billingParentId, memberId],
+        ),
+      );
+      const leaveParent = yield* reqEffect("PATCH", `/api/admin/people/${billingParentId}/role`, {
+        cookie: adminCookie,
+        body: { role: "teacher" },
+      });
+      expect(leaveParent.status).toBe(409);
+    }),
+  );
+
+  // The person endpoint serves each account's families and lessons to staff. A teacher reads it,
+  // and a student is refused by the Staff guard.
+  it.effect("the person endpoint serves families and lessons to staff and refuses a student", () =>
+    Effect.gen(function* () {
+      const createPerson = (username: string, role: string) =>
+        Effect.tryPromise(async () => {
+          const r = await testDb.query<{ id: string }>(
+            `select * from app_private.really_create_user($1::citext, $2, null, true, $3::citext, $4)`,
+            [username, "Person Test", `${username}@test.com`, `${username}123`],
+          );
+          await testDb.query(`update app_public.users set role = $1 where id = $2`, [
+            role,
+            r.rows[0].id,
+          ]);
+          return r.rows[0].id;
+        });
+      const loginCookie = (username: string) =>
+        reqEffect("POST", "/api/login", {
+          body: { id: username, password: `${username}123` },
+        }).pipe(Effect.map((res) => getCookie(res)!));
+
+      const parentId = yield* createPerson("person_api_parent", "parent");
+      const kidId = yield* createPerson("person_api_kid", "student");
+      yield* createPerson("person_api_teacher", "teacher");
+      const family = yield* Effect.tryPromise(() =>
+        testDb.query<{ id: string }>(
+          `insert into app_public.families (slug, name) values ('person-api-family', 'Person API Family') returning id`,
+        ),
+      );
+      const familyId = family.rows[0]!.id;
+      yield* Effect.tryPromise(() =>
+        testDb.query(
+          `insert into app_public.family_memberships (family_id, user_id, is_owner, is_billing_contact)
+           values ($1, $2, true, true), ($1, $3, false, false)`,
+          [familyId, parentId, kidId],
+        ),
+      );
+      const lesson = yield* Effect.tryPromise(() =>
+        testDb.query<{ id: string }>(
+          `insert into app_public.lessons (student_id, scheduled_at, duration_minutes, location_type, status)
+           values ($1, now() + interval '7 days', 30, 'online', 'scheduled') returning id`,
+          [kidId],
+        ),
+      );
+      const lessonId = lesson.rows[0]!.id;
+
+      const teacherCookie = yield* loginCookie("person_api_teacher");
+      const kidCookie = yield* loginCookie("person_api_kid");
+
+      const parentPage = yield* reqEffect("GET", `/api/admin/people/${parentId}`, {
+        cookie: adminCookie,
+      });
+      expect(parentPage.status).toBe(200);
+      const parentBody = (yield* resJson(parentPage)) as {
+        families: { id: string; name: string; is_owner: boolean; is_billing_contact: boolean }[];
+      };
+      expect(parentBody.families).toEqual([
+        {
+          id: familyId,
+          name: "Person API Family",
+          is_owner: true,
+          is_billing_contact: true,
+        },
+      ]);
+
+      const kidPage = yield* reqEffect("GET", `/api/admin/people/${kidId}`, {
+        cookie: adminCookie,
+      });
+      const kidBody = (yield* resJson(kidPage)) as { lessons: { id: string }[] };
+      expect(kidBody.lessons.map((l) => l.id)).toContain(lessonId);
+
+      const byTeacher = yield* reqEffect("GET", `/api/admin/people/${kidId}`, {
+        cookie: teacherCookie,
+      });
+      expect(byTeacher.status).toBe(200);
+
+      const byStudent = yield* reqEffect("GET", `/api/admin/people/${parentId}`, {
+        cookie: kidCookie,
+      });
+      expect(byStudent.status).toBe(403);
+    }),
+  );
+
+  it.effect("a student saves a practice take and lists it; staff read it; others cannot", () =>
+    Effect.gen(function* () {
+      const material = yield* Effect.tryPromise(() =>
+        testDb.query<{ id: string }>(
+          `insert into app_public.materials (title, original_filename, storage_key, mime_type, file_size, visibility)
+           values ('Take Piece', 'take.gp5', $1, 'application/octet-stream', 1, 'course') returning id`,
+          [`/data/${crypto.randomUUID()}.gp5`],
+        ),
+      );
+      const materialId = material.rows[0]!.id;
+      const take = {
+        material_id: materialId,
+        bpm: 96,
+        subdivision: 2,
+        notes_heard: 40,
+        on_time_pct: 82.5,
+        mean_offset_ms: -14.2,
+        spread_ms: 21.7,
+      };
+
+      const anonymous = yield* reqEffect("POST", "/api/practice-takes", { body: take });
+      expect(anonymous.status).toBe(401);
+
+      const invalid = yield* reqEffect("POST", "/api/practice-takes", {
+        body: { ...take, on_time_pct: 140 },
+        cookie: studentCookie,
+      });
+      expect(invalid.status).toBe(400);
+
+      const saved = yield* reqEffect("POST", "/api/practice-takes", {
+        body: take,
+        cookie: studentCookie,
+      });
+      expect(saved.status).toBe(200);
+      const row = yield* resJson(saved);
+      expect(row).toMatchObject({ ...take, student_id: studentId });
+
+      const listed = yield* reqEffect("GET", `/api/practice-takes?material_id=${materialId}`, {
+        cookie: studentCookie,
+      });
+      expect(listed.status).toBe(200);
+      const listedRows = (yield* resJson(listed)) as { id: string }[];
+      expect(listedRows.map((r) => r.id)).toEqual([row.id]);
+
+      const byStaff = yield* reqEffect(
+        "GET",
+        `/api/practice-takes?material_id=${materialId}&student_id=${studentId}`,
+        { cookie: adminCookie },
+      );
+      expect(((yield* resJson(byStaff)) as { id: string }[]).map((r) => r.id)).toEqual([row.id]);
+
+      yield* Effect.tryPromise(() =>
+        testDb.query(
+          `select * from app_private.really_create_user('take_other'::citext, 'Take Other', null, true, 'take_other@test.com'::citext, 'take_other123')`,
+        ),
+      );
+      const otherLogin = yield* reqEffect("POST", "/api/login", {
+        body: { id: "take_other", password: "take_other123" },
+      });
+      const otherCookie = getCookie(otherLogin)!;
+      const byOther = yield* reqEffect(
+        "GET",
+        `/api/practice-takes?material_id=${materialId}&student_id=${studentId}`,
+        { cookie: otherCookie },
+      );
+      expect(byOther.status).toBe(200);
+      expect(yield* resJson(byOther)).toEqual([]);
     }),
   );
 });

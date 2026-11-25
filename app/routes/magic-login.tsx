@@ -3,8 +3,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { setCookie } from "@tanstack/react-start/server";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { consumeLoginRedirect, normalizeLoginRedirect } from "../lib/loginRedirect.js";
-import { serverRuntime } from "../../server/runtime.js";
-import { AuthRouteService } from "../../server/services/authRouteService.js";
+import { runServerEffect } from "../lib/serverEffect.js";
+import { Auth } from "../../server/services/auth.js";
 
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30;
 
@@ -16,12 +16,16 @@ const verifyMagicLogin = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const token = data.token;
     if (!token) {
-      return { status: "missing-token" as const, error: null, redirect: data.redirect };
+      return {
+        status: "missing-token" as const,
+        error: null,
+        redirect: data.redirect,
+      };
     }
 
     try {
-      const session = await serverRuntime.runPromise(
-        AuthRouteService.use((authRouteService) => authRouteService.consumeMagicLink(token)),
+      const session = await runServerEffect(
+        Auth.use((authService) => authService.consumeMagicLink(token)),
       );
       setCookie("session", session.token, {
         httpOnly: true,
@@ -31,7 +35,11 @@ const verifyMagicLogin = createServerFn({ method: "GET" })
         path: "/",
         expires: session.expiresAt,
       });
-      return { status: "verified" as const, error: null, redirect: data.redirect };
+      return {
+        status: "verified" as const,
+        error: null,
+        redirect: data.redirect,
+      };
     } catch (error) {
       return {
         status: "error" as const,
@@ -47,7 +55,10 @@ export const Route = createFileRoute("/magic-login")({
     token: typeof search.token === "string" ? search.token : undefined,
     redirect: normalizeLoginRedirect(search.redirect),
   }),
-  loaderDeps: ({ search }) => ({ token: search.token, redirect: search.redirect }),
+  loaderDeps: ({ search }) => ({
+    token: search.token,
+    redirect: search.redirect,
+  }),
   loader: ({ deps }) => verifyMagicLogin({ data: deps }),
   component: MagicLoginPage,
 });
@@ -72,10 +83,10 @@ function MagicLoginPage() {
     return (
       <main className="flex min-h-screen items-center justify-center px-4">
         <div className="text-center">
-          <h1 className="mb-4 text-2xl font-bold text-primary dark:text-primary-dark">
+          <h1 className="mb-4 text-2xl font-bold text-primary">
             Invalid Link
           </h1>
-          <p className="mb-6 text-sm text-muted dark:text-muted-dark">
+          <p className="mb-6 text-sm text-muted">
             This magic link is missing a token.
           </p>
           <Link
@@ -94,10 +105,10 @@ function MagicLoginPage() {
     return (
       <main className="flex min-h-screen items-center justify-center px-4">
         <div className="text-center">
-          <h1 className="mb-4 text-2xl font-bold text-primary dark:text-primary-dark">
+          <h1 className="mb-4 text-2xl font-bold text-primary">
             Link Expired
           </h1>
-          <p className="mb-6 text-sm text-muted dark:text-muted-dark">{data.error}</p>
+          <p className="mb-6 text-sm text-muted">{data.error}</p>
           <Link
             to="/login"
             search={{ redirect: data.redirect }}
@@ -115,10 +126,10 @@ function MagicLoginPage() {
   return (
     <main className="flex min-h-screen items-center justify-center px-4">
       <div className="text-center">
-        <h1 className="mb-4 text-2xl font-bold text-primary dark:text-primary-dark">
+        <h1 className="mb-4 text-2xl font-bold text-primary">
           Magic Link Verified
         </h1>
-        <p className="mb-6 text-sm text-muted dark:text-muted-dark">
+        <p className="mb-6 text-sm text-muted">
           You&apos;re signed in. Redirecting now...
         </p>
         <Link to={fallbackRedirect} className="text-sm text-accent hover:underline">

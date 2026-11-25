@@ -1,4 +1,5 @@
 import * as S from "effect/Schema";
+import { StudentInstrument } from "./studentProfile.js";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
 // Query strings and form fields carry booleans as "true" / "false".
@@ -13,7 +14,7 @@ export const BooleanFromString = S.Literals(["true", "false"]).pipe(
 );
 
 /** Attribute values the module editor's nodes and marks use (heading level, link href, material id). */
-const RichTextAttrs = S.Record(S.String, S.NullOr(S.Union([S.String, S.Number, S.Boolean])));
+const RichTextAttrs = S.Record(S.String, S.NullOr(S.Union([S.String, S.Finite, S.Boolean])));
 
 export const RichTextMark = S.Struct({
   type: S.String,
@@ -51,6 +52,11 @@ export const RichTextDocument = S.Struct({
 
 export type RichTextDocument = S.Schema.Type<typeof RichTextDocument>;
 
+/** Who may read a course or a material: anyone, an admitted one (a role), or only through enrollment or assignment. */
+export const ContentVisibility = S.Literals(["public", "global", "course"]);
+
+export type ContentVisibility = S.Schema.Type<typeof ContentVisibility>;
+
 export const UserRole = S.Union([
   S.Literal("admin"),
   S.Literal("student"),
@@ -80,6 +86,7 @@ export const Course = S.Struct({
   title: S.String,
   description: S.String,
   instrument: S.String,
+  visibility: ContentVisibility,
 });
 
 export type Course = S.Schema.Type<typeof Course>;
@@ -89,13 +96,13 @@ export const Module = S.Struct({
   course_id: S.String,
   title: S.String,
   content: S.NullishOr(RichTextDocument),
-  sort_order: S.Number,
+  sort_order: S.Finite,
 });
 
 export type Module = S.Schema.Type<typeof Module>;
 
 export const MaterialNotationTrack = S.Struct({
-  index: S.Number,
+  index: S.Finite,
   name: S.String,
   short_name: S.String,
   is_percussion: S.Boolean,
@@ -106,8 +113,8 @@ export const Material = S.Struct({
   title: S.String,
   original_filename: S.String,
   mime_type: S.String,
-  file_size: S.Number,
-  is_global: S.Boolean,
+  file_size: S.Finite,
+  visibility: ContentVisibility,
   notation_tracks: S.NullishOr(S.Array(MaterialNotationTrack)),
 });
 
@@ -120,11 +127,11 @@ export const AssignedMaterial = S.Struct({
   title: S.String,
   original_filename: S.String,
   mime_type: S.String,
-  file_size: S.Number,
-  is_global: S.Boolean,
+  file_size: S.Finite,
+  visibility: ContentVisibility,
   notation_tracks: S.NullishOr(S.Array(MaterialNotationTrack)),
-  assigned_track_index: S.NullishOr(S.Number),
-  listened_seconds: S.optional(S.Number),
+  assigned_track_index: S.NullishOr(S.Finite),
+  listened_seconds: S.optional(S.Finite),
 });
 
 export type AssignedMaterial = S.Schema.Type<typeof AssignedMaterial>;
@@ -134,7 +141,7 @@ export const ModuleWithMaterials = S.Struct({
   course_id: S.String,
   title: S.String,
   content: S.NullishOr(RichTextDocument),
-  sort_order: S.Number,
+  sort_order: S.Finite,
   materials: S.Array(Material),
 });
 
@@ -145,6 +152,7 @@ export const CourseDetail = S.Struct({
   title: S.String,
   description: S.String,
   instrument: S.String,
+  visibility: ContentVisibility,
   modules: S.Array(ModuleWithMaterials),
 });
 
@@ -158,19 +166,6 @@ export const EnrolledCourse = S.Struct({
 
 export type EnrolledCourse = S.Schema.Type<typeof EnrolledCourse>;
 
-export const StudentDetail = S.Struct({
-  id: S.String,
-  username: S.String,
-  name: S.String,
-  email: S.String,
-  role: UserRole,
-  is_verified: S.Boolean,
-  enrolled_courses: S.Array(EnrolledCourse),
-  assigned_materials: S.Array(AssignedMaterial),
-});
-
-export type StudentDetail = S.Schema.Type<typeof StudentDetail>;
-
 export const Submission = S.Struct({
   id: S.String,
   name: S.String,
@@ -180,11 +175,12 @@ export const Submission = S.Struct({
   format: S.String,
   message: S.String,
   is_read: S.Boolean,
-  created_at: S.String,
+  created_at: S.DateFromString,
   ip_address: S.NullishOr(S.String),
   location_country: S.NullishOr(S.String),
   location_region: S.NullishOr(S.String),
   location_city: S.NullishOr(S.String),
+  spam_reason: S.NullishOr(S.String),
 });
 
 export type Submission = S.Schema.Type<typeof Submission>;
@@ -193,17 +189,32 @@ export const PracticeLog = S.Struct({
   id: S.String,
   student_id: S.String,
   material_id: S.String,
-  rating: S.NullishOr(S.Number.pipe(S.check(S.isBetween({ minimum: 1, maximum: 5 })))),
-  duration_minutes: S.NullishOr(S.Number),
-  logged_at: S.String,
+  rating: S.NullishOr(S.Finite.pipe(S.check(S.isBetween({ minimum: 1, maximum: 5 })))),
+  duration_minutes: S.NullishOr(S.Finite),
+  logged_at: S.DateFromString,
 });
 
 export type PracticeLog = S.Schema.Type<typeof PracticeLog>;
 
+export const PracticeTake = S.Struct({
+  id: S.String,
+  student_id: S.String,
+  material_id: S.String,
+  taken_at: S.DateFromString,
+  bpm: S.Finite,
+  subdivision: S.Finite,
+  notes_heard: S.Finite,
+  on_time_pct: S.Finite,
+  mean_offset_ms: S.Finite,
+  spread_ms: S.Finite,
+});
+
+export type PracticeTake = S.Schema.Type<typeof PracticeTake>;
+
 export const AssignmentProgress = S.Struct({
   material_id: S.String,
-  listened_seconds: S.Number,
-  updated_at: S.String,
+  listened_seconds: S.Finite,
+  updated_at: S.DateFromString,
 });
 
 export type AssignmentProgress = S.Schema.Type<typeof AssignmentProgress>;
@@ -213,8 +224,8 @@ export const AssignmentNote = S.Struct({
   student_id: S.String,
   material_id: S.String,
   body: S.String,
-  created_at: S.String,
-  updated_at: S.String,
+  created_at: S.DateFromString,
+  updated_at: S.DateFromString,
 });
 
 export type AssignmentNote = S.Schema.Type<typeof AssignmentNote>;
@@ -222,12 +233,20 @@ export type AssignmentNote = S.Schema.Type<typeof AssignmentNote>;
 export const AssignmentReview = S.Struct({
   id: S.String,
   material_id: S.String,
-  stars: S.Number.pipe(S.check(S.isBetween({ minimum: 1, maximum: 5 }))),
-  listened_seconds: S.Number,
-  created_at: S.String,
+  stars: S.Finite.pipe(S.check(S.isBetween({ minimum: 1, maximum: 5 }))),
+  listened_seconds: S.Finite,
+  created_at: S.DateFromString,
 });
 
 export type AssignmentReview = S.Schema.Type<typeof AssignmentReview>;
+
+/** One student's time on an assignment and their self-reviews of it, newest review first. */
+export const AssignmentTracking = S.Struct({
+  listened_seconds: S.Finite,
+  reviews: S.Array(AssignmentReview),
+});
+
+export type AssignmentTracking = S.Schema.Type<typeof AssignmentTracking>;
 
 export const Message = S.Struct({
   id: S.String,
@@ -235,7 +254,7 @@ export const Message = S.Struct({
   recipient_id: S.String,
   body: S.String,
   is_read: S.Boolean,
-  created_at: S.String,
+  created_at: S.DateFromString,
 });
 
 export type Message = S.Schema.Type<typeof Message>;
@@ -245,7 +264,7 @@ export const Family = S.Struct({
   slug: S.String,
   name: S.String,
   description: S.NullishOr(S.String),
-  created_at: S.String,
+  created_at: S.DateFromString,
 });
 
 export type Family = S.Schema.Type<typeof Family>;
@@ -306,18 +325,18 @@ export type FeePolicyOutcome = S.Schema.Type<typeof FeePolicyOutcome>;
 
 export const LessonCancellationPolicy = S.Struct({
   billing_model: BillingModel,
-  hours_until_lesson: S.Number,
+  hours_until_lesson: S.Finite,
   is_late: S.Boolean,
   deposit_outcome: DepositPolicyOutcome,
   fee_outcome: FeePolicyOutcome,
-  amount_cents: S.Number,
+  amount_cents: S.Finite,
 });
 
 export type LessonCancellationPolicy = S.Schema.Type<typeof LessonCancellationPolicy>;
 
 export const CancellationPolicySettings = S.Struct({
-  cancellation_window_hours: S.Number,
-  late_cancel_charge_percent: S.Number,
+  cancellation_window_hours: S.Finite,
+  late_cancel_charge_percent: S.Finite,
 });
 
 export type CancellationPolicySettings = S.Schema.Type<typeof CancellationPolicySettings>;
@@ -326,31 +345,65 @@ export const Lesson = S.Struct({
   id: S.String,
   student_id: S.String,
   gcal_event_id: S.NullishOr(S.String),
-  scheduled_at: S.String,
-  duration_minutes: S.Number,
+  scheduled_at: S.DateFromString,
+  duration_minutes: S.Finite,
   location_type: LocationType,
   status: LessonStatus,
   cancellation_reason: S.NullishOr(S.String),
-  cancelled_at: S.NullishOr(S.String),
-  completed_at: S.NullishOr(S.String),
-  cancellation_fee_cents: S.Number,
-  remainder_due_cents: S.Number,
+  cancelled_at: S.NullishOr(S.DateFromString),
+  completed_at: S.NullishOr(S.DateFromString),
+  cancellation_fee_cents: S.Finite,
+  remainder_due_cents: S.Finite,
   recurring_schedule_id: S.NullishOr(S.String),
   recurrence_date: S.NullishOr(S.String),
-  created_at: S.String,
+  created_at: S.DateFromString,
 });
 
 export type Lesson = S.Schema.Type<typeof Lesson>;
 
+// A family a person belongs to, with the person's own flags in it.
+export const PersonFamily = S.Struct({
+  id: S.String,
+  name: S.String,
+  is_owner: S.Boolean,
+  is_billing_contact: S.Boolean,
+});
+
+export type PersonFamily = S.Schema.Type<typeof PersonFamily>;
+
+// An account as the people list shows it. name and email are null when the account has none.
+export const PersonSummary = S.Struct({
+  id: S.String,
+  username: S.String,
+  name: S.NullOr(S.String),
+  email: S.NullOr(S.String),
+  role: UserRole,
+  is_verified: S.Boolean,
+});
+
+export type PersonSummary = S.Schema.Type<typeof PersonSummary>;
+
+// The person page: any account, with its families and recent lessons. The learner fields are
+// empty for a non-student.
+export const PersonDetail = S.Struct({
+  ...PersonSummary.fields,
+  enrolled_courses: S.Array(EnrolledCourse),
+  assigned_materials: S.Array(AssignedMaterial),
+  families: S.Array(PersonFamily),
+  lessons: S.Array(Lesson),
+});
+
+export type PersonDetail = S.Schema.Type<typeof PersonDetail>;
+
 export const StudentRate = S.Struct({
   id: S.String,
   student_id: S.String,
-  rate_cents: S.Number,
-  lesson_duration_minutes: S.Number,
+  rate_cents: S.Finite,
+  lesson_duration_minutes: S.Finite,
   location_type: LocationType,
   billing_model: BillingModel,
   notes: S.NullishOr(S.String),
-  created_at: S.String,
+  created_at: S.DateFromString,
 });
 
 export type StudentRate = S.Schema.Type<typeof StudentRate>;
@@ -382,12 +435,12 @@ export const MonthlyPayment = S.Struct({
   id: S.String,
   student_id: S.String,
   billing_month: S.String,
-  amount_cents: S.Number,
-  paid_at: S.String,
+  amount_cents: S.Finite,
+  paid_at: S.DateFromString,
   notes: S.NullishOr(S.String),
   generation_status: PaymentGenerationStatus,
   generation_error: S.NullishOr(S.String),
-  generated_at: S.NullishOr(S.String),
+  generated_at: S.NullishOr(S.DateFromString),
 });
 
 export type MonthlyPayment = S.Schema.Type<typeof MonthlyPayment>;
@@ -404,9 +457,9 @@ export type MonthlyPaymentStatus = S.Schema.Type<typeof MonthlyPaymentStatus>;
 export const LessonDeposit = S.Struct({
   id: S.String,
   lesson_id: S.String,
-  amount_cents: S.Number,
+  amount_cents: S.Finite,
   status: DepositStatus,
-  created_at: S.String,
+  created_at: S.DateFromString,
 });
 
 export type LessonDeposit = S.Schema.Type<typeof LessonDeposit>;
@@ -416,7 +469,7 @@ export const UserEmail = S.Struct({
   email: S.String,
   is_verified: S.Boolean,
   is_primary: S.Boolean,
-  created_at: S.String,
+  created_at: S.DateFromString,
 });
 
 export type UserEmail = S.Schema.Type<typeof UserEmail>;
@@ -430,15 +483,15 @@ export const LessonNote = S.Struct({
   notes: S.NullishOr(S.String),
   material_ids: S.NullishOr(S.Array(S.String)),
   draft: S.Boolean,
-  created_at: S.String,
-  updated_at: S.String,
+  created_at: S.DateFromString,
+  updated_at: S.DateFromString,
 });
 
 export type LessonNote = S.Schema.Type<typeof LessonNote>;
 
 export const TimeSlot = S.Struct({
-  start: S.String,
-  end: S.String,
+  start: S.DateFromString,
+  end: S.DateFromString,
 });
 
 export type TimeSlot = S.Schema.Type<typeof TimeSlot>;
@@ -480,8 +533,8 @@ export const Testimonial = S.Struct({
   display_name: S.String,
   role_label: S.String,
   is_approved: S.Boolean,
-  created_at: S.String,
-  updated_at: S.String,
+  created_at: S.DateFromString,
+  updated_at: S.DateFromString,
 });
 
 export type Testimonial = S.Schema.Type<typeof Testimonial>;
@@ -532,22 +585,22 @@ export type LineItemType = S.Schema.Type<typeof LineItemType>;
 export const Bill = S.Struct({
   id: S.String,
   payer_id: S.String,
-  bill_number: S.Number,
+  bill_number: S.Finite,
   status: BillStatus,
   billing_period_start: S.String,
   billing_period_end: S.String,
   due_date: S.NullOr(S.String),
-  subtotal_cents: S.Number,
-  discount_cents: S.Number,
-  tax_cents: S.Number,
-  total_cents: S.Number,
+  subtotal_cents: S.Finite,
+  discount_cents: S.Finite,
+  tax_cents: S.Finite,
+  total_cents: S.Finite,
   notes: S.NullOr(S.String),
-  created_at: S.String,
-  updated_at: S.String,
-  issued_at: S.NullOr(S.String),
-  paid_at: S.NullOr(S.String),
-  cancelled_at: S.NullOr(S.String),
-  voided_at: S.NullOr(S.String),
+  created_at: S.DateFromString,
+  updated_at: S.DateFromString,
+  issued_at: S.NullOr(S.DateFromString),
+  paid_at: S.NullOr(S.DateFromString),
+  cancelled_at: S.NullOr(S.DateFromString),
+  voided_at: S.NullOr(S.DateFromString),
 });
 
 export type Bill = S.Schema.Type<typeof Bill>;
@@ -555,16 +608,16 @@ export type Bill = S.Schema.Type<typeof Bill>;
 /** A single-booking bill with the lesson it charges for and what is still owed on it. */
 export const LessonBill = S.Struct({
   bill_id: S.String,
-  bill_number: S.Number,
+  bill_number: S.Finite,
   status: BillStatus,
   lesson_id: S.String,
-  scheduled_at: S.String,
+  scheduled_at: S.DateFromString,
   student_id: S.String,
   student_name: S.String,
   payer_id: S.String,
   payer_name: S.String,
-  total_cents: S.Number,
-  outstanding_cents: S.Number,
+  total_cents: S.Finite,
+  outstanding_cents: S.Finite,
 });
 
 export type LessonBill = S.Schema.Type<typeof LessonBill>;
@@ -572,14 +625,14 @@ export type LessonBill = S.Schema.Type<typeof LessonBill>;
 export const Payment = S.Struct({
   id: S.String,
   payer_id: S.String,
-  payment_number: S.Number,
-  amount_cents: S.Number,
+  payment_number: S.Finite,
+  amount_cents: S.Finite,
   method: PaymentMethod,
   reference: S.NullOr(S.String),
-  received_at: S.String,
+  received_at: S.DateFromString,
   notes: S.NullOr(S.String),
-  created_at: S.String,
-  updated_at: S.String,
+  created_at: S.DateFromString,
+  updated_at: S.DateFromString,
 });
 
 export type Payment = S.Schema.Type<typeof Payment>;
@@ -588,34 +641,34 @@ export type Payment = S.Schema.Type<typeof Payment>;
 export const FamilyBill = S.Struct({
   id: S.String,
   payer_id: S.String,
-  bill_number: S.Number,
+  bill_number: S.Finite,
   status: BillStatus,
   billing_period_start: S.String,
   billing_period_end: S.String,
   due_date: S.NullOr(S.String),
-  subtotal_cents: S.Number,
-  discount_cents: S.Number,
-  tax_cents: S.Number,
-  total_cents: S.Number,
-  created_at: S.String,
-  updated_at: S.String,
-  issued_at: S.NullOr(S.String),
-  paid_at: S.NullOr(S.String),
-  cancelled_at: S.NullOr(S.String),
-  voided_at: S.NullOr(S.String),
+  subtotal_cents: S.Finite,
+  discount_cents: S.Finite,
+  tax_cents: S.Finite,
+  total_cents: S.Finite,
+  created_at: S.DateFromString,
+  updated_at: S.DateFromString,
+  issued_at: S.NullOr(S.DateFromString),
+  paid_at: S.NullOr(S.DateFromString),
+  cancelled_at: S.NullOr(S.DateFromString),
+  voided_at: S.NullOr(S.DateFromString),
 });
 export type FamilyBill = S.Schema.Type<typeof FamilyBill>;
 
 export const FamilyPayment = S.Struct({
   id: S.String,
   payer_id: S.String,
-  payment_number: S.Number,
-  amount_cents: S.Number,
+  payment_number: S.Finite,
+  amount_cents: S.Finite,
   method: PaymentMethod,
   reference: S.NullOr(S.String),
-  received_at: S.String,
-  created_at: S.String,
-  updated_at: S.String,
+  received_at: S.DateFromString,
+  created_at: S.DateFromString,
+  updated_at: S.DateFromString,
 });
 export type FamilyPayment = S.Schema.Type<typeof FamilyPayment>;
 
@@ -623,11 +676,11 @@ export const Credit = S.Struct({
   id: S.String,
   payer_id: S.String,
   student_id: S.NullOr(S.String),
-  amount_cents: S.Number,
+  amount_cents: S.Finite,
   reason: S.String,
-  expires_at: S.NullOr(S.String),
-  consumed_at: S.NullOr(S.String),
-  created_at: S.String,
+  expires_at: S.NullOr(S.DateFromString),
+  consumed_at: S.NullOr(S.DateFromString),
+  created_at: S.DateFromString,
 });
 
 export type Credit = S.Schema.Type<typeof Credit>;
@@ -636,33 +689,33 @@ export const AdminCredit = S.Struct({
   id: S.String,
   payer_id: S.String,
   student_id: S.NullOr(S.String),
-  amount_cents: S.Number,
+  amount_cents: S.Finite,
   reason: S.String,
   created_by: S.String,
-  expires_at: S.NullOr(S.String),
-  consumed_at: S.NullOr(S.String),
-  created_at: S.String,
+  expires_at: S.NullOr(S.DateFromString),
+  consumed_at: S.NullOr(S.DateFromString),
+  created_at: S.DateFromString,
 });
 export type AdminCredit = S.Schema.Type<typeof AdminCredit>;
 
 export const FamilyBillDetailResponse = S.Struct({
   id: S.String,
   payer_id: S.String,
-  bill_number: S.Number,
+  bill_number: S.Finite,
   status: BillStatus,
   billing_period_start: S.String,
   billing_period_end: S.String,
   due_date: S.NullOr(S.String),
-  subtotal_cents: S.Number,
-  discount_cents: S.Number,
-  tax_cents: S.Number,
-  total_cents: S.Number,
-  created_at: S.String,
-  updated_at: S.String,
-  issued_at: S.NullOr(S.String),
-  paid_at: S.NullOr(S.String),
-  cancelled_at: S.NullOr(S.String),
-  voided_at: S.NullOr(S.String),
+  subtotal_cents: S.Finite,
+  discount_cents: S.Finite,
+  tax_cents: S.Finite,
+  total_cents: S.Finite,
+  created_at: S.DateFromString,
+  updated_at: S.DateFromString,
+  issued_at: S.NullOr(S.DateFromString),
+  paid_at: S.NullOr(S.DateFromString),
+  cancelled_at: S.NullOr(S.DateFromString),
+  voided_at: S.NullOr(S.DateFromString),
   line_items: S.Array(
     S.Struct({
       id: S.String,
@@ -670,18 +723,18 @@ export const FamilyBillDetailResponse = S.Struct({
       student_id: S.String,
       line_type: LineItemType,
       description: S.String,
-      quantity: S.Number,
-      unit_price_cents: S.Number,
-      amount_cents: S.Number,
-      created_at: S.String,
+      quantity: S.Finite,
+      unit_price_cents: S.Finite,
+      amount_cents: S.Finite,
+      created_at: S.DateFromString,
     }),
   ),
   adjustments: S.Array(
     S.Struct({
       id: S.String,
       bill_id: S.String,
-      amount_cents: S.Number,
-      created_at: S.String,
+      amount_cents: S.Finite,
+      created_at: S.DateFromString,
     }),
   ),
   credit_applications: S.Array(
@@ -689,8 +742,8 @@ export const FamilyBillDetailResponse = S.Struct({
       id: S.String,
       credit_id: S.String,
       bill_id: S.String,
-      amount_cents: S.Number,
-      created_at: S.String,
+      amount_cents: S.Finite,
+      created_at: S.DateFromString,
     }),
   ),
 });
@@ -703,8 +756,8 @@ export const FamilyPaymentDetail = S.Struct({
       id: S.String,
       payment_id: S.String,
       bill_id: S.String,
-      amount_cents: S.Number,
-      created_at: S.String,
+      amount_cents: S.Finite,
+      created_at: S.DateFromString,
     }),
   ),
 });
@@ -713,22 +766,22 @@ export type FamilyPaymentDetail = S.Schema.Type<typeof FamilyPaymentDetail>;
 export const BillDetailResponse = S.Struct({
   id: S.String,
   payer_id: S.String,
-  bill_number: S.Number,
+  bill_number: S.Finite,
   status: BillStatus,
   billing_period_start: S.String,
   billing_period_end: S.String,
   due_date: S.NullOr(S.String),
-  subtotal_cents: S.Number,
-  discount_cents: S.Number,
-  tax_cents: S.Number,
-  total_cents: S.Number,
+  subtotal_cents: S.Finite,
+  discount_cents: S.Finite,
+  tax_cents: S.Finite,
+  total_cents: S.Finite,
   notes: S.NullOr(S.String),
-  created_at: S.String,
-  updated_at: S.String,
-  issued_at: S.NullOr(S.String),
-  paid_at: S.NullOr(S.String),
-  cancelled_at: S.NullOr(S.String),
-  voided_at: S.NullOr(S.String),
+  created_at: S.DateFromString,
+  updated_at: S.DateFromString,
+  issued_at: S.NullOr(S.DateFromString),
+  paid_at: S.NullOr(S.DateFromString),
+  cancelled_at: S.NullOr(S.DateFromString),
+  voided_at: S.NullOr(S.DateFromString),
   line_items: S.Array(
     S.Struct({
       id: S.String,
@@ -736,19 +789,19 @@ export const BillDetailResponse = S.Struct({
       student_id: S.String,
       line_type: LineItemType,
       description: S.String,
-      quantity: S.Number,
-      unit_price_cents: S.Number,
-      amount_cents: S.Number,
-      created_at: S.String,
+      quantity: S.Finite,
+      unit_price_cents: S.Finite,
+      amount_cents: S.Finite,
+      created_at: S.DateFromString,
     }),
   ),
   adjustments: S.Array(
     S.Struct({
       id: S.String,
       bill_id: S.String,
-      amount_cents: S.Number,
+      amount_cents: S.Finite,
       reason: S.String,
-      created_at: S.String,
+      created_at: S.DateFromString,
     }),
   ),
   credit_applications: S.Array(
@@ -756,8 +809,8 @@ export const BillDetailResponse = S.Struct({
       id: S.String,
       credit_id: S.String,
       bill_id: S.String,
-      amount_cents: S.Number,
-      created_at: S.String,
+      amount_cents: S.Finite,
+      created_at: S.DateFromString,
     }),
   ),
 });
@@ -767,21 +820,21 @@ export type BillDetailResponse = S.Schema.Type<typeof BillDetailResponse>;
 export const PaymentDetail = S.Struct({
   id: S.String,
   payer_id: S.String,
-  payment_number: S.Number,
-  amount_cents: S.Number,
+  payment_number: S.Finite,
+  amount_cents: S.Finite,
   method: PaymentMethod,
   reference: S.NullOr(S.String),
-  received_at: S.String,
+  received_at: S.DateFromString,
   notes: S.NullOr(S.String),
-  created_at: S.String,
-  updated_at: S.String,
+  created_at: S.DateFromString,
+  updated_at: S.DateFromString,
   allocations: S.Array(
     S.Struct({
       id: S.String,
       payment_id: S.String,
       bill_id: S.String,
-      amount_cents: S.Number,
-      created_at: S.String,
+      amount_cents: S.Finite,
+      created_at: S.DateFromString,
     }),
   ),
 });
@@ -789,12 +842,12 @@ export const PaymentDetail = S.Struct({
 export type PaymentDetail = S.Schema.Type<typeof PaymentDetail>;
 
 export const FamilyBillingBalance = S.Struct({
-  outstanding_cents: S.Number,
-  credit_balance_cents: S.Number,
-  available_credit_cents: S.Number,
-  overdue_cents: S.Number,
-  gross_outstanding_cents: S.Number,
-  net_due_cents: S.Number,
+  outstanding_cents: S.Finite,
+  credit_balance_cents: S.Finite,
+  available_credit_cents: S.Finite,
+  overdue_cents: S.Finite,
+  gross_outstanding_cents: S.Finite,
+  net_due_cents: S.Finite,
 });
 
 export type FamilyBillingBalance = S.Schema.Type<typeof FamilyBillingBalance>;
@@ -814,20 +867,20 @@ export const PayerBillingSummary = S.Struct({
   payer_id: S.String,
   payer_name: S.String,
   students: S.Array(S.Struct({ id: S.String, name: S.String })),
-  bill_count: S.Number,
-  total_billed_cents: S.Number,
-  total_paid_cents: S.Number,
-  outstanding_cents: S.Number,
-  overdue_cents: S.Number,
-  credit_balance_cents: S.Number,
+  bill_count: S.Finite,
+  total_billed_cents: S.Finite,
+  total_paid_cents: S.Finite,
+  outstanding_cents: S.Finite,
+  overdue_cents: S.Finite,
+  credit_balance_cents: S.Finite,
 });
 
 export type PayerBillingSummary = S.Schema.Type<typeof PayerBillingSummary>;
 
 export const PayerBillingBalance = S.Struct({
-  outstanding_cents: S.Number,
-  overdue_cents: S.Number,
-  credit_balance_cents: S.Number,
+  outstanding_cents: S.Finite,
+  overdue_cents: S.Finite,
+  credit_balance_cents: S.Finite,
 });
 
 export type PayerBillingBalance = S.Schema.Type<typeof PayerBillingBalance>;
@@ -848,14 +901,14 @@ export const Discount = S.Struct({
   payer_id: S.String,
   label: S.String,
   discount_type: S.Literals(["percentage", "fixed"]),
-  discount_value: S.Number,
+  discount_value: S.Finite,
   applies_to: S.Union([S.Literal("all"), S.Literal("tuition"), S.Literal("fees")]),
   effective_from: S.String,
   effective_until: S.NullOr(S.String),
   is_active: S.Boolean,
   created_by: S.String,
-  created_at: S.String,
-  updated_at: S.String,
+  created_at: S.DateFromString,
+  updated_at: S.DateFromString,
 });
 
 export type Discount = S.Schema.Type<typeof Discount>;
@@ -864,14 +917,14 @@ export const TaxRate = S.Struct({
   id: S.String,
   label: S.String,
   jurisdiction: S.String,
-  rate_percent: S.Number,
+  rate_percent: S.Finite,
   applies_to: S.Union([S.Literal("all"), S.Literal("tuition"), S.Literal("fees")]),
   effective_from: S.String,
   effective_until: S.NullOr(S.String),
   is_active: S.Boolean,
   created_by: S.String,
-  created_at: S.String,
-  updated_at: S.String,
+  created_at: S.DateFromString,
+  updated_at: S.DateFromString,
 });
 
 export type TaxRate = S.Schema.Type<typeof TaxRate>;
@@ -884,7 +937,7 @@ export const TaxExemption = S.Struct({
   effective_from: S.String,
   effective_until: S.NullOr(S.String),
   created_by: S.String,
-  created_at: S.String,
+  created_at: S.DateFromString,
 });
 
 export type TaxExemption = S.Schema.Type<typeof TaxExemption>;
@@ -892,12 +945,12 @@ export type TaxExemption = S.Schema.Type<typeof TaxExemption>;
 export const Refund = S.Struct({
   id: S.String,
   payment_id: S.String,
-  amount_cents: S.Number,
+  amount_cents: S.Finite,
   reason: S.String,
   created_by: S.String,
-  refunded_at: S.String,
+  refunded_at: S.DateFromString,
   notes: S.NullOr(S.String),
-  created_at: S.String,
+  created_at: S.DateFromString,
 });
 
 export type Refund = S.Schema.Type<typeof Refund>;
@@ -905,9 +958,9 @@ export type Refund = S.Schema.Type<typeof Refund>;
 export const Adjustment = S.Struct({
   id: S.String,
   bill_id: S.String,
-  amount_cents: S.Number,
+  amount_cents: S.Finite,
   reason: S.String,
-  created_at: S.String,
+  created_at: S.DateFromString,
 });
 
 export type Adjustment = S.Schema.Type<typeof Adjustment>;
@@ -916,14 +969,16 @@ export const CreditApplication = S.Struct({
   id: S.String,
   credit_id: S.String,
   bill_id: S.String,
-  amount_cents: S.Number,
-  created_at: S.String,
+  amount_cents: S.Finite,
+  created_at: S.DateFromString,
 });
 
 export type CreditApplication = S.Schema.Type<typeof CreditApplication>;
 
 export const CreateChildPayload = S.Struct({
   name: S.String.pipe(S.check(S.isMinLength(1)), S.check(S.isMaxLength(200))),
+  /** The instruments the child wants to learn, saved to the child's profile. */
+  instruments: S.optional(S.Array(StudentInstrument)),
 });
 
 export type CreateChildPayload = S.Schema.Type<typeof CreateChildPayload>;
@@ -937,3 +992,6 @@ export const CreateChildResponse = S.Struct({
 });
 
 export type CreateChildResponse = S.Schema.Type<typeof CreateChildResponse>;
+
+/** The body of a write that returns no data. */
+export const SuccessResponse = S.Struct({ success: S.Literal(true) });

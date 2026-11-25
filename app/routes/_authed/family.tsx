@@ -12,9 +12,7 @@ export const Route = createFileRoute("/_authed/family")({
   head: () => ({ meta: [{ title: "Family | DFG Portal" }] }),
   component: FamilyPage,
   pendingComponent: () => (
-    <main className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 text-muted md:px-8 dark:text-muted-dark">
-      Loading...
-    </main>
+    <main className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 text-muted md:px-8">Loading...</main>
   ),
 });
 
@@ -32,12 +30,12 @@ function FamilyPage() {
 
   const { data, isLoading } = useQuery({
     queryKey: ["family"],
-    queryFn: () => Effect.runPromise(api.authenticated.family()),
+    queryFn: () => Effect.runPromise(api.families.family()),
   });
 
   const removeMutation = useMutation({
     mutationFn: (userId: string) =>
-      Effect.runPromise(api.authenticated.removeFamilyMember({ payload: { user_id: userId } })),
+      Effect.runPromise(api.families.removeFamilyMember({ payload: { user_id: userId } })),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["family"] });
     },
@@ -45,7 +43,7 @@ function FamilyPage() {
 
   const inviteMutation = useMutation({
     mutationFn: (email: string) =>
-      Effect.runPromise(api.authenticated.inviteFamilyMember({ payload: { email } })),
+      Effect.runPromise(api.families.inviteFamilyMember({ payload: { email } })),
     onSuccess: () => {
       setInviteEmail("");
       setInviteError(null);
@@ -58,9 +56,7 @@ function FamilyPage() {
 
   const setChildEmailMutation = useMutation({
     mutationFn: ({ childId, email }: { childId: string; email: string }) =>
-      Effect.runPromise(
-        api.authenticated.setChildEmail({ params: { childId }, payload: { email } }),
-      ),
+      Effect.runPromise(api.families.setChildEmail({ params: { childId }, payload: { email } })),
     onSuccess: () => {
       setChildEmail("");
       setEditingEmailFor(null);
@@ -74,7 +70,7 @@ function FamilyPage() {
 
   const requestPasswordTokenMutation = useMutation({
     mutationFn: (childId: string) =>
-      Effect.runPromise(api.authenticated.requestChildPasswordSet({ params: { childId } })),
+      Effect.runPromise(api.families.requestChildPasswordSet({ params: { childId } })),
     onSuccess: (data) => {
       setPasswordToken(data.token);
       setPasswordTokenFor(null);
@@ -92,7 +88,7 @@ function FamilyPage() {
       password: string;
     }) =>
       Effect.runPromise(
-        api.authenticated.setChildPassword({
+        api.families.setChildPassword({
           params: { childId },
           payload: { token, password },
         }),
@@ -109,7 +105,7 @@ function FamilyPage() {
     return (
       <main data-testid="family-page" className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 md:px-8">
         <h1 className="mb-3 text-3xl font-bold tracking-tight">Family</h1>
-        <p className="text-muted dark:text-muted-dark">Only parents can manage family settings.</p>
+        <p className="text-muted">Only parents can manage family settings.</p>
       </main>
     );
   }
@@ -118,7 +114,7 @@ function FamilyPage() {
     return (
       <main
         data-testid="family-page"
-        className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 text-muted md:px-8 dark:text-muted-dark"
+        className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 text-muted md:px-8"
       >
         Loading...
       </main>
@@ -131,26 +127,22 @@ function FamilyPage() {
   return (
     <main data-testid="family-page" className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 md:px-8">
       <h1 className="mb-1 text-3xl font-bold tracking-tight">Family</h1>
-      <p className="mb-8 text-muted dark:text-muted-dark">
-        Manage your family members and invite co-parents.
-      </p>
+      <p className="mb-8 text-muted">Manage your family members and invite co-parents.</p>
 
       {data ? (
         <Card className="mb-8">
           <h2 data-testid="family-name" className="mb-1 text-xl font-semibold tracking-tight">
             {data.name}
           </h2>
-          <p className="text-sm text-muted dark:text-muted-dark">{data.slug}</p>
-          {data.description ? (
-            <p className="mt-2 text-sm text-muted dark:text-muted-dark">{data.description}</p>
-          ) : null}
+          <p className="text-sm text-muted">{data.slug}</p>
+          {data.description ? <p className="mt-2 text-sm text-muted">{data.description}</p> : null}
         </Card>
       ) : null}
 
       <section className="mb-8">
         <h2 className="mb-4 text-xl font-semibold tracking-tight">Members</h2>
         {data?.members.length === 0 ? (
-          <p className="text-muted dark:text-muted-dark">No members found.</p>
+          <p className="text-muted">No members found.</p>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {data?.members.map((member) => (
@@ -158,9 +150,7 @@ function FamilyPage() {
                 <div className="flex items-start justify-between">
                   <div className="min-w-0">
                     <p className="truncate font-medium">{member.name}</p>
-                    <p className="truncate text-sm text-muted dark:text-muted-dark">
-                      @{member.username}
-                    </p>
+                    <p className="truncate text-sm text-muted">@{member.username}</p>
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">
                     {member.is_owner ? (
@@ -184,10 +174,8 @@ function FamilyPage() {
                   </div>
                 </div>
                 {member.role === "student" && isOwner ? (
-                  <div className="mt-4 border-t border-overlay/5 pt-4 dark:border-overlay-dark/5">
-                    <p className="mb-2 text-sm font-medium text-muted dark:text-muted-dark">
-                      Credentials
-                    </p>
+                  <div className="mt-4 border-t border-overlay/5 pt-4">
+                    <p className="mb-2 text-sm font-medium text-muted">Credentials</p>
 
                     {editingEmailFor === member.id ? (
                       <div className="space-y-2">
@@ -232,7 +220,7 @@ function FamilyPage() {
                     ) : (
                       <Button
                         variant="outline"
-                        className="w-full text-sm"
+                        className="w-full"
                         onClick={() => setEditingEmailFor(member.id)}
                         data-testid={`set-email-${member.id}`}
                       >
@@ -242,9 +230,9 @@ function FamilyPage() {
 
                     {passwordTokenFor === member.id && passwordToken ? (
                       <div className="mt-3 space-y-2">
-                        <p className="text-xs text-muted dark:text-muted-dark">
+                        <p className="text-xs text-muted">
                           Token:{" "}
-                          <code className="rounded bg-overlay/5 px-1 py-0.5 text-xs dark:bg-overlay-dark/5">
+                          <code className="rounded bg-overlay/5 px-1 py-0.5 text-xs">
                             {passwordToken}
                           </code>
                         </p>
@@ -289,7 +277,7 @@ function FamilyPage() {
                     ) : (
                       <Button
                         variant="outline"
-                        className="mt-3 w-full text-sm"
+                        className="mt-3 w-full"
                         onClick={() => {
                           setPasswordTokenFor(member.id);
                           requestPasswordTokenMutation.mutate(member.id);
@@ -359,7 +347,7 @@ function FamilyPage() {
       <section>
         <h2 className="mb-4 text-xl font-semibold tracking-tight">Pending Invitations</h2>
         {!data?.pendingInvitations || data.pendingInvitations.length === 0 ? (
-          <p className="text-muted dark:text-muted-dark">No pending invitations.</p>
+          <p className="text-muted">No pending invitations.</p>
         ) : (
           <div className="grid gap-3">
             {data.pendingInvitations.map((inv) => (
@@ -367,10 +355,10 @@ function FamilyPage() {
                 <div className="flex items-center justify-between">
                   <div>
                     <p className="font-medium">{inv.email ?? "Unknown"}</p>
-                    <p className="text-sm text-muted dark:text-muted-dark">
+                    <p className="text-sm text-muted">
                       Role: {inv.invited_role} &middot;
                       {inv.expires_at ? (
-                        <> Expires: {new Date(inv.expires_at).toLocaleDateString()}</>
+                        <> Expires: {inv.expires_at.toLocaleDateString()}</>
                       ) : (
                         " No expiry"
                       )}

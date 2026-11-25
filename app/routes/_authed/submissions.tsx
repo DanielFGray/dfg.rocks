@@ -1,16 +1,16 @@
 import { Effect } from "effect";
+import { withAuthContext } from "../../../server/requestDatabase.js";
 import { useState } from "react";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { requireAdmin } from "../../lib/adminRoute.js";
 import { useMutation } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
-import { requireSession } from "../../lib/sessionGuards.server.js";
-import { toServerFunctionPayload } from "../../lib/serverFunctionPayload.js";
+import { Sessions } from "../../../server/services/sessions.js";
 import { api } from "../../lib/api.js";
 import type { Submission } from "../../../shared/schemas.js";
-import { toIsoString } from "../../../shared/responseMappers.js";
-import { serverRuntime } from "../../../server/runtime.js";
-import { AdminRouteService } from "../../../server/services/adminRouteService.js";
+import { runServerEffect } from "../../lib/serverEffect.js";
+import { Practice } from "../../../server/services/practice.js";
 import { HttpError } from "../../../server/pgErrors.js";
 import { Button } from "../../components/ui/Button.js";
 import { EmptyState } from "../../components/ui/EmptyState.js";
@@ -20,43 +20,47 @@ import { Disclosure, DisclosureTrigger, DisclosurePanel } from "../../components
 const PAGE_SIZE = 25;
 
 const getSubmissionsPageData = createServerFn({ method: "GET" }).handler(() =>
-  serverRuntime.runPromise(
+  runServerEffect(
     Effect.gen(function* () {
       const token = getCookie("session");
-      const session = yield* requireSession(token);
+      const session = yield* Sessions.use((sessions) => sessions.requireSession(token));
       if (session.user.role !== "admin") {
-        throw new HttpError(403, "Forbidden");
+        throw new HttpError({ status: 403, message: "Forbidden" });
       }
-      return toServerFunctionPayload(
-        (yield* AdminRouteService.use((adminRouteService) =>
-          adminRouteService.listSubmissions(session.session.id, 5000, 0),
-        )).map((submission) => ({
-          ...submission,
-          created_at: toIsoString(submission.created_at),
-        })),
-      ) satisfies Submission[];
+      return yield* Practice.use((practiceService) =>
+        Effect.all({
+          inbox: practiceService.listSubmissions(5000, 0),
+          spam: practiceService.listSubmissions(5000, 0, true),
+        }).pipe(withAuthContext(session.session.id)),
+      );
     }),
   ),
 );
 
 export const Route = createFileRoute("/_authed/submissions")({
+  beforeLoad: requireAdmin,
   head: () => ({
     meta: [{ title: "Submissions | DFG Portal" }],
   }),
   loader: () => getSubmissionsPageData(),
   component: SubmissionsPage,
-  pendingComponent: () => <Main className="text-muted dark:text-muted-dark">Loading...</Main>,
+  pendingComponent: () => <Main className="text-muted">Loading...</Main>,
 });
 
 function SubmissionsPage() {
   const router = useRouter();
-  const allSubmissions = Route.useLoaderData();
+  const { inbox, spam } = Route.useLoaderData() satisfies {
+    inbox: ReadonlyArray<Submission>;
+    spam: ReadonlyArray<Submission>;
+  };
+  const [showSpam, setShowSpam] = useState(false);
+  const allSubmissions = showSpam ? spam : inbox;
 
   const [page, setPage] = useState(0);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const sorted = [...allSubmissions].sort(
-    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+    (a, b) => b.created_at.getTime() - a.created_at.getTime(),
   );
 
   const total = sorted.length;
@@ -66,7 +70,7 @@ function SubmissionsPage() {
   const toggleRead = useMutation({
     mutationFn: (s: Submission) =>
       Effect.runPromise(
-        api.admin.updateSubmission({
+        api.practiceAdmin.updateSubmission({
           params: { id: s.id },
           payload: { is_read: !s.is_read },
         }),
@@ -90,60 +94,73 @@ function SubmissionsPage() {
     <Main data-testid="submissions">
       <div className="mb-8 flex items-center justify-between">
         <h1 className="text-3xl font-bold tracking-tight">Contact Submissions</h1>
-        {allSubmissions.length > 0 ? (
-          <span className="rounded-full bg-accent/12 px-3 py-1 text-sm font-semibold text-accent">
-            {allSubmissions.length} total
-          </span>
-        ) : null}
+        <div className="flex items-center gap-3">
+          {allSubmissions.length > 0 ? (
+            <span className="rounded-full bg-accent/12 px-3 py-1 text-sm font-semibold text-accent">
+              {allSubmissions.length} total
+            </span>
+          ) : null}
+          <Button
+            variant="outline"
+            data-testid="spam-filter"
+            aria-pressed={showSpam}
+            onClick={() => {
+              setShowSpam(!showSpam);
+              setPage(0);
+            }}
+            size="sm"
+            className="whitespace-nowrap"
+          >
+            {showSpam ? "Show inbox" : `Show spam (${spam.length})`}
+          </Button>
+        </div>
       </div>
 
       {paged.length === 0 ? (
-        <EmptyState message="No contact submissions yet." />
+        <EmptyState message={showSpam ? "No spam." : "No contact submissions yet."} />
       ) : (
         <>
           <div className="flex flex-col gap-2">
             {paged.map((s) => (
               <div
                 key={s.id}
-                className={`rounded-xl border bg-card p-5 transition-colors dark:bg-card-dark ${
+                className={`rounded-xl border bg-card p-5 transition-colors ${
                   s.is_read
-                    ? "border-overlay/6 dark:border-overlay-dark/6"
+                    ? "border-overlay/6"
                     : "dark:border-accent-dark/40 dark:bg-accent-dark/3 border-accent/40 bg-accent/3"
                 }`}
               >
                 <div className="flex items-start justify-between gap-4">
                   <div className="min-w-0 flex-1">
                     <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <span className="font-semibold text-primary dark:text-primary-dark">
-                        {s.name}
-                      </span>
+                      <span className="font-semibold text-primary">{s.name}</span>
                       {!s.is_read ? (
                         <span className="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-[0.7rem] font-semibold tracking-wide text-accent uppercase">
                           New
                         </span>
                       ) : null}
                     </div>
-                    <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted dark:text-muted-dark">
+                    <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
                       <a href={`mailto:${s.email}`} className="text-accent hover:underline">
                         {s.email}
                       </a>
                       {s.phone ? <span>{formatPhone(s.phone)}</span> : null}
-                      <span className="rounded-full border border-overlay/10 px-2 py-0.5 text-xs dark:border-overlay-dark/10">
+                      <span className="rounded-full border border-overlay/10 px-2 py-0.5 text-xs">
                         {s.instrument}
                       </span>
-                      <span className="rounded-full border border-overlay/10 px-2 py-0.5 text-xs dark:border-overlay-dark/10">
+                      <span className="rounded-full border border-overlay/10 px-2 py-0.5 text-xs">
                         {s.format}
                       </span>
                     </div>
                     {s.location_city ? (
-                      <div className="mb-1 text-xs text-muted/60 dark:text-muted-dark/60">
+                      <div className="mb-1 text-xs text-muted/60">
                         {[s.location_city, s.location_region, s.location_country]
                           .filter(Boolean)
                           .join(", ")}
                       </div>
                     ) : null}
                     {s.message ? (
-                      <div className="text-sm text-muted dark:text-muted-dark">
+                      <div className="text-sm text-muted">
                         {s.message.length > 200 ? (
                           <Disclosure
                             isExpanded={expandedId === s.id}
@@ -168,14 +185,14 @@ function SubmissionsPage() {
 
                   <div className="flex shrink-0 flex-col items-end gap-2">
                     <time
-                      dateTime={s.created_at}
-                      className="text-xs whitespace-nowrap text-muted dark:text-muted-dark"
+                      dateTime={s.created_at.toISOString()}
+                      className="text-xs whitespace-nowrap text-muted"
                     >
-                      {new Date(s.created_at).toLocaleDateString("en-US", {
+                      {s.created_at.toLocaleDateString("en-US", {
                         month: "short",
                         day: "numeric",
                         year:
-                          new Date(s.created_at).getFullYear() !== new Date().getFullYear()
+                          s.created_at.getFullYear() !== new Date().getFullYear()
                             ? "numeric"
                             : undefined,
                       })}
@@ -184,7 +201,8 @@ function SubmissionsPage() {
                       variant="ghost"
                       onClick={() => toggleRead.mutate(s)}
                       disabled={toggleRead.isPending}
-                      className="px-3 py-1.5 text-xs whitespace-nowrap"
+                      size="sm"
+                      className="whitespace-nowrap"
                     >
                       {s.is_read ? "Mark unread" : "Mark read"}
                     </Button>
@@ -200,18 +218,18 @@ function SubmissionsPage() {
                 variant="outline"
                 onClick={() => setPage(Math.max(0, page - 1))}
                 disabled={page === 0}
-                className="px-4 py-2 text-xs"
+                size="sm"
               >
                 Previous
               </Button>
-              <span className="text-sm text-muted dark:text-muted-dark">
+              <span className="text-sm text-muted">
                 Page {page + 1} of {totalPages}
               </span>
               <Button
                 variant="outline"
                 onClick={() => setPage(Math.min(totalPages - 1, page + 1))}
                 disabled={page >= totalPages - 1}
-                className="px-4 py-2 text-xs"
+                size="sm"
               >
                 Next
               </Button>

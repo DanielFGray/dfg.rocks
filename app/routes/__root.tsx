@@ -5,6 +5,7 @@ import { Outlet, createRootRouteWithContext, HeadContent, Scripts } from "@tanst
 import { QueryClientProvider } from "@tanstack/react-query";
 
 import type { RouterContext } from "../router.js";
+import { Feedback } from "../components/Feedback.js";
 
 import "../styles.css";
 
@@ -39,6 +40,7 @@ function RootComponent() {
       <RootDocument>
         <Outlet />
       </RootDocument>
+      <Feedback />
     </QueryClientProvider>
   );
 }
@@ -76,7 +78,7 @@ function RootDocument({ children }: { children: ReactNode }) {
       <head>
         <HeadContent />
       </head>
-      <body className="bg-surface font-sans text-lg leading-relaxed text-primary dark:bg-surface-dark dark:text-primary-dark">
+      <body className="bg-surface font-sans text-lg leading-relaxed text-primary">
         <div id="root">{children}</div>
         <Scripts />
       </body>

@@ -1,102 +1,25 @@
-import * as HttpApi from "effect/http-api/HttpApi";
-import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import * as HttpRouter from "effect/http/HttpRouter";
-import * as Layer from "effect/Layer";
-import type * as ManagedRuntime from "effect/ManagedRuntime";
-import { authGroup, publicGroup } from "../shared/httpApi.js";
-import { env } from "./assertEnv.js";
-import {
-  makeAdminLayer,
-  adminGroup,
-  makeMaterialDownloadLayer,
-  materialDownloadGroup,
-} from "./routes/admin.js";
-import { makeAuthLayer } from "./routes/auth.js";
-import { authenticatedGroup, makeAuthenticatedLayer } from "./routes/authenticated.js";
-import { makePublicLayer } from "./routes/public.js";
-import { serverRuntime } from "./runtime.js";
+import { Context, Effect, Layer } from "effect";
+import { applicationLayer } from "./runtime.js";
+import { OtlpLive } from "./tracing.js";
+import { InProcessApi } from "./inProcessApi.js";
+import { Worker } from "../worker/worker.js";
 
-type WebHandler = {
-  readonly handler: (request: Request) => Promise<Response>;
-  readonly dispose: () => Promise<void>;
-};
-
-let handlerPromise: Promise<WebHandler> | undefined;
-
-async function createHandler() {
-  const baseApi = HttpApi.make("dfg")
-    .add(publicGroup)
-    .add(authGroup)
-    .add(authenticatedGroup)
-    .add(adminGroup)
-    .add(materialDownloadGroup);
-
-  const baseRouteLayers = [
-    makePublicLayer(),
-    makeAuthLayer(),
-    makeAuthenticatedLayer(),
-    makeAdminLayer(),
-    makeMaterialDownloadLayer(),
-  ] as const;
-  if (env.NODE_ENV !== "production") {
-    const { makeTestingLayer, testingGroup } = await import("./routes/testing.js");
-    const { TestingService } = await import("./services/testingService.js");
-    const api = baseApi.add(testingGroup);
-    const apiLayer = HttpApiBuilder.layer(api).pipe(
-      Layer.provide(Layer.mergeAll(...baseRouteLayers, makeTestingLayer())),
-      HttpRouter.provideRequest(TestingService.layer),
+/** Builds one generation of the application and closes its worker before its services. */
+export class App extends Context.Service<App>()("dfg-rocks/app", {
+  make: Effect.gen(function* () {
+    const services = yield* Layer.build(
+      InProcessApi.layer.pipe(
+        Layer.provideMerge(Worker.layer),
+        Layer.provideMerge(applicationLayer),
+        // Merged, not provided: the OTLP logger is a service with a default, not a
+        // requirement, so merging is what keeps it in the context the API handler
+        // (captured below), the server functions and the worker's jobs run on. With
+        // the OTEL_* variables unset the layer exports nothing.
+        Layer.provideMerge(OtlpLive),
+      ),
     );
-
-    return makeWebHandler(apiLayer);
-  }
-
-  const apiLayer = HttpApiBuilder.layer(baseApi).pipe(
-    Layer.provide(Layer.mergeAll(...baseRouteLayers)),
-  );
-
-  return makeWebHandler(apiLayer);
-}
-
-type ApplicationServices = ManagedRuntime.ManagedRuntime.Services<typeof serverRuntime>;
-
-// Route layers need the application services when they are built, and handlers need them again per request.
-type RouteRequirements =
-  | HttpRouter.HttpRouter
-  | ApplicationServices
-  | HttpRouter.Request<"Requires", ApplicationServices>;
-
-async function makeWebHandler(
-  apiLayer: Layer.Layer<never, never, RouteRequirements>,
-): Promise<WebHandler> {
-  const services = await serverRuntime.context();
-  const web = HttpRouter.toWebHandler(
-    apiLayer.pipe(Layer.provide(Layer.succeedContext(services))),
-    {
-      disableLogger: true,
-    },
-  );
-  return {
-    handler: (request) => web.handler(request, services),
-    dispose: web.dispose,
-  };
-}
-
-async function getWebHandler() {
-  if (!handlerPromise) {
-    handlerPromise = createHandler();
-  }
-
-  return handlerPromise;
-}
-
-export async function handleApiRequest(request: Request): Promise<Response> {
-  const handler = await getWebHandler();
-  return handler.handler(request);
-}
-
-export async function disposeApiHandler(): Promise<void> {
-  const handler = handlerPromise;
-  handlerPromise = undefined;
-  await (await handler)?.dispose();
-  await serverRuntime.dispose();
+    return { api: Context.get(services, InProcessApi).handler, services };
+  }),
+}) {
+  static readonly layer = Layer.effect(this, this.make);
 }

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Effect } from "effect";
+import { withAuthContext } from "../../../server/requestDatabase.js";
 import * as Result from "effect/Result";
 import * as S from "effect/Schema";
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
@@ -8,8 +9,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { api } from "../../lib/api.js";
 import { getErrorMessage } from "../../lib/errors.js";
-import { serverRuntime } from "../../../server/runtime.js";
-import { AuthenticatedRouteService } from "../../../server/services/authenticatedRouteService.js";
+import { runServerEffect } from "../../lib/serverEffect.js";
+import { Materials } from "../../../server/services/materials.js";
+import { Courses } from "../../../server/services/courses.js";
 import type {
   CourseDetail,
   Material,
@@ -20,8 +22,7 @@ import {
   serializeCourseDetail,
   serializeLibraryMaterial,
 } from "../../../shared/responseMappers.js";
-import { toServerFunctionPayload } from "../../lib/serverFunctionPayload.js";
-import { requireSession } from "../../lib/sessionGuards.server.js";
+import { Sessions } from "../../../server/services/sessions.js";
 import { Input } from "../../components/ui/Input.js";
 import { Button } from "../../components/ui/Button.js";
 import { ModuleEditor } from "../../components/editor/ModuleEditor.js";
@@ -34,21 +35,19 @@ type ModuleEditPageData = {
 const getModuleEditPageData = createServerFn({ method: "GET" })
   .validator(S.toStandardSchemaV1(S.Struct({ courseId: S.String })))
   .handler(({ data }) =>
-    serverRuntime.runPromise(
+    runServerEffect(
       Effect.gen(function* () {
-        const session = yield* requireSession(getCookie("session"));
+        const session = yield* Sessions.use((sessions) =>
+          sessions.requireSession(getCookie("session")),
+        );
         const [course, allMaterials] = yield* Effect.all([
-          AuthenticatedRouteService.use((authenticatedRouteService) =>
-            authenticatedRouteService.courseById(session.session.id, data.courseId),
-          ),
-          AuthenticatedRouteService.use((authenticatedRouteService) =>
-            authenticatedRouteService.library(session.session.id, { limit: 1000, offset: 0 }),
-          ),
-        ]);
-        return toServerFunctionPayload({
+          Courses.use((courseService) => courseService.courseById(data.courseId)),
+          Materials.use((materialService) => materialService.library({ limit: 1000, offset: 0 })),
+        ]).pipe(withAuthContext(session.session.id));
+        return {
           course: serializeCourseDetail(course),
           allMaterials: allMaterials.map(serializeLibraryMaterial),
-        }) satisfies ModuleEditPageData;
+        } satisfies ModuleEditPageData;
       }),
     ),
   );
@@ -58,7 +57,7 @@ export const Route = createFileRoute("/_authed/courses/$courseId/modules/$module
   loader: ({ params }) => getModuleEditPageData({ data: { courseId: params.courseId } }),
   component: ModuleEditPage,
   pendingComponent: () => (
-    <div className="pt-20 text-center text-muted dark:text-muted-dark">Loading...</div>
+    <div className="pt-20 text-center text-muted">Loading...</div>
   ),
 });
 
@@ -67,7 +66,7 @@ function ModuleEditPage() {
   const navigate = useNavigate();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { course, allMaterials } = Route.useLoaderData() as ModuleEditPageData;
+  const { course, allMaterials } = Route.useLoaderData();
 
   const mod = course.modules.find((m: ModuleWithMaterials) => m.id === moduleId);
 
@@ -78,12 +77,12 @@ function ModuleEditPage() {
           <Link
             to="/courses/$id"
             params={{ id: courseId }}
-            className="text-sm text-muted no-underline transition-colors hover:text-primary dark:text-muted-dark dark:hover:text-primary-dark"
+            className="text-sm text-muted no-underline transition-colors hover:text-primary"
           >
             &larr; Back to Course
           </Link>
         </div>
-        <p className="text-center text-muted dark:text-muted-dark">Module not found.</p>
+        <p className="text-center text-muted">Module not found.</p>
       </main>
     );
   }
@@ -97,7 +96,7 @@ function ModuleEditPage() {
   const saveMutation = useMutation({
     mutationFn: (doc: RichTextDocument | null) =>
       Effect.runPromise(
-        api.admin.updateModule({
+        api.coursesAdmin.updateModule({
           params: { id: moduleId },
           payload: { title, content: doc },
         }),
@@ -120,7 +119,7 @@ function ModuleEditPage() {
         <Link
           to="/courses/$id"
           params={{ id: courseId }}
-          className="text-sm text-muted no-underline transition-colors hover:text-primary dark:text-muted-dark dark:hover:text-primary-dark"
+          className="text-sm text-muted no-underline transition-colors hover:text-primary"
         >
           &larr; Back to Course
         </Link>
@@ -139,7 +138,7 @@ function ModuleEditPage() {
         />
 
         <div>
-          <label className="mb-2 block text-sm font-medium text-primary dark:text-primary-dark">
+          <label className="mb-2 block text-sm font-medium text-primary">
             Content
           </label>
           <ModuleEditor

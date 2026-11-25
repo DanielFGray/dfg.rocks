@@ -1,28 +1,29 @@
 import { useState } from "react";
 import { Effect } from "effect";
+import { withAuthContext } from "../../../server/requestDatabase.js";
 import * as S from "effect/Schema";
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { api } from "../../lib/api.js";
-import type { AssignedMaterial, Material, StudentDetail, User } from "../../../shared/schemas.js";
+import type { AssignedMaterial, Material, PersonDetail, User } from "../../../shared/schemas.js";
 import * as SharedSchemas from "../../../shared/schemas.js";
 import { formatNotationTrackLabel } from "../../../shared/notationTracks.js";
-import { studentDetailQuery } from "../../lib/queries.js";
+import { personDetailQuery } from "../../lib/queries.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
 import { getErrorMessage } from "../../lib/errors.js";
 import {
   formatDuration,
   getAssignedTrackLabel,
 } from "../../components/assignments/StudentAssignmentDetail.js";
+import { PracticeTakes } from "../../components/assignments/PracticeTakes.js";
 import { categorize, categoryColor, categoryLabel } from "../../components/library/helpers.js";
-import { serverRuntime } from "../../../server/runtime.js";
-import { AuthenticatedRouteService } from "../../../server/services/authenticatedRouteService.js";
-import { AdminRouteService } from "../../../server/services/adminRouteService.js";
-import { SessionService, resolveEffectiveStudent } from "../../../server/services/sessionService.js";
+import { runServerEffect } from "../../lib/serverEffect.js";
+import { Materials } from "../../../server/services/materials.js";
+import { People } from "../../../server/services/people.js";
+import { Sessions } from "../../../server/services/sessions.js";
 import { getCookie } from "@tanstack/react-start/server";
 import { serializeMaterial, normalizeStudents } from "../../../shared/responseMappers.js";
-import { toServerFunctionPayload } from "../../lib/serverFunctionPayload.js";
 import { Button } from "../../components/ui/Button.js";
 import { Card } from "../../components/ui/Card.js";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog.js";
@@ -32,56 +33,63 @@ import { ComboBox } from "../../components/ui/ComboBox.js";
 import { Main } from "../../components/ui/Container.js";
 
 const getAssignmentsPageData = createServerFn({ method: "GET" }).handler(() =>
-  serverRuntime.runPromise(
+  runServerEffect(
     Effect.gen(function* () {
       const token = yield* Effect.sync(() => getCookie("session"));
-      const session = yield* SessionService.use((sessionService) =>
+      const session = yield* Sessions.use((sessionService) =>
         sessionService.validateSessionToken(token),
       );
       if (!session) throw new Error("Unauthorized");
+      return yield* Effect.gen(function* () {
+        const effectiveStudentId =
+          session.user.role === "parent" && session.session.active_student_id
+            ? session.session.active_student_id
+            : null;
+        const filterStudentId = effectiveStudentId ?? undefined;
 
-      const effective = resolveEffectiveStudent(session);
-      const filterStudentId = effective.isActing ? effective.studentId : undefined;
+        const materialService = yield* Materials;
 
-      const authSvc = yield* AuthenticatedRouteService;
+        if (session.user.role === "admin" || session.user.role === "teacher") {
+          const peopleSvc = yield* People;
+          const [studentsResult, libraryResult] = yield* Effect.all([
+            peopleSvc.listPeople("student"),
+            materialService.library({
+              limit: 1000,
+              offset: 0,
+            }),
+          ]);
 
-      if (session.user.role === "admin" || session.user.role === "teacher") {
-        const adminSvc = yield* AdminRouteService;
-        const [studentsResult, libraryResult] = yield* Effect.all([
-          adminSvc.listStudents(session.session.id),
-          authSvc.library(session.session.id, { limit: 1000, offset: 0 }),
-        ]);
+          return {
+            kind: "staff" as const,
+            students: normalizeStudents(studentsResult),
+            allMaterials: libraryResult.map((m) => ({
+              id: m.id,
+              title: m.title,
+              original_filename: m.original_filename,
+              mime_type: m.mime_type,
+              file_size: m.file_size,
+              visibility: m.visibility,
+              notation_tracks: S.decodeUnknownSync(
+                S.NullishOr(S.Array(SharedSchemas.MaterialNotationTrack)),
+              )(m.notation_tracks),
+            })),
+          } as {
+            kind: "staff";
+            students: User[];
+            allMaterials: Material[];
+          };
+        }
 
-        return toServerFunctionPayload({
-          kind: "staff" as const,
-          students: normalizeStudents(studentsResult),
-          allMaterials: libraryResult.map((m) => ({
-            id: m.id,
-            title: m.title,
-            original_filename: m.original_filename,
-            mime_type: m.mime_type,
-            file_size: m.file_size,
-            is_global: m.is_global,
-            notation_tracks: S.decodeUnknownSync(
-              S.NullishOr(S.Array(SharedSchemas.MaterialNotationTrack)),
-            )(m.notation_tracks),
-          })),
-        }) as {
-          kind: "staff";
-          students: User[];
-          allMaterials: Material[];
+        const assignments = yield* materialService.assignments(filterStudentId);
+
+        return {
+          kind: "student" as const,
+          materials: assignments.map(serializeMaterial),
+        } as {
+          kind: "student";
+          materials: AssignedMaterial[];
         };
-      }
-
-      const assignments = yield* authSvc.assignments(session.session.id, filterStudentId);
-
-      return toServerFunctionPayload({
-        kind: "student" as const,
-        materials: assignments.map(serializeMaterial),
-      }) as {
-        kind: "student";
-        materials: AssignedMaterial[];
-      };
+      }).pipe(withAuthContext(session.session.id));
     }),
   ),
 );
@@ -91,14 +99,12 @@ export const Route = createFileRoute("/_authed/assignments/")({
   head: () => ({ meta: [{ title: "Assignments | DFG Portal" }] }),
   component: AssignmentsPage,
   pendingComponent: () => (
-    <main className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 text-muted md:px-8 dark:text-muted-dark">
-      Loading...
-    </main>
+    <main className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 text-muted md:px-8">Loading...</main>
   ),
 });
 
 function availableMaterialsForStudent(
-  studentDetail: StudentDetail,
+  studentDetail: PersonDetail,
   allMaterials: readonly Material[],
 ) {
   const assignedIds = new Set(studentDetail.assigned_materials.map((m) => m.id));
@@ -125,7 +131,7 @@ function StudentAssignmentsPage() {
     <Main data-testid="assignments">
       <div className="mb-8">
         <h1 className="text-3xl font-bold tracking-tight">My Assignments</h1>
-        <p className="mt-2 text-muted dark:text-muted-dark">
+        <p className="mt-2 text-muted">
           Playback time is tracked automatically for notation assignments while the player is
           running. Save 1-5 self-reviews over time as you improve.
         </p>
@@ -158,10 +164,10 @@ function StudentAssignmentsPage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-4">
                         <div className="min-w-0">
-                          <span className="block truncate text-sm font-medium text-primary dark:text-primary-dark">
+                          <span className="block truncate text-sm font-medium text-primary">
                             {material.title}
                           </span>
-                          <span className="block truncate text-xs text-muted/50 dark:text-muted-dark/50">
+                          <span className="block truncate text-xs text-muted/50">
                             {material.original_filename}
                             {assignedTrackLabel ? ` · ${assignedTrackLabel}` : ""}
                           </span>
@@ -181,7 +187,7 @@ function StudentAssignmentsPage() {
                       stroke="currentColor"
                       strokeWidth="2"
                       strokeLinecap="round"
-                      className="mt-0.5 shrink-0 text-muted/40 dark:text-muted-dark/40"
+                      className="mt-0.5 shrink-0 text-muted/40"
                     >
                       <polyline points="9 6 15 12 9 18" />
                     </svg>
@@ -207,7 +213,7 @@ function StaffStudentCard({
   onAssign: (student: User) => void;
   onUnassign: (studentId: string, studentName: string, material: AssignedMaterial) => void;
 }) {
-  const { data: detail } = useSuspenseQuery(studentDetailQuery(student.id));
+  const { data: detail } = useSuspenseQuery(personDetailQuery(student.id));
   const available = availableMaterialsForStudent(detail, allMaterials);
 
   return (
@@ -215,10 +221,8 @@ function StaffStudentCard({
       <div className="flex flex-col gap-4">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <h2 className="text-lg font-semibold text-primary dark:text-primary-dark">
-              {detail.name}
-            </h2>
-            <p className="text-sm text-muted dark:text-muted-dark">
+            <h2 className="text-lg font-semibold text-primary">{detail.name}</h2>
+            <p className="text-sm text-muted">
               @{detail.username}
               {detail.email ? ` · ${detail.email}` : ""}
             </p>
@@ -227,7 +231,8 @@ function StaffStudentCard({
             <Button
               variant="outline"
               onClick={() => onAssign(student)}
-              className="shrink-0 px-3 py-1.5 text-xs"
+              size="sm"
+              className="shrink-0"
             >
               + Assign
             </Button>
@@ -235,7 +240,7 @@ function StaffStudentCard({
         </div>
 
         {detail.assigned_materials.length === 0 ? (
-          <div className="rounded-lg border border-overlay/6 bg-card px-4 py-6 text-sm text-muted dark:border-overlay-dark/6 dark:bg-card-dark dark:text-muted-dark">
+          <div className="rounded-lg border border-overlay/6 bg-card px-4 py-6 text-sm text-muted">
             {allMaterials.length === 0
               ? "No materials available to assign yet."
               : "No materials assigned."}
@@ -249,27 +254,38 @@ function StaffStudentCard({
               return (
                 <div
                   key={material.id}
-                  className="flex items-center gap-3 rounded-lg border border-overlay/6 bg-card px-4 py-3 text-sm dark:border-overlay-dark/6 dark:bg-card-dark"
+                  className="rounded-lg border border-overlay/6 bg-card px-4 py-3 text-sm"
                 >
-                  <div className="min-w-0 flex-1">
-                    <span className="block truncate font-medium text-primary dark:text-primary-dark">
-                      {material.title}
-                    </span>
-                    <span className="mt-0.5 block truncate text-xs text-muted/60 dark:text-muted-dark/60">
-                      {material.original_filename}
-                      {assignedTrackLabel ? ` · ${assignedTrackLabel}` : ""}
-                      {category === "notation"
-                        ? ` · Playback ${formatDuration(material.listened_seconds ?? 0)}`
-                        : ""}
-                    </span>
+                  <div className="flex items-center gap-3">
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate font-medium text-primary">
+                        {material.title}
+                      </span>
+                      <span className="mt-0.5 block truncate text-xs text-muted/60">
+                        {material.original_filename}
+                        {assignedTrackLabel ? ` · ${assignedTrackLabel}` : ""}
+                        {category === "notation"
+                          ? ` · Playback ${formatDuration(material.listened_seconds ?? 0)}`
+                          : ""}
+                      </span>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      onClick={() =>
+                        onUnassign(detail.id, detail.name ?? detail.username, material)
+                      }
+                      tone="danger"
+                      size="sm"
+                      className="ml-2"
+                    >
+                      Unassign
+                    </Button>
                   </div>
-                  <Button
-                    variant="ghost"
-                    onClick={() => onUnassign(detail.id, detail.name, material)}
-                    className="ml-2 text-xs text-red-600 hover:text-red-300 dark:text-red-400"
-                  >
-                    Unassign
-                  </Button>
+                  {category === "notation" ? (
+                    <div className="mt-3">
+                      <PracticeTakes materialId={material.id} studentId={detail.id} />
+                    </div>
+                  ) : null}
                 </div>
               );
             })}
@@ -308,7 +324,7 @@ function StaffAssignmentsPage() {
       assignedTrackIndex: number | null;
     }) =>
       Effect.runPromise(
-        api.authenticated.assignStudentMaterial({
+        api.materials.assignStudentMaterial({
           params: { studentId },
           payload: {
             material_id: materialId,
@@ -317,8 +333,11 @@ function StaffAssignmentsPage() {
         }),
       ),
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: ["assignments"], exact: false });
-      void queryClient.invalidateQueries({ queryKey: ["admin", "students"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["assignments"],
+        exact: false,
+      });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "people"] });
       void router.invalidate();
     },
   });
@@ -326,19 +345,22 @@ function StaffAssignmentsPage() {
   const unassignMutation = useMutation({
     mutationFn: async ({ studentId, materialId }: { studentId: string; materialId: string }) =>
       Effect.runPromise(
-        api.authenticated.unassignStudentMaterial({
+        api.materials.unassignStudentMaterial({
           params: { studentId, materialId },
         }),
       ),
     onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: ["assignments"], exact: false });
-      void queryClient.invalidateQueries({ queryKey: ["admin", "students"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["assignments"],
+        exact: false,
+      });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "people"] });
       void router.invalidate();
     },
   });
 
   const { data: assignTargetDetail } = useQuery({
-    ...studentDetailQuery(assignTarget?.id ?? "__none__"),
+    ...personDetailQuery(assignTarget?.id ?? "__none__"),
     enabled: assignTarget !== null,
   });
 
@@ -388,7 +410,7 @@ function StaffAssignmentsPage() {
     <Main data-testid="assignments">
       <div className="mb-8">
         <h1 className="text-3xl font-bold tracking-tight">Assignments</h1>
-        <p className="mt-2 text-muted dark:text-muted-dark">
+        <p className="mt-2 text-muted">
           Assign materials to students and manage what each student currently has.
         </p>
       </div>
@@ -490,9 +512,9 @@ function StaffAssignmentsPage() {
               data-testid="staff-assign-track"
             />
           ) : selectedMaterial?.notation_tracks && selectedMaterial.notation_tracks.length === 1 ? (
-            <div className="rounded-lg border border-overlay/6 bg-card px-4 py-3 text-sm text-muted dark:border-overlay-dark/6 dark:bg-card-dark dark:text-muted-dark">
+            <div className="rounded-lg border border-overlay/6 bg-card px-4 py-3 text-sm text-muted">
               Assigned track:{" "}
-              <span className="font-medium text-primary dark:text-primary-dark">
+              <span className="font-medium text-primary">
                 {formatNotationTrackLabel(selectedMaterial.notation_tracks[0]!)}
               </span>
             </div>

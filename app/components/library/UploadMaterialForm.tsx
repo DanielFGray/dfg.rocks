@@ -1,11 +1,17 @@
 import { useRef, useState } from "react";
-import type { Material, MaterialNotationTrack } from "../../../shared/schemas.js";
+import type {
+  ContentVisibility,
+  Material,
+  MaterialNotationTrack,
+} from "../../../shared/schemas.js";
 import {
   formatNotationTrackLabel,
   toMaterialNotationTrack,
 } from "../../../shared/notationTracks.js";
 import { getErrorMessage } from "../../lib/errors.js";
+import { visibilityOptions } from "../../lib/visibility.js";
 import { Input } from "../ui/Input.js";
+import { Select } from "../ui/Select.js";
 import { Button } from "../ui/Button.js";
 import {
   categoryLabel,
@@ -46,7 +52,7 @@ export function UploadMaterialForm({
   onComplete,
   onCancel,
 }: {
-  onUpload: (file: File, title: string) => Promise<Material>;
+  onUpload: (file: File, title: string, visibility: ContentVisibility) => Promise<Material>;
   onComplete?: (materials: Material[], hadErrors: boolean) => void;
   onCancel: () => void;
 }) {
@@ -54,6 +60,7 @@ export function UploadMaterialForm({
   const [items, setItems] = useState<UploadItem[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [visibility, setVisibility] = useState<ContentVisibility>("course");
 
   const createUploadItem = (file: File): UploadItem => ({
     id: `material-upload-${nextItemIdRef.current++}`,
@@ -213,7 +220,7 @@ export function UploadMaterialForm({
       );
 
       try {
-        const material = await onUpload(item.file, item.title.trim());
+        const material = await onUpload(item.file, item.title.trim(), visibility);
         successfulMaterials.push(material);
         setItems((current) =>
           current.map((currentItem) =>
@@ -261,10 +268,7 @@ export function UploadMaterialForm({
       className="flex flex-col gap-5"
     >
       <div className="flex flex-col gap-2">
-        <label
-          htmlFor="material-files"
-          className="text-sm font-medium text-muted dark:text-muted-dark"
-        >
+        <label htmlFor="material-files" className="text-sm font-medium text-muted">
           Files
         </label>
         <input
@@ -276,12 +280,22 @@ export function UploadMaterialForm({
             handleFilesChange(e.currentTarget.files);
             e.currentTarget.value = "";
           }}
-          className="rounded-lg border border-overlay/10 bg-card px-4 py-3 text-primary outline-hidden transition-colors file:mr-4 file:cursor-pointer file:rounded-lg file:border-0 file:bg-accent/20 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-accent hover:file:bg-accent/30 focus:border-accent focus:ring-1 focus:ring-accent/50 dark:border-overlay-dark/10 dark:bg-card-dark dark:text-primary-dark"
+          className="rounded-lg border border-overlay/10 bg-card px-4 py-3 text-primary outline-hidden transition-colors file:mr-4 file:cursor-pointer file:rounded-lg file:border-0 file:bg-accent/20 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-accent hover:file:bg-accent/30 focus:border-accent focus:ring-1 focus:ring-accent/50"
         />
-        <p className="text-sm text-muted dark:text-muted-dark">
+        <p className="text-sm text-muted">
           Select one or more files, then review the generated titles before uploading.
         </p>
       </div>
+
+      <Select
+        id="material-visibility"
+        name="visibility"
+        label="Who can read"
+        options={visibilityOptions}
+        value={visibility}
+        disabled={isSubmitting}
+        onChange={(value) => setVisibility(value as ContentVisibility)}
+      />
 
       {formError ? <p className="text-sm text-red-600 dark:text-red-400">{formError}</p> : null}
 
@@ -294,14 +308,12 @@ export function UploadMaterialForm({
               <div
                 key={item.id}
                 data-testid="upload-material-row"
-                className="rounded-xl border border-overlay/6 bg-card px-4 py-4 dark:border-overlay-dark/6 dark:bg-card-dark"
+                className="rounded-xl border border-overlay/6 bg-card px-4 py-4"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="truncate font-medium text-primary dark:text-primary-dark">
-                      {item.file.name}
-                    </p>
-                    <p className="text-xs text-muted dark:text-muted-dark">
+                    <p className="truncate font-medium text-primary">{item.file.name}</p>
+                    <p className="text-xs text-muted">
                       {fileCategory} • {formatSize(item.file.size)}
                     </p>
                   </div>
@@ -314,7 +326,8 @@ export function UploadMaterialForm({
                       variant="ghost"
                       onClick={() => handleRemove(item.id)}
                       disabled={isSubmitting}
-                      className="shrink-0 px-3 py-2"
+                      size="sm"
+                      className="shrink-0"
                     >
                       Remove
                     </Button>
@@ -342,23 +355,21 @@ export function UploadMaterialForm({
                   <p className="mt-3 text-sm text-red-600 dark:text-red-400">{item.uploadError}</p>
                 ) : null}
                 {item.isInspectingTracks ? (
-                  <p className="mt-3 text-sm text-muted dark:text-muted-dark">
-                    Inspecting notation tracks...
-                  </p>
+                  <p className="mt-3 text-sm text-muted">Inspecting notation tracks...</p>
                 ) : null}
                 {item.notationTracks && item.notationTracks.length > 0 ? (
-                  <div className="mt-3 rounded-lg border border-overlay/6 bg-surface px-4 py-3 text-sm dark:border-overlay-dark/6 dark:bg-surface-dark">
-                    <p className="font-medium text-primary dark:text-primary-dark">
+                  <div className="mt-3 rounded-lg border border-overlay/6 bg-surface px-4 py-3 text-sm">
+                    <p className="font-medium text-primary">
                       Detected {item.notationTracks.length} track
                       {item.notationTracks.length === 1 ? "" : "s"}
                     </p>
-                    <ul className="mt-2 space-y-1 text-muted dark:text-muted-dark">
+                    <ul className="mt-2 space-y-1 text-muted">
                       {item.notationTracks.map((track) => (
                         <li key={track.index}>{formatNotationTrackLabel(track)}</li>
                       ))}
                     </ul>
                     {item.notationTracks.length > 1 ? (
-                      <p className="mt-2 text-xs text-muted/70 dark:text-muted-dark/70">
+                      <p className="mt-2 text-xs text-muted/70">
                         If this material is assigned directly to a student later, you&apos;ll choose
                         the assigned track then.
                       </p>
@@ -375,15 +386,13 @@ export function UploadMaterialForm({
           })}
         </div>
       ) : (
-        <div className="rounded-xl border border-dashed border-overlay/10 px-4 py-8 text-center text-sm text-muted dark:border-overlay-dark/10 dark:text-muted-dark">
+        <div className="rounded-xl border border-dashed border-overlay/10 px-4 py-8 text-center text-sm text-muted">
           No files selected yet.
         </div>
       )}
 
       {isInspectingTracks ? (
-        <p className="text-sm text-muted dark:text-muted-dark">
-          Finish inspecting notation files before uploading.
-        </p>
+        <p className="text-sm text-muted">Finish inspecting notation files before uploading.</p>
       ) : null}
 
       <div className="mt-2 flex justify-end gap-3">

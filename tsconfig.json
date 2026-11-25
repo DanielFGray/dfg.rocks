@@ -19,10 +19,25 @@
     "types": ["bun", "node"],
     "plugins": [
       {
-        "name": "@effect/language-service"
+        "name": "@effect/language-service",
+        "keyPatterns": [
+          {
+            "target": "service",
+            "pattern": "package-identifier"
+          },
+          {
+            "target": "custom",
+            "pattern": "package-identifier"
+          }
+        ],
+        "diagnosticSeverity": {
+          "deterministicKeys": "error",
+          "unstableApiUsage": "off",
+          "leakingRequirements": "off"
+        }
       }
     ]
   },
-  "include": ["app", "server", "shared", "scripts", "e2e"],
+  "include": ["app", "server", "shared", "scripts", "e2e", "worker/email"],
   "exclude": ["node_modules", "dist"]
 }

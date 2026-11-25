@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import { withAuthContext } from "../../../server/requestDatabase.js";
 import * as S from "effect/Schema";
 import { useState } from "react";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
@@ -11,11 +12,16 @@ import { AdminDashboard } from "../../components/dashboard/AdminDashboard.js";
 import { StudentDashboard } from "../../components/dashboard/StudentDashboard.js";
 import { ParentOnboarding } from "../../components/dashboard/ParentOnboarding.js";
 import { ParentDashboard } from "../../components/dashboard/ParentDashboard.js";
-import { serverRuntime } from "../../../server/runtime.js";
-import { AdminRouteService } from "../../../server/services/adminRouteService.js";
-import { TestimonialReminderService } from "../../../server/services/testimonialReminderService.js";
-import { SessionService, resolveEffectiveStudent } from "../../../server/services/sessionService.js";
-import { AuthenticatedRouteService } from "../../../server/services/authenticatedRouteService.js";
+import { runServerEffect } from "../../lib/serverEffect.js";
+import { People } from "../../../server/services/people.js";
+import { Messages } from "../../../server/services/messages.js";
+import { Materials } from "../../../server/services/materials.js";
+import { Courses } from "../../../server/services/courses.js";
+import { Testimonials } from "../../../server/services/testimonials.js";
+import { TestimonialReminder } from "../../../server/services/testimonialReminder.js";
+import { Sessions, resolveEffectiveStudent } from "../../../server/services/sessions.js";
+import { Lessons } from "../../../server/services/lessons.js";
+import { Practice } from "../../../server/services/practice.js";
 import * as SharedSchemas from "../../../shared/schemas.js";
 import {
   serializeMessage,
@@ -25,168 +31,113 @@ import {
   normalizeStudents,
 } from "../../../shared/responseMappers.js";
 import { todayRange, weekRange } from "../../../shared/dateRanges.js";
-import { toServerFunctionPayload } from "../../lib/serverFunctionPayload.js";
 
 const getDashboardPageData = createServerFn({ method: "GET" }).handler(() =>
-  serverRuntime.runPromise(
+  runServerEffect(
     Effect.gen(function* () {
       const token = yield* Effect.sync(() => getCookie("session"));
-      const session = yield* SessionService.use((sessionService) =>
+      const session = yield* Sessions.use((sessionService) =>
         sessionService.validateSessionToken(token),
       );
       if (!session) throw new Error("Unauthorized");
+      return yield* Effect.gen(function* () {
+        const effective = resolveEffectiveStudent(session);
+        const filterStudentId = effective.isActing ? effective.studentId : undefined;
 
-      const effective = resolveEffectiveStudent(session);
-      const filterStudentId = effective.isActing ? effective.studentId : undefined;
-
-      if (session.user.role === "admin") {
-        const today = todayRange();
-        const week = weekRange();
-        const data = yield* Effect.all({
-          students: AdminRouteService.use((adminRouteService) =>
-            adminRouteService.listStudents(session.session.id),
-          ),
-          messages: AuthenticatedRouteService.use((authenticatedRouteService) =>
-            authenticatedRouteService.messages(session.session.id, {
-              limit: 50,
-              offset: 0,
-            }),
-          ),
-          todayLessons: AdminRouteService.use((adminRouteService) =>
-            adminRouteService.listLessons(session.session.id, {
-              limit: 50,
-              offset: 0,
-              from: today.from,
-              to: today.to,
-            }),
-          ),
-          weekLessons: AdminRouteService.use((adminRouteService) =>
-            adminRouteService.listLessons(session.session.id, {
-              limit: 50,
-              offset: 0,
-              from: week.from,
-              to: week.to,
-            }),
-          ),
-          courses: AdminRouteService.use((adminRouteService) =>
-            adminRouteService.listCourses(session.session.id),
-          ),
-        });
-
-        // Explicitly type the arrays to fix inference
-        const messagesArray = data.messages as ReadonlyArray<{
-          id: string;
-          sender_id: string;
-          recipient_id: string;
-          body: string;
-          is_read: boolean;
-          created_at: Date | string;
-        }>;
-        const lessonsArray = data.todayLessons as ReadonlyArray<{
-          id: string;
-          student_id: string;
-          gcal_event_id: string | null;
-          scheduled_at: Date | string;
-          duration_minutes: number;
-          location_type: "in_person_student_travels" | "in_person_teacher_travels" | "online" | "studio";
-          status: "scheduled" | "completed" | "cancelled" | "no_show";
-          cancellation_reason: string | null;
-          cancelled_at: Date | string | null;
-          completed_at: Date | string | null;
-          cancellation_fee_cents: number;
-          remainder_due_cents: number;
-          created_at: Date | string;
-        }>;
-        const adminMessages: ReturnType<typeof serializeMessage>[] = messagesArray.map(serializeMessage);
-        const adminTodayLessons: ReturnType<typeof serializeLesson>[] = lessonsArray.map(serializeLesson);
-        const adminWeekLessons: ReturnType<typeof serializeLesson>[] = data.weekLessons.map(serializeLesson);
-        return toServerFunctionPayload({
-          kind: "admin" as const,
-          students: normalizeStudents(data.students),
-          messages: adminMessages,
-          todayLessons: adminTodayLessons,
-          weekLessons: adminWeekLessons,
-          courses: [...S.decodeUnknownSync(S.Array(SharedSchemas.Course))(data.courses)],
-        });
-      }
-
-      const [data, canShowTestimonialPrompt] = yield* Effect.all([
-        Effect.all({
-          messages: AuthenticatedRouteService.use((authenticatedRouteService) =>
-            authenticatedRouteService.messages(
-              session.session.id,
-              { limit: 50, offset: 0 },
-              filterStudentId,
+        if (session.user.role === "admin") {
+          const today = todayRange();
+          const week = weekRange();
+          const data = yield* Effect.all({
+            students: People.use((people) => people.listPeople("student")),
+            messages: Messages.use((messageService) =>
+              messageService.messages({
+                limit: 50,
+                offset: 0,
+              }),
             ),
-          ),
-          assignments: AuthenticatedRouteService.use((authenticatedRouteService) =>
-            authenticatedRouteService.assignments(session.session.id, filterStudentId),
-          ),
-          scheduledLessons: AuthenticatedRouteService.use((authenticatedRouteService) =>
-            authenticatedRouteService.myLessons(
-              session.session.id,
-              { status: "scheduled", limit: 5, offset: 0 },
-              filterStudentId,
+            todayLessons: Lessons.use((lessonService) =>
+              lessonService.listLessons({
+                limit: 50,
+                offset: 0,
+                from: today.from,
+                to: today.to,
+              }),
             ),
-          ),
-          courses: AuthenticatedRouteService.use((authenticatedRouteService) =>
-            authenticatedRouteService.courses(session.session.id, filterStudentId),
-          ),
-          testimonial: AuthenticatedRouteService.use((authenticatedRouteService) =>
-            authenticatedRouteService.testimonial(session.session.id, session.user.id),
-          ),
-        }),
-        TestimonialReminderService.use((testimonialReminderService) =>
-          testimonialReminderService.getPromptEnabled(session.user.id),
-        ),
-      ]);
+            weekLessons: Lessons.use((lessonService) =>
+              lessonService.listLessons({
+                limit: 50,
+                offset: 0,
+                from: week.from,
+                to: week.to,
+              }),
+            ),
+            courses: Courses.use((courseService) => courseService.listCourses()),
+            submissions: Practice.use((practiceService) =>
+              practiceService.listSubmissions(5000, 0),
+            ),
+            testimonials: Testimonials.use((testimonialService) =>
+              testimonialService.listTestimonials(),
+            ),
+          });
+          const adminMessages: ReturnType<typeof serializeMessage>[] =
+            data.messages.map(serializeMessage);
+          const adminTodayLessons: ReturnType<typeof serializeLesson>[] =
+            data.todayLessons.map(serializeLesson);
+          const adminWeekLessons: ReturnType<typeof serializeLesson>[] =
+            data.weekLessons.map(serializeLesson);
+          return {
+            kind: "admin" as const,
+            students: normalizeStudents(data.students),
+            messages: adminMessages,
+            todayLessons: adminTodayLessons,
+            weekLessons: adminWeekLessons,
+            courses: [...(yield* S.decodeEffect(S.Array(SharedSchemas.Course))(data.courses))],
+            unreadSubmissions: data.submissions.filter((submission) => !submission.is_read),
+            pendingTestimonials: data.testimonials
+              .filter((testimonial) => !testimonial.is_approved)
+              .map(serializeTestimonial),
+          };
+        }
 
-      // Explicitly type the arrays to fix inference
-      const messagesArray = data.messages as ReadonlyArray<{
-        id: string;
-        sender_id: string;
-        recipient_id: string;
-        body: string;
-        is_read: boolean;
-        created_at: Date | string;
-      }>;
-      const assignmentsArray = data.assignments as ReadonlyArray<{
-        id: string;
-        title: string;
-        original_filename: string;
-        mime_type: string;
-        file_size: number;
-        is_global: boolean;
-        notation_tracks: unknown;
-        assigned_track_index: number | null;
-      }>;
-      const scheduledLessonsArray = data.scheduledLessons as ReadonlyArray<{
-        id: string;
-        student_id: string;
-        gcal_event_id: string | null;
-        scheduled_at: Date | string;
-        duration_minutes: number;
-        location_type: "in_person_student_travels" | "in_person_teacher_travels" | "online" | "studio";
-        status: "scheduled" | "completed" | "cancelled" | "no_show";
-        cancellation_reason: string | null;
-        cancelled_at: Date | string | null;
-        completed_at: Date | string | null;
-        cancellation_fee_cents: number;
-        remainder_due_cents: number;
-        created_at: Date | string;
-      }>;
-      const studentMessages: ReturnType<typeof serializeMessage>[] = messagesArray.map(serializeMessage);
-      const studentAssignments: ReturnType<typeof serializeMaterial>[] = assignmentsArray.map(serializeMaterial);
-      const studentScheduledLessons: ReturnType<typeof serializeLesson>[] = scheduledLessonsArray.map(serializeLesson);
-      return toServerFunctionPayload({
-        kind: "student" as const,
-        messages: studentMessages,
-        assignments: studentAssignments,
-        scheduledLessons: studentScheduledLessons,
-        courses: [...S.decodeUnknownSync(S.Array(SharedSchemas.Course))(data.courses)],
-        testimonial: data.testimonial ? serializeTestimonial(data.testimonial) : null,
-        canShowTestimonialPrompt,
-      });
+        const [data, canShowTestimonialPrompt] = yield* Effect.all([
+          Effect.all({
+            messages: Messages.use((messageService) =>
+              messageService.messages({ limit: 50, offset: 0 }, filterStudentId),
+            ),
+            assignments: Materials.use((materialService) =>
+              materialService.assignments(filterStudentId),
+            ),
+            scheduledLessons: Lessons.use((lessonService) =>
+              lessonService.myLessons(
+                { status: "scheduled", limit: 5, offset: 0 },
+                filterStudentId,
+              ),
+            ),
+            courses: Courses.use((courseService) => courseService.courses(filterStudentId)),
+            testimonial: Testimonials.use((testimonialService) =>
+              testimonialService.testimonial(session.user.id),
+            ),
+          }),
+          TestimonialReminder.use((testimonialReminderService) =>
+            testimonialReminderService.getPromptEnabled(session.user.id),
+          ),
+        ]);
+        const studentMessages: ReturnType<typeof serializeMessage>[] =
+          data.messages.map(serializeMessage);
+        const studentAssignments: ReturnType<typeof serializeMaterial>[] =
+          data.assignments.map(serializeMaterial);
+        const studentScheduledLessons: ReturnType<typeof serializeLesson>[] =
+          data.scheduledLessons.map(serializeLesson);
+        return {
+          kind: "student" as const,
+          messages: studentMessages,
+          assignments: studentAssignments,
+          scheduledLessons: studentScheduledLessons,
+          courses: [...(yield* S.decodeEffect(S.Array(SharedSchemas.Course))(data.courses))],
+          testimonial: data.testimonial ? serializeTestimonial(data.testimonial) : null,
+          canShowTestimonialPrompt,
+        };
+      }).pipe(withAuthContext(session.session.id));
     }),
   ),
 );
@@ -257,9 +208,11 @@ function DashboardPage() {
           messages={data.messages}
           students={data.students}
           courses={data.courses}
+          unreadSubmissions={data.unreadSubmissions}
+          pendingTestimonials={data.pendingTestimonials}
         />
       ) : showParentOnboarding ? (
-        <ParentOnboarding isFirstStudent={true} onSuccess={() => router.invalidate()} />
+        <ParentOnboarding onSuccess={() => router.invalidate()} />
       ) : isParent && familyStudents.length > 0 && !activeStudentId ? (
         <ParentDashboard />
       ) : (

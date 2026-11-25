@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Effect } from "effect";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
@@ -8,6 +8,7 @@ import type {
   StudentRate,
 } from "../../../shared/schemas.js";
 import { api } from "../../lib/api.js";
+import { dateLabel } from "../billing/helpers.js";
 import { getErrorMessage } from "../../lib/errors.js";
 import { Button } from "../ui/Button.js";
 import { Card } from "../ui/Card.js";
@@ -18,6 +19,7 @@ import { Select } from "../ui/Select.js";
 import { Switch } from "../ui/Switch.js";
 import { Textarea } from "../ui/Textarea.js";
 import { MonthlyPaymentModal } from "../billing/MonthlyPaymentModal.js";
+import { Table, TableHead, Tr, Th, Td } from "../ui/Table.js";
 
 const locationOptions = [
   { value: "studio", label: "Studio" },
@@ -50,17 +52,6 @@ function formatMoney(cents: number) {
   return money.format(cents / 100);
 }
 
-function dateLabel(value: string) {
-  const date = new Date(value.length === 10 ? `${value}T00:00:00` : value);
-  return Number.isNaN(date.getTime())
-    ? value
-    : date.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      });
-}
-
 function timeLabel(value: string) {
   const [hour = "0", minute = "0"] = value.split(":");
   const date = new Date(2000, 0, 1, Number(hour), Number(minute));
@@ -91,15 +82,18 @@ function ErrorMessage({ error }: { error: unknown }) {
 export function StudentRecurringBilling({ studentId }: { studentId: string }) {
   const rates = useQuery({
     queryKey: ["admin", "student-rates", studentId],
-    queryFn: () => Effect.runPromise(api.admin.studentRates({ params: { studentId }, query: {} })),
+    queryFn: () =>
+      Effect.runPromise(api.studentsAdmin.studentRates({ params: { studentId }, query: {} })),
   });
   const schedules = useQuery({
     queryKey: ["admin", "recurring-schedules", studentId],
-    queryFn: () => Effect.runPromise(api.admin.recurringSchedules({ params: { studentId } })),
+    queryFn: () =>
+      Effect.runPromise(api.monthlyBillingAdmin.recurringSchedules({ params: { studentId } })),
   });
   const payments = useQuery({
     queryKey: ["admin", "monthly-payments", studentId],
-    queryFn: () => Effect.runPromise(api.admin.monthlyPayments({ params: { studentId } })),
+    queryFn: () =>
+      Effect.runPromise(api.monthlyBillingAdmin.monthlyPayments({ params: { studentId } })),
   });
 
   const [rateOpen, setRateOpen] = useState(false);
@@ -121,19 +115,17 @@ export function StudentRecurringBilling({ studentId }: { studentId: string }) {
       <section aria-labelledby="student-rates-heading">
         <div className="mb-4 flex items-center justify-between gap-4">
           <div>
-            <h2
-              id="student-rates-heading"
-              className="text-xl font-semibold text-primary dark:text-primary-dark"
-            >
+            <h2 id="student-rates-heading" className="text-xl font-semibold text-primary">
               Rates
             </h2>
-            <p className="mt-1 text-sm text-muted dark:text-muted-dark">
+            <p className="mt-1 text-sm text-muted">
               Lesson pricing and billing model for this student.
             </p>
           </div>
           <Button
             variant="outline"
-            className="shrink-0 px-3 py-1.5 text-xs"
+            size="sm"
+            className="shrink-0"
             data-testid="add-student-rate"
             onClick={() => {
               setEditingRate(null);
@@ -144,7 +136,7 @@ export function StudentRecurringBilling({ studentId }: { studentId: string }) {
           </Button>
         </div>
         {rates.isLoading ? (
-          <p className="text-sm text-muted dark:text-muted-dark">Loading rates...</p>
+          <p className="text-sm text-muted">Loading rates...</p>
         ) : rates.error ? (
           <ErrorMessage error={rates.error} />
         ) : rates.data?.length ? (
@@ -156,10 +148,10 @@ export function StudentRecurringBilling({ studentId }: { studentId: string }) {
                   className="flex items-start justify-between gap-4"
                 >
                   <div>
-                    <p className="font-semibold text-primary dark:text-primary-dark">
+                    <p className="font-semibold text-primary">
                       {formatMoney(rate.rate_cents)} / {rate.lesson_duration_minutes} min
                     </p>
-                    <p className="mt-1 text-sm text-muted dark:text-muted-dark">
+                    <p className="mt-1 text-sm text-muted">
                       {locationOptions.find((option) => option.value === rate.location_type)
                         ?.label ?? rate.location_type}
                     </p>
@@ -168,13 +160,11 @@ export function StudentRecurringBilling({ studentId }: { studentId: string }) {
                         ? "Monthly prepaid"
                         : "Single booking"}
                     </span>
-                    {rate.notes ? (
-                      <p className="mt-2 text-xs text-muted dark:text-muted-dark">{rate.notes}</p>
-                    ) : null}
+                    {rate.notes ? <p className="mt-2 text-xs text-muted">{rate.notes}</p> : null}
                   </div>
                   <Button
                     variant="ghost"
-                    className="px-2 py-1 text-xs"
+                    size="xs"
                     data-testid={`edit-student-rate-${rate.id}`}
                     onClick={() => {
                       setEditingRate(rate);
@@ -198,19 +188,17 @@ export function StudentRecurringBilling({ studentId }: { studentId: string }) {
       <section aria-labelledby="recurring-schedules-heading">
         <div className="mb-4 flex items-center justify-between gap-4">
           <div>
-            <h2
-              id="recurring-schedules-heading"
-              className="text-xl font-semibold text-primary dark:text-primary-dark"
-            >
+            <h2 id="recurring-schedules-heading" className="text-xl font-semibold text-primary">
               Recurring scheduling
             </h2>
-            <p className="mt-1 text-sm text-muted dark:text-muted-dark">
+            <p className="mt-1 text-sm text-muted">
               Weekly lesson times use the America/Chicago time zone.
             </p>
           </div>
           <Button
             variant="outline"
-            className="shrink-0 px-3 py-1.5 text-xs"
+            size="sm"
+            className="shrink-0"
             data-testid="add-recurring-schedule"
             disabled={monthlyRates.length === 0}
             onClick={() => {
@@ -227,7 +215,7 @@ export function StudentRecurringBilling({ studentId }: { studentId: string }) {
           </p>
         ) : null}
         {schedules.isLoading ? (
-          <p className="text-sm text-muted dark:text-muted-dark">Loading schedules...</p>
+          <p className="text-sm text-muted">Loading schedules...</p>
         ) : schedules.error ? (
           <ErrorMessage error={schedules.error} />
         ) : schedules.data?.length ? (
@@ -240,17 +228,17 @@ export function StudentRecurringBilling({ studentId }: { studentId: string }) {
                 >
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-semibold text-primary dark:text-primary-dark">
+                      <p className="font-semibold text-primary">
                         {weekdayLabel(schedule.day_of_week)} at{" "}
                         {timeLabel(schedule.local_start_time)}
                       </p>
                       <span
-                        className={`rounded-full px-2 py-0.5 text-xs font-medium ${schedule.active ? "bg-green-500/15 text-green-700 dark:text-green-300" : "bg-overlay/10 text-muted dark:bg-overlay-dark/10 dark:text-muted-dark"}`}
+                        className={`rounded-full px-2 py-0.5 text-xs font-medium ${schedule.active ? "bg-green-500/15 text-green-700 dark:text-green-300" : "bg-overlay/10 text-muted"}`}
                       >
                         {schedule.active ? "Active" : "Inactive"}
                       </span>
                     </div>
-                    <p className="mt-1 text-sm text-muted dark:text-muted-dark">
+                    <p className="mt-1 text-sm text-muted">
                       {dateLabel(schedule.starts_on)}
                       {schedule.ends_on ? ` – ${dateLabel(schedule.ends_on)}` : " onward"} ·{" "}
                       {schedule.timezone}
@@ -258,7 +246,7 @@ export function StudentRecurringBilling({ studentId }: { studentId: string }) {
                   </div>
                   <Button
                     variant="ghost"
-                    className="px-2 py-1 text-xs"
+                    size="xs"
                     data-testid={`edit-recurring-schedule-${schedule.id}`}
                     onClick={() => {
                       setEditingSchedule(schedule);
@@ -279,19 +267,17 @@ export function StudentRecurringBilling({ studentId }: { studentId: string }) {
       <section aria-labelledby="monthly-payments-heading">
         <div className="mb-4 flex items-center justify-between gap-4">
           <div>
-            <h2
-              id="monthly-payments-heading"
-              className="text-xl font-semibold text-primary dark:text-primary-dark"
-            >
+            <h2 id="monthly-payments-heading" className="text-xl font-semibold text-primary">
               Monthly payments
             </h2>
-            <p className="mt-1 text-sm text-muted dark:text-muted-dark">
+            <p className="mt-1 text-sm text-muted">
               Record prepaid months and track lesson generation.
             </p>
           </div>
           <Button
             variant="outline"
-            className="shrink-0 px-3 py-1.5 text-xs"
+            size="sm"
+            className="shrink-0"
             data-testid="record-monthly-payment"
             disabled={monthlyRates.length === 0}
             onClick={() => setPaymentOpen(true)}
@@ -300,41 +286,31 @@ export function StudentRecurringBilling({ studentId }: { studentId: string }) {
           </Button>
         </div>
         {payments.isLoading ? (
-          <p className="text-sm text-muted dark:text-muted-dark">Loading payments...</p>
+          <p className="text-sm text-muted">Loading payments...</p>
         ) : payments.error ? (
           <ErrorMessage error={payments.error} />
         ) : payments.data?.length ? (
-          <div className="overflow-x-auto rounded-lg border border-overlay/10 dark:border-overlay-dark/10">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-overlay/4 text-xs text-muted dark:bg-overlay-dark/4 dark:text-muted-dark">
-                <tr>
-                  <th className="px-4 py-3 font-medium">Billing month</th>
-                  <th className="px-4 py-3 font-medium">Amount</th>
-                  <th className="px-4 py-3 font-medium">Paid</th>
-                  <th className="px-4 py-3 font-medium">Generation</th>
-                </tr>
-              </thead>
-              <tbody>
-                {payments.data.map((payment) => (
-                  <tr
-                    key={payment.id}
-                    data-testid="monthly-payment-row"
-                    className="border-t border-overlay/8 dark:border-overlay-dark/8"
-                  >
-                    <td className="px-4 py-3 font-medium text-primary dark:text-primary-dark">
-                      {dateLabel(payment.billing_month)}
-                    </td>
-                    <td className="px-4 py-3">{formatMoney(payment.amount_cents)}</td>
-                    <td className="px-4 py-3">{dateLabel(payment.paid_at)}</td>
-                    <td className="px-4 py-3" data-testid="payment-generation-status">
-                      {statusLabel(payment.generation_status)}
-                      {payment.generation_error ? ` · ${payment.generation_error}` : ""}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table>
+            <TableHead>
+              <Th>Billing month</Th>
+              <Th>Amount</Th>
+              <Th>Paid</Th>
+              <Th>Generation</Th>
+            </TableHead>
+            <tbody>
+              {payments.data.map((payment) => (
+                <Tr key={payment.id} data-testid="monthly-payment-row">
+                  <Td className="font-medium text-primary">{dateLabel(payment.billing_month)}</Td>
+                  <Td>{formatMoney(payment.amount_cents)}</Td>
+                  <Td>{dateLabel(payment.paid_at)}</Td>
+                  <Td data-testid="payment-generation-status">
+                    {statusLabel(payment.generation_status)}
+                    {payment.generation_error ? ` · ${payment.generation_error}` : ""}
+                  </Td>
+                </Tr>
+              ))}
+            </tbody>
+          </Table>
         ) : (
           <EmptyState message="No monthly payments recorded." />
         )}
@@ -369,11 +345,8 @@ export function StudentRecurringBilling({ studentId }: { studentId: string }) {
 }
 
 function RateModal({
-  studentId,
-  rate,
   open,
-  onClose,
-  onSaved,
+  ...form
 }: {
   studentId: string;
   rate: StudentRate | null;
@@ -381,25 +354,37 @@ function RateModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [amount, setAmount] = useState("");
-  const [duration, setDuration] = useState("60");
-  const [location, setLocation] = useState<LocationType>("studio");
-  const [billingModel, setBillingModel] = useState<BillingModel>("single_booking");
-  const [notes, setNotes] = useState("");
+  return (
+    <Modal open={open} onClose={form.onClose} title={form.rate ? "Edit rate" : "Add rate"}>
+      <RateForm {...form} />
+    </Modal>
+  );
+}
 
-  useEffect(() => {
-    if (!open) return;
-    setAmount(rate ? (rate.rate_cents / 100).toFixed(2) : "");
-    setDuration(String(rate?.lesson_duration_minutes ?? 60));
-    setLocation(rate?.location_type ?? "studio");
-    setBillingModel(rate?.billing_model ?? "single_booking");
-    setNotes(rate?.notes ?? "");
-  }, [open, rate]);
+/** The modal mounts it on each open, so every open starts from the saved rate. */
+function RateForm({
+  studentId,
+  rate,
+  onClose,
+  onSaved,
+}: {
+  studentId: string;
+  rate: StudentRate | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [amount, setAmount] = useState(rate ? (rate.rate_cents / 100).toFixed(2) : "");
+  const [duration, setDuration] = useState(String(rate?.lesson_duration_minutes ?? 60));
+  const [location, setLocation] = useState<LocationType>(rate?.location_type ?? "studio");
+  const [billingModel, setBillingModel] = useState<BillingModel>(
+    rate?.billing_model ?? "single_booking",
+  );
+  const [notes, setNotes] = useState(rate?.notes ?? "");
 
   const save = useMutation({
     mutationFn: () =>
       Effect.runPromise(
-        api.admin.saveStudentRate({
+        api.studentsAdmin.saveStudentRate({
           payload: {
             student_id: studentId,
             rate_cents: Math.round(Number(amount) * 100),
@@ -417,77 +402,71 @@ function RateModal({
   });
 
   return (
-    <Modal open={open} onClose={onClose} title={rate ? "Edit rate" : "Add rate"}>
-      <form
-        data-testid="student-rate-form"
-        className="flex flex-col gap-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          save.mutate();
-        }}
-      >
-        <Input
-          id="rate-amount"
-          name="amount"
-          label="Rate amount (USD)"
-          type="number"
-          required
-          value={amount}
-          onChange={setAmount}
-        />
-        <Input
-          id="rate-duration"
-          name="duration"
-          label="Lesson duration (minutes)"
-          type="number"
-          required
-          value={duration}
-          onChange={setDuration}
-        />
-        <Select
-          id="rate-location"
-          name="location_type"
-          label="Location"
-          options={locationOptions}
-          required
-          value={location}
-          onChange={(value) => setLocation(value as LocationType)}
-        />
-        <Select
-          id="rate-billing-model"
-          name="billing_model"
-          label="Billing model"
-          options={billingOptions}
-          required
-          value={billingModel}
-          onChange={(value) => setBillingModel(value as BillingModel)}
-          data-testid="rate-billing-model"
-        />
-        <Textarea id="rate-notes" name="notes" label="Notes" value={notes} onChange={setNotes} />
-        <ErrorMessage error={save.error} />
-        <div className="mt-2 flex justify-end gap-3">
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            type="submit"
-            disabled={save.isPending || !amount || Number(amount) <= 0 || Number(duration) <= 0}
-          >
-            {save.isPending ? "Saving..." : "Save rate"}
-          </Button>
-        </div>
-      </form>
-    </Modal>
+    <form
+      data-testid="student-rate-form"
+      className="flex flex-col gap-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save.mutate();
+      }}
+    >
+      <Input
+        id="rate-amount"
+        name="amount"
+        label="Rate amount (USD)"
+        type="number"
+        required
+        value={amount}
+        onChange={setAmount}
+      />
+      <Input
+        id="rate-duration"
+        name="duration"
+        label="Lesson duration (minutes)"
+        type="number"
+        required
+        value={duration}
+        onChange={setDuration}
+      />
+      <Select
+        id="rate-location"
+        name="location_type"
+        label="Location"
+        options={locationOptions}
+        required
+        value={location}
+        onChange={(value) => setLocation(value as LocationType)}
+      />
+      <Select
+        id="rate-billing-model"
+        name="billing_model"
+        label="Billing model"
+        options={billingOptions}
+        required
+        value={billingModel}
+        onChange={(value) => setBillingModel(value as BillingModel)}
+        data-testid="rate-billing-model"
+      />
+      <Textarea id="rate-notes" name="notes" label="Notes" value={notes} onChange={setNotes} />
+      <ErrorMessage error={save.error} />
+      <div className="mt-2 flex justify-end gap-3">
+        <Button variant="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button
+          type="submit"
+          disabled={save.isPending || !amount || Number(amount) <= 0 || Number(duration) <= 0}
+        >
+          {save.isPending ? "Saving..." : "Save rate"}
+        </Button>
+      </div>
+    </form>
   );
 }
 
 function ScheduleModal({
-  studentId,
-  rates,
-  schedule,
   open,
-  onClose,
-  onSaved,
+  ...form
 }: {
   studentId: string;
   rates: StudentRate[];
@@ -496,27 +475,47 @@ function ScheduleModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [rateId, setRateId] = useState("");
-  const [weekday, setWeekday] = useState("1");
-  const [localTime, setLocalTime] = useState("16:00");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
-  const [active, setActive] = useState(true);
+  return (
+    <Modal
+      open={open}
+      onClose={form.onClose}
+      title={form.schedule ? "Edit recurring schedule" : "Add recurring schedule"}
+    >
+      <ScheduleForm {...form} />
+    </Modal>
+  );
+}
 
-  useEffect(() => {
-    if (!open) return;
-    setRateId(schedule?.student_rate_id ?? rates[0]?.id ?? "");
-    setWeekday(String(schedule?.day_of_week ?? 1));
-    setLocalTime(schedule?.local_start_time.slice(0, 5) ?? "16:00");
-    setStartDate(schedule?.starts_on.slice(0, 10) ?? new Date().toISOString().slice(0, 10));
-    setEndDate(schedule?.ends_on?.slice(0, 10) ?? "");
-    setActive(schedule?.active ?? true);
-  }, [open, rates, schedule]);
+/**
+ * The modal mounts it on each open, so every open starts from the saved schedule, and a
+ * refetch of the rates while it is open leaves the typed values alone.
+ */
+function ScheduleForm({
+  studentId,
+  rates,
+  schedule,
+  onClose,
+  onSaved,
+}: {
+  studentId: string;
+  rates: StudentRate[];
+  schedule: RecurringSchedule | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [rateId, setRateId] = useState(schedule?.student_rate_id ?? rates[0]?.id ?? "");
+  const [weekday, setWeekday] = useState(String(schedule?.day_of_week ?? 1));
+  const [localTime, setLocalTime] = useState(schedule?.local_start_time.slice(0, 5) ?? "16:00");
+  const [startDate, setStartDate] = useState(
+    () => schedule?.starts_on.slice(0, 10) ?? new Date().toISOString().slice(0, 10),
+  );
+  const [endDate, setEndDate] = useState(schedule?.ends_on?.slice(0, 10) ?? "");
+  const [active, setActive] = useState(schedule?.active ?? true);
 
   const save = useMutation({
     mutationFn: () =>
       Effect.runPromise(
-        api.admin.saveRecurringSchedule({
+        api.monthlyBillingAdmin.saveRecurringSchedule({
           params: { studentId },
           payload: {
             ...(schedule ? { id: schedule.id } : {}),
@@ -537,94 +536,88 @@ function ScheduleModal({
   });
 
   return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={schedule ? "Edit recurring schedule" : "Add recurring schedule"}
+    <form
+      data-testid="recurring-schedule-form"
+      className="flex flex-col gap-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save.mutate();
+      }}
     >
-      <form
-        data-testid="recurring-schedule-form"
-        className="flex flex-col gap-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          save.mutate();
-        }}
-      >
-        {rates.length > 1 ? (
-          <Select
-            id="schedule-rate"
-            name="student_rate_id"
-            label="Monthly prepaid rate"
-            options={rates.map((rate) => ({
-              value: rate.id,
-              label: `${formatMoney(rate.rate_cents)} / ${rate.lesson_duration_minutes} min · ${locationOptions.find((option) => option.value === rate.location_type)?.label}`,
-            }))}
-            required
-            value={rateId}
-            onChange={setRateId}
-          />
-        ) : null}
+      {rates.length > 1 ? (
         <Select
-          id="schedule-weekday"
-          name="day_of_week"
-          label="Weekday"
-          options={weekdayOptions}
+          id="schedule-rate"
+          name="student_rate_id"
+          label="Monthly prepaid rate"
+          options={rates.map((rate) => ({
+            value: rate.id,
+            label: `${formatMoney(rate.rate_cents)} / ${rate.lesson_duration_minutes} min · ${locationOptions.find((option) => option.value === rate.location_type)?.label}`,
+          }))}
           required
-          value={weekday}
-          onChange={setWeekday}
-          data-testid="schedule-weekday"
+          value={rateId}
+          onChange={setRateId}
+        />
+      ) : null}
+      <Select
+        id="schedule-weekday"
+        name="day_of_week"
+        label="Weekday"
+        options={weekdayOptions}
+        required
+        value={weekday}
+        onChange={setWeekday}
+        data-testid="schedule-weekday"
+      />
+      <Input
+        id="schedule-time"
+        name="local_start_time"
+        label="Local time"
+        type="time"
+        required
+        value={localTime}
+        onChange={setLocalTime}
+        data-testid="schedule-local-time"
+      />
+      <Input
+        id="schedule-timezone"
+        name="timezone"
+        label="Time zone"
+        value="America/Chicago"
+        readOnly
+      />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Input
+          id="schedule-start"
+          name="starts_on"
+          label="Start date"
+          type="date"
+          required
+          value={startDate}
+          onChange={setStartDate}
+          data-testid="schedule-start-date"
         />
         <Input
-          id="schedule-time"
-          name="local_start_time"
-          label="Local time"
-          type="time"
-          required
-          value={localTime}
-          onChange={setLocalTime}
-          data-testid="schedule-local-time"
+          id="schedule-end"
+          name="ends_on"
+          label="End date (optional)"
+          type="date"
+          value={endDate}
+          onChange={setEndDate}
+          data-testid="schedule-end-date"
         />
-        <Input
-          id="schedule-timezone"
-          name="timezone"
-          label="Time zone"
-          value="America/Chicago"
-          readOnly
-        />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Input
-            id="schedule-start"
-            name="starts_on"
-            label="Start date"
-            type="date"
-            required
-            value={startDate}
-            onChange={setStartDate}
-            data-testid="schedule-start-date"
-          />
-          <Input
-            id="schedule-end"
-            name="ends_on"
-            label="End date (optional)"
-            type="date"
-            value={endDate}
-            onChange={setEndDate}
-            data-testid="schedule-end-date"
-          />
-        </div>
-        <Switch isSelected={active} onChange={setActive} data-testid="schedule-active">
-          Active
-        </Switch>
-        <ErrorMessage error={save.error} />
-        <div className="mt-2 flex justify-end gap-3">
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={save.isPending || !rateId || !startDate || !localTime}>
-            {save.isPending ? "Saving..." : "Save schedule"}
-          </Button>
-        </div>
-      </form>
-    </Modal>
+      </div>
+      <Switch isSelected={active} onChange={setActive} data-testid="schedule-active">
+        Active
+      </Switch>
+      <ErrorMessage error={save.error} />
+      <div className="mt-2 flex justify-end gap-3">
+        <Button variant="ghost" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button type="submit" disabled={save.isPending || !rateId || !startDate || !localTime}>
+          {save.isPending ? "Saving..." : "Save schedule"}
+        </Button>
+      </div>
+    </form>
   );
 }

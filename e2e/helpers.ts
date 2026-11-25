@@ -9,10 +9,13 @@ type TestingApi = {
     username?: string;
     password?: string;
     role?: UserRole;
+    /** False leaves the account at first login, so the portal shows onboarding. */
+    onboarded?: boolean;
     name?: string;
     email?: string;
   }): Promise<void>;
   clear(): Promise<void>;
+  seedSubmission(data: { name: string; email: string; spam_reason?: string }): Promise<void>;
   seedCourse(data: {
     title: string;
     instrument: string;
@@ -22,15 +25,15 @@ type TestingApi = {
       description?: string;
       sort_order?: number;
     }>;
-  }): Promise<void>;
+  }): Promise<string>;
   seedMaterial(data: {
     title: string;
     original_filename?: string;
     mime_type?: string;
     file_size?: number;
-    is_global?: boolean;
+    visibility?: "public" | "global" | "course";
     source_file_path?: string;
-  }): Promise<string>;
+  }): Promise<void>;
   assignMaterial(
     username: string,
     materialTitle: string,
@@ -44,6 +47,13 @@ type TestingApi = {
     is_owner?: boolean;
     is_billing_contact?: boolean;
   }): Promise<void>;
+  seedSubscription(data: {
+    username: string;
+    plan: "monthly";
+    status?: string;
+    periodEndInDays?: number;
+    cancelAtPeriodEnd?: boolean;
+  }): Promise<void>;
   seedInvitation(data: {
     email: string;
     family_slug?: string;
@@ -51,6 +61,10 @@ type TestingApi = {
     expires_at?: string;
   }): Promise<string>;
   seedDeleteAccountLink(data: { username: string }): Promise<string>;
+  /** The login link in the account invitation emailed to this address. */
+  invitationLink(email: string): Promise<string>;
+  /** Moves the account invitation to this address past its expiry. */
+  expireInvitation(email: string): Promise<void>;
   seedLesson(data: {
     username: string;
     scheduled_at?: string;
@@ -69,6 +83,10 @@ type TestingApi = {
 const loginViaUi = async (page: Page, username: string, password: string) => {
   // `testing.login()` seeds users by issuing a real session. UI-login tests
   // must start without that fixture session or route/auth requests can race.
+  // Leave the old page first: a page from an earlier login can still send a query (the dashboard
+  // refetches when the active student changes), and one sent after the cookie is cleared gets a 401
+  // that the browser error guard reports.
+  await page.goto("about:blank");
   await page.context().clearCookies({ name: "session" });
   await page.goto("/login");
   await page.waitForLoadState("networkidle");
@@ -96,9 +114,18 @@ const regressionWarningPatterns = [
   /do not provide a visible label/i,
 ];
 
-export const test = base.extend<{ testing: TestingApi; browserErrorGuard: void }>({
+export const test = base.extend<{
+  testing: TestingApi;
+  browserErrorGuard: void;
+  /** A test that visits a page which answers 404 on purpose, such as a missing course. */
+  expectMissingPages: boolean;
+  /** A test whose page sends a post the server refuses on purpose, such as the feedback dialog's honeypot. */
+  expectRefusedFeedbackPost: boolean;
+}>({
+  expectMissingPages: [false, { option: true }],
+  expectRefusedFeedbackPost: [false, { option: true }],
   browserErrorGuard: [
-    async ({ page }, use) => {
+    async ({ page, expectMissingPages, expectRefusedFeedbackPost }, use) => {
       const browserErrors: string[] = [];
       const handleConsole = (message: ConsoleMessage) => {
         const type = message.type();
@@ -108,6 +135,24 @@ export const test = base.extend<{ testing: TestingApi; browserErrorGuard: void }
           (type === "warning" && regressionWarningPatterns.some((pattern) => pattern.test(text)))
         ) {
           const { url, lineNumber, columnNumber } = message.location();
+          // Chromium's built-in PDF viewer, which runs in the PDF preview iframe
+          // (MaterialPreview), intermittently fails to load
+          // chrome://resources/css/text_defaults_md.css. These URLs belong to
+          // Chromium's own pages; no app or test code can cause or fix them.
+          if (url.startsWith("chrome://") || url.startsWith("chrome-extension://")) return;
+          // A page that answers 404 for a missing record is logged by the browser at the page's own
+          // URL. Only a test that asks for a missing page may see that one; a missing script or image
+          // still fails.
+          if (expectMissingPages && text.includes("status of 404") && url === page.url()) return;
+          // A post the server refuses on purpose (the feedback dialog's honeypot) is logged by the
+          // browser at the endpoint's own URL. Only a test that expects the refusal may see that
+          // one; any other failed response still fails.
+          if (
+            expectRefusedFeedbackPost &&
+            text.includes("status of 400") &&
+            url.endsWith("/api/feedback")
+          )
+            return;
           const source = url ? ` (${url}:${lineNumber}:${columnNumber})` : "";
           browserErrors.push(`console.${type}: ${text}${source}`);
         }
@@ -157,7 +202,12 @@ export const test = base.extend<{ testing: TestingApi; browserErrorGuard: void }
 
     const testing: TestingApi = {
       async login(opts = {}) {
-        const q = qs({ username: "test_admin", role: "admin", ...opts });
+        const q = qs({
+          username: "test_admin",
+          role: "admin",
+          ...opts,
+          onboarded: opts.onboarded === undefined ? undefined : String(opts.onboarded),
+        });
         const res = await fetch(`${api_url}/api/testing/login?${q}`, { redirect: "manual" });
         const succeeded = res.ok || (res.status >= 300 && res.status < 400);
         if (!succeeded) {
@@ -175,11 +225,17 @@ export const test = base.extend<{ testing: TestingApi; browserErrorGuard: void }
         await get("clear");
       },
 
+      async seedSubmission(data) {
+        const res = await page.request.post(`${api_url}/api/testing/seed-submission`, { data });
+        expect(res.ok(), `testing/seed-submission failed: ${await res.text()}`).toBe(true);
+      },
+
       async seedCourse(data) {
         const res = await page.request.post(`${api_url}/api/testing/seed-course`, {
           data,
         });
         expect(res.ok(), `testing/seed-course failed: ${await res.text()}`).toBe(true);
+        return ((await res.json()) as { courseId: string }).courseId;
       },
 
       async seedMaterial(data) {
@@ -187,8 +243,6 @@ export const test = base.extend<{ testing: TestingApi; browserErrorGuard: void }
           data,
         });
         expect(res.ok(), `testing/seed-material failed: ${await res.text()}`).toBe(true);
-        const body = (await res.json()) as { materialId: string };
-        return body.materialId;
       },
 
       async enroll(username, courseTitle) {
@@ -205,6 +259,16 @@ export const test = base.extend<{ testing: TestingApi; browserErrorGuard: void }
 
       async seedFamily(data = {}) {
         await get("seed-family", data);
+      },
+
+      async seedSubscription(data) {
+        await get("seed-subscription", {
+          username: data.username,
+          plan: data.plan,
+          status: data.status,
+          period_end_days: data.periodEndInDays?.toString(),
+          cancel_at_period_end: data.cancelAtPeriodEnd?.toString(),
+        });
       },
 
       async seedFamilyMembership(data) {
@@ -224,6 +288,15 @@ export const test = base.extend<{ testing: TestingApi; browserErrorGuard: void }
       async seedDeleteAccountLink(data) {
         const res = await get("seed-delete-account", { username: data.username });
         return redirectUrl(res);
+      },
+
+      async invitationLink(email) {
+        const res = await get("invitation-link", { email });
+        return redirectUrl(res);
+      },
+
+      async expireInvitation(email) {
+        await get("expire-invitation", { email });
       },
 
       async seedLesson(data) {

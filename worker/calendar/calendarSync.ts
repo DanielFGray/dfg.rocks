@@ -1,0 +1,135 @@
+import { sql } from "kysely";
+import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
+import { PgRootDB } from "../../server/db.js";
+import { GoogleCalendar } from "../../server/services/googleCalendar.js";
+
+export const CalendarSyncJob = Schema.Struct({
+  lessonId: Schema.String.check(Schema.isUUID()),
+  gcalEventId: Schema.NullOr(Schema.String),
+});
+
+/** Reconciles the committed lesson with Google; failures remain failures for worker retry. */
+export class CalendarSync extends Context.Service<CalendarSync>()("dfg-rocks/calendarSync", {
+  make: Effect.gen(function* () {
+    const calendar = yield* GoogleCalendar;
+    const db = yield* PgRootDB;
+    return {
+      poll: Effect.fn("CalendarSync.poll")(function* () {
+        const poll = Effect.gen(function* () {
+          if (!(yield* calendar.isConnected())) return;
+          // The lesson updates and the token store are separate idempotent
+          // writes, and the token is stored only after the changes it describes
+          // are applied. A poll that fails anywhere leaves the old token, so the
+          // next run refetches and reapplies the same changes.
+          const changes = yield* calendar.syncChanges();
+          yield* Effect.forEach(
+            changes.events,
+            (event) =>
+              Effect.gen(function* () {
+                if (event.status === "cancelled") {
+                  yield* db.execute(
+                    db
+                      .updateTable("app_public.lessons")
+                      .set({
+                        status: "cancelled",
+                        cancelled_at: sql`now()`,
+                        cancellation_reason: "Cancelled from Google Calendar",
+                      })
+                      .where("gcal_event_id", "=", event.id)
+                      .where("status", "=", "scheduled"),
+                  );
+                } else if (event.start?.dateTime) {
+                  yield* db.execute(
+                    db
+                      .updateTable("app_public.lessons")
+                      .set({ scheduled_at: new Date(event.start.dateTime) })
+                      .where("gcal_event_id", "=", event.id),
+                  );
+                }
+              }),
+            { discard: true },
+          );
+          yield* calendar.saveSyncToken(changes.nextSyncToken);
+        });
+        // One-attempt job: whatever the poll's outcome, it queues its own
+        // successor. A crash that loses the successor is repaired by the
+        // crontab's backstop entry for `gcal__sync`.
+        yield* poll.pipe(
+          Effect.catchCause((cause) => Effect.logError("Google Calendar poll failed", cause)),
+        );
+        const runAt = new Date((yield* Clock.currentTimeMillis) + 3 * 60_000);
+        yield* db.execute(
+          db.selectNoFrom(
+            sql<string>`(graphile_worker.add_job('gcal__sync', '{}'::json, run_at := ${runAt}, queue_name := 'gcal', max_attempts := 1, job_key := 'gcal__sync', job_key_mode := 'replace')).id`.as(
+              "job_id",
+            ),
+          ),
+        );
+      }),
+
+      sync: Effect.fn("CalendarSync.sync")(function* (job: typeof CalendarSyncJob.Type) {
+        if (!(yield* calendar.isConnected())) {
+          yield* Effect.logInfo("Calendar sync skipped: Google Calendar is not connected", {
+            lessonId: job.lessonId,
+          });
+          return;
+        }
+        const result = yield* db
+          .execute(
+            db
+              .selectFrom("app_public.lessons as l")
+              .innerJoin("app_public.users as u", "u.id", "l.student_id")
+              .select([
+                "l.id",
+                "l.status",
+                "l.gcal_event_id",
+                "l.scheduled_at",
+                "l.duration_minutes",
+                "l.location_type",
+                "u.name",
+                "u.username",
+              ])
+              .where("l.id", "=", job.lessonId),
+          )
+          .pipe(Effect.head, Effect.option);
+        const lesson = Option.getOrNull(result);
+        const stableEventId = `df9${job.lessonId.replaceAll("-", "").toLowerCase()}`;
+        if (!lesson || lesson.status !== "scheduled") {
+          // A create can reach Google before a concurrent delete commits, without its ID reaching the row.
+          const eventId = lesson?.gcal_event_id ?? job.gcalEventId ?? stableEventId;
+          yield* calendar.deleteEvent(eventId);
+          yield* db.execute(
+            db
+              .updateTable("app_public.lessons")
+              .set({ gcal_event_id: null })
+              .where("id", "=", job.lessonId),
+          );
+          return;
+        }
+        const start = new Date(lesson.scheduled_at);
+        const details = {
+          summary: `Lesson: ${lesson.name || lesson.username}`,
+          description: `${lesson.duration_minutes} min ${lesson.location_type.replaceAll("_", " ")} lesson`,
+          start: start.toISOString(),
+          end: new Date(start.getTime() + lesson.duration_minutes * 60000).toISOString(),
+        };
+        if (lesson.gcal_event_id) {
+          yield* calendar.updateEvent(lesson.gcal_event_id, details);
+        } else {
+          const eventId = yield* calendar.createEvent({ id: stableEventId, ...details });
+          yield* db.execute(
+            db
+              .updateTable("app_public.lessons")
+              .set({ gcal_event_id: eventId })
+              .where("id", "=", job.lessonId),
+          );
+        }
+      }),
+    };
+  }),
+}) {
+  static readonly layerNoDeps = Layer.effect(this, this.make);
+  static readonly layer = this.layerNoDeps.pipe(
+    Layer.provide(Layer.mergeAll(GoogleCalendar.layer, PgRootDB.layer)),
+  );
+}

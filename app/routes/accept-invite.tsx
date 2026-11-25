@@ -9,8 +9,8 @@ import { Card } from "../components/ui/Card.js";
 import { Input } from "../components/ui/Input.js";
 import { acceptInvitation } from "../lib/authForms.js";
 import { InviteSearch } from "../../shared/schemas.js";
-import { serverRuntime } from "../../server/runtime.js";
-import { PublicRouteService } from "../../server/services/publicRouteService.js";
+import { runServerEffect } from "../lib/serverEffect.js";
+import { Families } from "../../server/services/families.js";
 
 const getInvitationPageData = createServerFn({ method: "GET" })
   .validator((data: unknown) => S.decodeUnknownSync(InviteSearch)(data))
@@ -21,10 +21,8 @@ const getInvitationPageData = createServerFn({ method: "GET" })
     }
 
     try {
-      const invitation = await serverRuntime.runPromise(
-        PublicRouteService.use((publicRouteService) =>
-          publicRouteService.invitation(id, data.code ?? ""),
-        ),
+      const invitation = await runServerEffect(
+        Families.use((familyService) => familyService.invitation(id, data.code ?? "")),
       );
       return { invitation, error: null };
     } catch (error) {
@@ -39,7 +37,7 @@ const getInvitationPageData = createServerFn({ method: "GET" })
 export const Route = createFileRoute("/accept-invite")({
   head: () => ({ meta: [{ title: "Accept Invitation | DFG Portal" }] }),
   validateSearch: (search: Record<string, unknown>) => ({
-    ...S.decodeUnknownSync(InviteSearch)(search),
+    ...S.decodeSync(InviteSearch)(search),
     ...(typeof search.error === "string" ? { error: search.error } : {}),
   }),
   loaderDeps: ({ search }) => ({ id: search.id, code: search.code }),
@@ -48,7 +46,7 @@ export const Route = createFileRoute("/accept-invite")({
   pendingComponent: () => (
     <main className="flex min-h-screen items-center justify-center px-4">
       <div className="text-center">
-        <p className="text-sm text-muted dark:text-muted-dark">Loading invitation...</p>
+        <p className="text-sm text-muted">Loading invitation...</p>
       </div>
     </main>
   ),
@@ -78,7 +76,7 @@ function AcceptInvitePage() {
         <div className="w-full max-w-md">
           <Card className="text-center">
             <h1 className="text-3xl font-bold tracking-tight">Invalid Invitation</h1>
-            <p className="mt-3 text-sm text-muted dark:text-muted-dark">
+            <p className="mt-3 text-sm text-muted">
               This invitation link is incomplete.
             </p>
             <div className="mt-6 flex justify-center">
@@ -98,7 +96,7 @@ function AcceptInvitePage() {
         <div className="w-full max-w-md">
           <Card className="text-center">
             <h1 className="text-3xl font-bold tracking-tight">Invalid Invitation</h1>
-            <p className="mt-3 text-sm text-muted dark:text-muted-dark">
+            <p className="mt-3 text-sm text-muted">
               {invitationError ?? "This invitation link is invalid or expired."}
             </p>
             <div className="mt-6 flex justify-center">
@@ -128,20 +126,20 @@ function AcceptInvitePage() {
         <Card>
           <div className="mb-8 text-center">
             <h1 className="text-3xl font-bold tracking-tight">Accept Invitation</h1>
-            <p className="mt-2 text-sm text-muted dark:text-muted-dark">
+            <p className="mt-2 text-sm text-muted">
               Create your DFG Portal account and join{" "}
-              <span className="font-semibold text-primary dark:text-primary-dark">
+              <span className="font-semibold text-primary">
                 {invitation.name}
               </span>
               .
             </p>
             {invitation.description ? (
-              <p className="mt-3 text-sm text-muted dark:text-muted-dark">
+              <p className="mt-3 text-sm text-muted">
                 {invitation.description}
               </p>
             ) : null}
             {invitedRole ? (
-              <p className="mt-2 text-sm text-muted dark:text-muted-dark">
+              <p className="mt-2 text-sm text-muted">
                 You&apos;re joining as: <span className="font-semibold">{invitedRole}</span>
               </p>
             ) : null}
@@ -228,7 +226,7 @@ function AcceptInvitePage() {
             </form.Field>
 
             {emailLocked ? (
-              <p className="text-xs text-muted dark:text-muted-dark">
+              <p className="text-xs text-muted">
                 This invitation was sent to {invitedEmail}.
               </p>
             ) : null}

@@ -2,7 +2,8 @@ import { Effect } from "effect";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../../lib/api.js";
-import type { Material } from "../../../shared/schemas.js";
+import type { ContentVisibility, Material } from "../../../shared/schemas.js";
+import { Button as AriaButton } from "react-aria-components";
 import { Button } from "../ui/Button.js";
 import { Modal } from "../ui/Modal.js";
 import { UploadMaterialForm } from "../library/UploadMaterialForm.js";
@@ -32,12 +33,12 @@ export function AttachMaterialModal({
     onClose();
   };
 
-  const handleUpload = (file: File, title: string) => {
+  const handleUpload = (file: File, title: string, visibility: ContentVisibility) => {
     const formData = new FormData();
     formData.append("file", file);
     formData.append("title", title);
-    formData.append("is_global", "true");
-    return Effect.runPromise(api.admin.uploadMaterial({ payload: formData }));
+    formData.append("visibility", visibility);
+    return Effect.runPromise(api.materialsAdmin.uploadMaterial({ payload: formData }));
   };
 
   const handleAttachMaterial = (materialId: string) => {
@@ -79,29 +80,22 @@ export function AttachMaterialModal({
       ) : (
         <>
           {availableMaterials.length === 0 && allMaterialsCount === 0 ? (
-            <p className="py-4 text-center text-sm text-muted dark:text-muted-dark">
-              No materials in the library yet.
-            </p>
+            <p className="py-4 text-center text-sm text-muted">No materials in the library yet.</p>
           ) : availableMaterials.length === 0 ? (
-            <p className="py-4 text-center text-sm text-muted dark:text-muted-dark">
+            <p className="py-4 text-center text-sm text-muted">
               All materials are already embedded.
             </p>
           ) : (
             <div className="flex max-h-80 flex-col gap-2 overflow-y-auto">
               {availableMaterials.map((mat) => (
-                <Button
+                <AriaButton
                   key={mat.id}
-                  variant="ghost"
-                  onClick={() => handleAttachMaterial(mat.id)}
-                  className="flex items-center gap-3 rounded-lg border border-overlay/6 bg-surface px-4 py-3 text-left text-sm hover:border-accent/40 hover:bg-accent/5 dark:border-overlay-dark/6 dark:bg-surface-dark"
+                  onPress={() => handleAttachMaterial(mat.id)}
+                  className="flex cursor-pointer items-center gap-3 rounded-lg border border-overlay/6 bg-surface px-4 py-3 text-left text-sm font-semibold text-muted transition-all hover:border-accent/40 hover:bg-accent/5 data-focus-visible:ring-2 data-focus-visible:ring-accent/60 data-focus-visible:outline-hidden"
                 >
-                  <span className="flex-1 font-medium text-primary dark:text-primary-dark">
-                    {mat.title}
-                  </span>
-                  <span className="text-xs text-muted/60 dark:text-muted-dark/60">
-                    {mat.original_filename}
-                  </span>
-                </Button>
+                  <span className="flex-1 font-medium text-primary">{mat.title}</span>
+                  <span className="text-xs text-muted/60">{mat.original_filename}</span>
+                </AriaButton>
               ))}
             </div>
           )}

@@ -1,6 +1,7 @@
 import { useState, useRef } from "react";
 import { useMove, useSeparator, mergeProps } from "react-aria";
 import { Effect } from "effect";
+import { withAuthContext } from "../../../server/requestDatabase.js";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
@@ -12,55 +13,45 @@ import { EmptyState } from "../../components/ui/EmptyState.js";
 import { groupByPartner } from "../../components/messages/helpers.js";
 import { MessageThread } from "../../components/messages/MessageThread.js";
 import { ConversationList } from "../../components/messages/ConversationList.js";
-import { serverRuntime } from "../../../server/runtime.js";
-import { AuthenticatedRouteService } from "../../../server/services/authenticatedRouteService.js";
-import { AdminRouteService } from "../../../server/services/adminRouteService.js";
+import { runServerEffect } from "../../lib/serverEffect.js";
+import { Messages } from "../../../server/services/messages.js";
+import { People } from "../../../server/services/people.js";
 import { serializeMessage, normalizeStudents } from "../../../shared/responseMappers.js";
-import { toServerFunctionPayload } from "../../lib/serverFunctionPayload.js";
-import { requireSession, resolveEffectiveStudent } from "../../lib/sessionGuards.server.js";
+import { Sessions, resolveEffectiveStudent } from "../../../server/services/sessions.js";
 
 const getMessagesPageData = createServerFn({ method: "GET" }).handler(() =>
-  serverRuntime.runPromise(
+  runServerEffect(
     Effect.gen(function* () {
-      const session = yield* requireSession(getCookie("session"));
-      const authSvc = yield* AuthenticatedRouteService;
-
-      const effective = resolveEffectiveStudent(session);
-      const filterStudentId = effective.isActing ? effective.studentId : undefined;
-
-      const messages = yield* authSvc.messages(
-        session.session.id,
-        {
-          limit: 50,
-          offset: 0,
-        },
-        filterStudentId,
+      const session = yield* Sessions.use((sessions) =>
+        sessions.requireSession(getCookie("session")),
       );
+      return yield* Effect.gen(function* () {
+        const messageService = yield* Messages;
 
-      // Explicitly type the messages array to fix inference
-      const messagesArray = messages as Array<{
-        id: string;
-        sender_id: string;
-        recipient_id: string;
-        body: string;
-        is_read: boolean;
-        created_at: Date | string;
-      }>;
-      const serializedMessages: ReturnType<typeof serializeMessage>[] = messagesArray.map(serializeMessage);
+        const effective = resolveEffectiveStudent(session);
+        const filterStudentId = effective.isActing ? effective.studentId : undefined;
 
-      let students: ReturnType<typeof normalizeStudents> | null = null;
-      if (session.user.role === "admin") {
-        const adminSvc = yield* AdminRouteService;
-        students = normalizeStudents(yield* adminSvc.listStudents(session.session.id));
-      }
+        const messages = yield* messageService.messages(
+          {
+            limit: 50,
+            offset: 0,
+          },
+          filterStudentId,
+        );
+        const serializedMessages: ReturnType<typeof serializeMessage>[] =
+          messages.map(serializeMessage);
 
-      return toServerFunctionPayload({
-        messages: serializedMessages,
-        students,
-      }) as {
-        messages: ReturnType<typeof serializeMessage>[];
-        students: ReturnType<typeof normalizeStudents> | null;
-      };
+        let students: ReturnType<typeof normalizeStudents> | null = null;
+        if (session.user.role === "admin") {
+          const peopleSvc = yield* People;
+          students = normalizeStudents(yield* peopleSvc.listPeople("student"));
+        }
+
+        return {
+          messages: serializedMessages,
+          students,
+        };
+      }).pipe(withAuthContext(session.session.id));
     }),
   ),
 );
@@ -70,7 +61,7 @@ export const Route = createFileRoute("/_authed/messages")({
   loader: () => getMessagesPageData(),
   component: MessagesPage,
   pendingComponent: () => (
-    <main className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 text-muted md:px-8 dark:text-muted-dark">
+    <main className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 text-muted md:px-8">
       Loading...
     </main>
   ),
@@ -123,7 +114,7 @@ function ResizableSidebar({
           rounded-sm bg-overlay/4
           outline-hidden transition-colors
           hover:bg-accent/20 focus-visible:ring-1 focus-visible:ring-accent
-          focus-visible:ring-inset active:bg-accent/40 dark:bg-overlay-dark/4"
+          focus-visible:ring-inset active:bg-accent/40"
       />
     </div>
   );
@@ -175,7 +166,7 @@ function MessagesPage() {
   // ---- Mutations ----
   const sendMessageMutation = useMutation({
     mutationFn: (payload: { recipient_id?: string; body: string }) =>
-      Effect.runPromise(api.authenticated.createMessage({ payload })),
+      Effect.runPromise(api.messages.createMessage({ payload })),
     onSettled: () => {
       void router.invalidate();
     },
@@ -184,7 +175,7 @@ function MessagesPage() {
   const markReadMutation = useMutation({
     mutationFn: (id: string) =>
       Effect.runPromise(
-        api.authenticated.markMessageRead({
+        api.messages.markMessageRead({
           params: { id },
           payload: { is_read: true },
         }),
@@ -227,8 +218,8 @@ function MessagesPage() {
     return (
       <main data-testid="messages" className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 md:px-8">
         <h1 className="mb-8 text-3xl font-bold tracking-tight">Messages</h1>
-        <div className="rounded-xl border border-overlay/6 bg-card p-5 dark:border-overlay-dark/6 dark:bg-card-dark">
-          <p className="mb-4 text-sm text-muted dark:text-muted-dark">
+        <div className="rounded-xl border border-overlay/6 bg-card p-5">
+          <p className="mb-4 text-sm text-muted">
             Send a message to your teacher.
           </p>
           <div className="flex flex-col gap-3">
@@ -239,7 +230,7 @@ function MessagesPage() {
               onKeyDown={onKeyDown}
               placeholder="Type a message..."
               rows={3}
-              className="resize-none rounded-lg border border-overlay/10 bg-card px-4 py-3 text-sm text-primary outline-hidden transition-colors placeholder:text-muted/50 focus:border-accent focus:ring-1 focus:ring-accent/50 dark:border-overlay-dark/10 dark:bg-card-dark dark:text-primary-dark dark:placeholder:text-muted-dark/50"
+              className="resize-none rounded-lg border border-overlay/10 bg-card px-4 py-3 text-sm text-primary outline-hidden transition-colors placeholder:text-muted/50 focus:border-accent focus:ring-1 focus:ring-accent/50"
             />
             <div className="flex justify-end">
               <Button data-testid="send-btn" onClick={onSend} disabled={!composeText.trim()}>
@@ -273,7 +264,7 @@ function MessagesPage() {
         )}
 
         {/* Thread panel */}
-        <div className="flex-1 overflow-hidden rounded-xl border border-overlay/6 bg-card dark:border-overlay-dark/6 dark:bg-card-dark">
+        <div className="flex-1 overflow-hidden rounded-xl border border-overlay/6 bg-card">
           {activePartner ? (
             <MessageThread
               thread={activeThread}
@@ -286,7 +277,7 @@ function MessagesPage() {
               markReadMutation={markReadMutation}
             />
           ) : (
-            <div className="flex h-full items-center justify-center text-muted dark:text-muted-dark">
+            <div className="flex h-full items-center justify-center text-muted">
               Select a conversation
             </div>
           )}

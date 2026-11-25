@@ -20,20 +20,12 @@ export const Modal = ({ open, onClose, title, children, className }: ModalProps)
     className="data-[entering]:animate-in data-[entering]:fade-in data-[exiting]:animate-out data-[exiting]:fade-out fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs duration-500"
   >
     <AriaModal className={className ?? "w-full max-w-lg outline-hidden"}>
-      <Dialog className="relative rounded-xl border border-overlay/6 bg-card p-6 shadow-2xl outline-hidden dark:border-overlay-dark/6 dark:bg-card-dark">
+      <Dialog className="relative rounded-xl border border-overlay/6 bg-card p-6 shadow-2xl outline-hidden">
         <div className="mb-4 flex items-center justify-between">
-          <Heading
-            slot="title"
-            className="text-lg font-semibold text-primary dark:text-primary-dark"
-          >
+          <Heading slot="title" className="text-lg font-semibold text-primary">
             {title}
           </Heading>
-          <Button
-            variant="ghost"
-            onClick={onClose}
-            aria-label="Close"
-            className="rounded-lg p-1.5 px-1.5 py-1.5 text-muted transition-colors hover:bg-overlay/5 hover:text-primary dark:text-muted-dark dark:hover:bg-overlay-dark/5 dark:hover:text-primary-dark"
-          >
+          <Button variant="ghost" onClick={onClose} aria-label="Close" size="icon">
             <svg
               xmlns="http://www.w3.org/2000/svg"
               width="18"

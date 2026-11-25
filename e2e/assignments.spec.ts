@@ -16,7 +16,7 @@ test.describe("assignments management", () => {
       original_filename: "admin-assignment.musicxml",
       mime_type: "application/octet-stream",
       source_file_path: notationFixturePath,
-      is_global: false,
+      visibility: "course",
     });
 
     await loginViaUi(page, "test_admin", "testpassword123");
@@ -62,7 +62,7 @@ test.describe("assignments management", () => {
     await testing.seedMaterial({
       title: "Realtime Assignment Material",
       original_filename: "realtime-assignment.pdf",
-      is_global: false,
+      visibility: "course",
     });
 
     const studentContext = await browser.newContext();
@@ -125,7 +125,7 @@ test.describe("assignments management", () => {
     await testing.seedMaterial({
       title: "Test Assignment Material Teacher",
       original_filename: "teacher-assignment.pdf",
-      is_global: false,
+      visibility: "course",
     });
 
     await loginViaUi(page, "test_assignment_teacher", "testpassword123");
@@ -154,6 +154,38 @@ test.describe("assignments management", () => {
     });
   });
 
+  // Regression: the production bundle once inlined alphaTab's audio worklet as a data: URL,
+  // which cannot import alphaTab's core, so Play made no sound and the clock never moved.
+  test("student plays an assigned score", async ({ page, testing }) => {
+    await testing.login();
+    await testing.login({
+      username: "test_assignment_student_playback",
+      role: "student",
+      name: "Playback Student",
+    });
+    await testing.seedMaterial({
+      title: "Test: Playback Material",
+      original_filename: "playback.musicxml",
+      mime_type: "application/octet-stream",
+      source_file_path: notationFixturePath,
+      visibility: "course",
+    });
+    await testing.assignMaterial("test_assignment_student_playback", "Test: Playback Material", 1);
+
+    await loginViaUi(page, "test_assignment_student_playback", "testpassword123");
+    await page.getByTestId("nav-assignments").click();
+    await page
+      .getByTestId("assignment-open-link")
+      .filter({ hasText: "Test: Playback Material" })
+      .click();
+
+    // The end time appears once the score is loaded and its MIDI generated.
+    const time = page.getByTestId("alphatab-time");
+    await expect(time).not.toHaveText(/ \/ 0:00$/, { timeout: 15_000 });
+    await page.getByRole("button", { name: "Play" }).click();
+    await expect(time).not.toHaveText(/^0:00 /, { timeout: 10_000 });
+  });
+
   test("student uses self-reviews instead of manual practice buttons", async ({
     page,
     testing,
@@ -169,7 +201,7 @@ test.describe("assignments management", () => {
       original_filename: "student-review.musicxml",
       mime_type: "application/octet-stream",
       source_file_path: notationFixturePath,
-      is_global: false,
+      visibility: "course",
     });
     await testing.assignMaterial(
       "test_assignment_student_progress",
@@ -194,10 +226,139 @@ test.describe("assignments management", () => {
       .click();
     await expect(page.getByTestId("assignment-detail")).toBeVisible();
     await expect(page.getByText("student-review.musicxml · Bass")).toBeVisible();
-    await expect(page.getByLabel("Track:")).toHaveValue("1", { timeout: 15_000 });
+    await expect(page.getByRole("combobox", { name: "Track" })).toHaveValue("1", {
+      timeout: 15_000,
+    });
 
     await expect(page.getByText("No self-reviews yet.")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Save Review" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Rate 4 out of 5" })).toHaveCount(0);
+    // The only rating group left is the Self-Assessment one; the review group (paired with
+    // "Save Review") stays hidden until the student has listened through the piece.
+    await expect(page.getByRole("button", { name: "Rate 4 out of 5" })).toHaveCount(1);
+  });
+
+  test("notation assignment shows the server-drawn score until the player draws, and in print", async ({
+    page,
+    testing,
+  }) => {
+    await testing.login();
+    await testing.login({
+      username: "test_assignment_student_static",
+      role: "student",
+      name: "Static Score Student",
+    });
+    await testing.seedMaterial({
+      title: "Test: Static Score Material",
+      original_filename: "static-score.musicxml",
+      mime_type: "application/octet-stream",
+      source_file_path: notationFixturePath,
+      visibility: "course",
+    });
+    await testing.assignMaterial(
+      "test_assignment_student_static",
+      "Test: Static Score Material",
+      0,
+    );
+
+    await loginViaUi(page, "test_assignment_student_static", "testpassword123");
+    await page.getByTestId("nav-assignments").click();
+    await page
+      .getByTestId("assignment-open-link")
+      .filter({ hasText: "Test: Static Score Material" })
+      .click();
+    await expect(page.getByTestId("assignment-detail")).toBeVisible();
+
+    // The swap must not show an empty player: record what the player holds at
+    // the moment it is marked ready.
+    await page.addInitScript(() => {
+      new MutationObserver((records) => {
+        const ready = records.find((r) => (r.target as Element).hasAttribute("data-player-ready"));
+        if (ready) {
+          const drawn = (ready.target as Element).querySelectorAll(".at-frame-player svg").length;
+          document.documentElement.dataset.playerSvgsAtSwap = String(drawn);
+        }
+      }).observe(document, { subtree: true, attributeFilter: ["data-player-ready"] });
+    });
+    // While the score file downloads, the player cannot draw, so the static
+    // score shows.
+    let releaseScoreFile = () => {};
+    const scoreFileReleased = new Promise<void>((resolve) => {
+      releaseScoreFile = resolve;
+    });
+    await page.route("**/api/materials/*/download", async (route) => {
+      await scoreFileReleased;
+      await route.continue();
+    });
+    await page.reload();
+    await expect(page.locator(".at-frame-static svg.at-static-part").first()).toBeVisible();
+    await expect(page.locator(".at-frame[data-player-ready]")).toHaveCount(0);
+
+    releaseScoreFile();
+    await expect(page.locator(".at-frame[data-player-ready]")).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator(".at-frame-static")).toBeHidden();
+    await expect(page.locator("html")).not.toHaveAttribute("data-player-svgs-at-swap", "0");
+    await expect(page.locator("html")).toHaveAttribute("data-player-svgs-at-swap", /^\d+$/);
+
+    await page.emulateMedia({ media: "print" });
+    await expect(page.locator(".at-frame-static svg.at-static-part").first()).toBeVisible();
+    await expect(page.locator(".at-frame-player")).toBeHidden();
+  });
+  test("realtime refreshes keep saved self-reviews and do not draw the score again", async ({
+    page,
+    testing,
+  }) => {
+    await testing.login();
+    await testing.login({
+      username: "test_assignment_student_refresh",
+      role: "student",
+      name: "Refresh Student",
+    });
+    await testing.seedMaterial({
+      title: "Test: Refresh Material",
+      original_filename: "refresh.musicxml",
+      mime_type: "application/octet-stream",
+      source_file_path: notationFixturePath,
+      visibility: "course",
+    });
+    await testing.assignMaterial("test_assignment_student_refresh", "Test: Refresh Material", 0);
+
+    await loginViaUi(page, "test_assignment_student_refresh", "testpassword123");
+    await page.getByTestId("nav-assignments").click();
+    await page
+      .getByTestId("assignment-open-link")
+      .filter({ hasText: "Test: Refresh Material" })
+      .click();
+    await expect(page.locator(".at-frame")).toBeVisible();
+
+    // Each save below sends a realtime event, which reruns the page loader. A drawn score is
+    // the only response that carries musicFontSize.
+    let serverFnResponses = 0;
+    const drawsAfterOpen: string[] = [];
+    page.on("response", async (response) => {
+      if (!response.url().includes("/_serverFn/")) return;
+      const body = await response.text().catch(() => "");
+      serverFnResponses += 1;
+      if (body.includes("musicFontSize")) drawsAfterOpen.push(response.url());
+    });
+    const materialId = page.url().split("/").pop();
+    for (const seconds of [5, 5]) {
+      const saved = await page.request.post(`/api/assignments/${materialId}/playback`, {
+        data: { seconds },
+        headers: { "x-requested-with": "dfg" },
+      });
+      expect(saved.status()).toBe(200);
+    }
+    await expect.poll(() => serverFnResponses).toBeGreaterThanOrEqual(2);
+    expect(drawsAfterOpen).toEqual([]);
+
+    const review = await page.request.post(`/api/assignments/${materialId}/reviews`, {
+      data: { stars: 4 },
+      headers: { "x-requested-with": "dfg" },
+    });
+    expect(review.status()).toBe(200);
+
+    await expect(page.getByLabel("4 out of 5 stars")).toBeVisible();
+    await page.reload();
+    await expect(page.getByLabel("4 out of 5 stars")).toBeVisible();
   });
 });

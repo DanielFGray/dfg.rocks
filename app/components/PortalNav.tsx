@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../lib/hooks/useAuth.js";
 import { useSwitchActiveStudent } from "../lib/queries.js";
@@ -10,10 +10,8 @@ import { Button } from "./ui/Button.js";
 import { Select } from "./ui/Select.js";
 import { Sidebar } from "./ui/Sidebar.js";
 
-const navLinkClass =
-  "text-muted dark:text-muted-dark no-underline text-sm transition-colors hover:text-primary dark:hover:text-primary-dark";
-const mobileLinkClass =
-  "text-muted dark:text-muted-dark no-underline text-base transition-colors hover:text-primary dark:hover:text-primary-dark";
+const navLinkClass = "text-muted no-underline text-sm transition-colors hover:text-primary";
+const mobileLinkClass = "text-muted no-underline text-base transition-colors hover:text-primary";
 
 const navItems: Array<{
   to: string;
@@ -21,6 +19,7 @@ const navItems: Array<{
   label: string;
   mobileLabel?: string;
   adminOnly?: boolean;
+  staffOnly?: boolean;
   nonAdminOnly?: boolean;
   parentOnly?: boolean;
 }> = [
@@ -36,7 +35,7 @@ const navItems: Array<{
     label: "My Lessons",
     nonAdminOnly: true,
   },
-  { to: "/students", id: "nav-students", label: "Students", adminOnly: true },
+  { to: "/people", id: "nav-people", label: "People", staffOnly: true },
   { to: "/billing/monthly", id: "nav-payments", label: "Payments", adminOnly: true },
   { to: "/billing", id: "nav-billing", label: "Billing", adminOnly: true },
   {
@@ -53,12 +52,13 @@ const navItems: Array<{
 
 export function PortalNav() {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [navVisible, setNavVisible] = useState(true);
-  const { isAdmin, user, isParent, familyStudents, activeStudentId } = useAuth();
+  // Scrolling down hides the nav; scrolling up or moving to another page shows it.
+  const [scrolledAway, setScrolledAway] = useState(false);
+  const { isAdmin, isStaff, user, isParent, familyStudents, activeStudentId } = useAuth();
   const switchStudent = useSwitchActiveStudent();
   const navigate = useNavigate();
   const router = useRouter();
-  const location = useLocation();
+  const navShown = menuOpen || !scrolledAway;
   const queryClient = useQueryClient();
   const navRef = useRef<HTMLElement | null>(null);
 
@@ -74,6 +74,7 @@ export function PortalNav() {
   const visibleItems = navItems.filter(
     (it) =>
       (it.adminOnly ? isAdmin : true) &&
+      (it.staffOnly ? isStaff : true) &&
       (it.nonAdminOnly ? !isAdmin : true) &&
       (it.parentOnly ? isParent : true),
   );
@@ -84,24 +85,25 @@ export function PortalNav() {
   }));
 
   const handleSwitchStudent = (value: string) => {
-    // Student-scoped queries are invalidated by useSwitchActiveStudent's
-    // onSuccess (invalidateStudentQueries); only SSR data needs a router pass.
     switchStudent.mutate(value, {
       onSuccess: () => {
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+        queryClient.invalidateQueries({ queryKey: ["assignments"] });
+        queryClient.invalidateQueries({ queryKey: ["courses"] });
+        queryClient.invalidateQueries({ queryKey: ["my-lessons"] });
+        queryClient.invalidateQueries({ queryKey: ["messages"] });
         router.invalidate();
       },
     });
   };
 
-  useEffect(() => {
-    setNavVisible(true);
-  }, [location.pathname]);
-
-  useEffect(() => {
-    if (menuOpen) {
-      setNavVisible(true);
-    }
-  }, [menuOpen]);
+  useEffect(
+    () =>
+      router.subscribe("onResolved", (event) => {
+        if (event.pathChanged) setScrolledAway(false);
+      }),
+    [router],
+  );
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -116,7 +118,6 @@ export function PortalNav() {
 
       if (menuOpen) {
         lastY = window.scrollY;
-        setNavVisible(true);
         return;
       }
 
@@ -124,9 +125,9 @@ export function PortalNav() {
       const delta = currentY - lastY;
 
       if (currentY <= 24 || delta < -6) {
-        setNavVisible(true);
+        setScrolledAway(false);
       } else if (delta > 6) {
-        setNavVisible(false);
+        setScrolledAway(true);
       }
 
       lastY = currentY;
@@ -164,10 +165,7 @@ export function PortalNav() {
     const updateNavHeight = () => {
       const height = nav.offsetHeight;
       root.style.setProperty("--portal-nav-height", `${height}px`);
-      root.style.setProperty(
-        "--portal-nav-visible-height",
-        menuOpen || navVisible ? `${height}px` : "0px",
-      );
+      root.style.setProperty("--portal-nav-visible-height", navShown ? `${height}px` : "0px");
     };
 
     updateNavHeight();
@@ -186,7 +184,7 @@ export function PortalNav() {
       resizeObserver?.disconnect();
       window.removeEventListener("resize", updateNavHeight);
     };
-  }, [menuOpen, navVisible]);
+  }, [navShown]);
 
   if (!user) {
     return null;
@@ -197,11 +195,11 @@ export function PortalNav() {
       <nav
         ref={navRef}
         data-testid="portal-nav"
-        className={`fixed top-0 z-100 flex w-full items-center justify-between border-b border-overlay/5 bg-surface/90 px-6 py-3 backdrop-blur-md transition-transform duration-300 will-change-transform md:px-8 dark:border-overlay-dark/5 dark:bg-surface-dark/90 ${menuOpen || navVisible ? "translate-y-0" : "-translate-y-full"}`}
+        className={`fixed top-0 z-100 flex w-full items-center justify-between border-b border-overlay/5 bg-surface/90 px-6 py-3 backdrop-blur-md transition-transform duration-300 will-change-transform md:px-8 print:hidden ${navShown ? "translate-y-0" : "-translate-y-full"}`}
       >
         <div className="text-lg font-bold tracking-tight">
           dfg<span className="text-accent">.</span>rocks
-          <span className="ml-2 text-sm font-normal text-muted dark:text-muted-dark">portal</span>
+          <span className="ml-2 text-sm font-normal text-muted">portal</span>
         </div>
 
         {/* Desktop nav */}
@@ -232,7 +230,8 @@ export function PortalNav() {
         <Button
           variant="ghost"
           onClick={toggle}
-          className="p-2 lg:hidden"
+          size="icon"
+          className="lg:hidden"
           data-testid="nav-menu-toggle"
           aria-label="Toggle menu"
         >
@@ -279,13 +278,11 @@ export function PortalNav() {
               className={mobileLinkClass}
               data-testid={it.id}
             >
-              <div className="border-b border-overlay/5 py-3 dark:border-overlay-dark/5">
-                {it.mobileLabel ?? it.label}
-              </div>
+              <div className="border-b border-overlay/5 py-3">{it.mobileLabel ?? it.label}</div>
             </Link>
           ))}
           {isParent && familyStudents.length > 0 && (
-            <div className="border-b border-overlay/5 py-3 dark:border-overlay-dark/5">
+            <div className="border-b border-overlay/5 py-3">
               <Select
                 id="student-switcher-mobile"
                 name="student-switcher"

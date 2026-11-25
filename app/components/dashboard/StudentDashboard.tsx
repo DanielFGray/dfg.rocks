@@ -1,8 +1,9 @@
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import type { Message, Lesson, Material, Course, Testimonial } from "../../../shared/schemas.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
-import { practiceLogsQuery } from "../../lib/queries.js";
+import { practiceLogsQuery, getEffectiveStudentId } from "../../lib/queries.js";
 import { Button } from "../ui/Button.js";
 import { Card } from "../ui/Card.js";
 import { locationLabel } from "./helpers.js";
@@ -27,27 +28,28 @@ export function StudentDashboard({
   onRefresh: () => Promise<void>;
 }) {
   const { user, activeStudentId, activeStudent } = useAuth();
+  const queryClient = useQueryClient();
 
-  // Identity of the student whose data this dashboard shows: the active child
-  // when a parent acts for one, otherwise the signed-in user themselves.
-  const effectiveStudentId = activeStudentId ?? user?.id ?? undefined;
+  // The effective student ID for this dashboard view
+  const effectiveStudentId = activeStudentId ?? getEffectiveStudentId(queryClient);
+  // The effective student's name (for greeting)
   const effectiveStudentName = activeStudent?.name ?? user?.name;
   const firstName = effectiveStudentName ? effectiveStudentName.split(" ")[0] : null;
 
-  // Unread messages (not sent by the student whose dashboard this is)
+  // Unread messages (from teacher, not sent by the active student)
   const unread = messages.filter((m) => !m.is_read && m.sender_id !== effectiveStudentId);
 
   // Next upcoming lessons
   const now = new Date();
   const upcoming = lessons
-    .filter((l) => new Date(l.scheduled_at) > now)
-    .sort((a, b) => new Date(a.scheduled_at).getTime() - new Date(b.scheduled_at).getTime());
+    .filter((l) => l.scheduled_at > now)
+    .sort((a, b) => a.scheduled_at.getTime() - b.scheduled_at.getTime());
 
   const { data: logs = [] } = useQuery(practiceLogsQuery(effectiveStudentId));
   const materialsById = new Map(assignments.map((a) => [a.id, a]));
 
-  function relativeTime(iso: string): string {
-    const diff = Date.now() - new Date(iso).getTime();
+  function relativeTime(value: Date): string {
+    const diff = Date.now() - value.getTime();
     const mins = Math.floor(diff / 60000);
     if (mins < 1) return "just now";
     if (mins < 60) return `${mins} min ago`;
@@ -56,7 +58,7 @@ export function StudentDashboard({
     const days = Math.floor(hours / 24);
     if (days === 1) return "yesterday";
     if (days < 7) return `${days} days ago`;
-    return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    return value.toLocaleDateString("en-US", { month: "short", day: "numeric" });
   }
 
   return (
@@ -82,11 +84,9 @@ export function StudentDashboard({
             {unread.slice(0, 3).map((m) => (
               <Link key={m.id} to="/messages" className="no-underline">
                 <Card>
-                  <p className="line-clamp-2 text-sm text-primary dark:text-primary-dark">
-                    {m.body}
-                  </p>
-                  <p className="mt-1 text-xs text-muted dark:text-muted-dark">
-                    {new Date(m.created_at).toLocaleDateString("en-US", {
+                  <p className="line-clamp-2 text-sm text-primary">{m.body}</p>
+                  <p className="mt-1 text-xs text-muted">
+                    {m.created_at.toLocaleDateString("en-US", {
                       month: "short",
                       day: "numeric",
                       hour: "numeric",
@@ -118,12 +118,8 @@ export function StudentDashboard({
                 className="no-underline"
               >
                 <Card>
-                  <p className="text-sm font-medium text-primary dark:text-primary-dark">
-                    {a.title}
-                  </p>
-                  <p className="mt-1 text-xs text-muted dark:text-muted-dark">
-                    {a.original_filename}
-                  </p>
+                  <p className="text-sm font-medium text-primary">{a.title}</p>
+                  <p className="mt-1 text-xs text-muted">{a.original_filename}</p>
                 </Card>
               </Link>
             ))}
@@ -138,7 +134,7 @@ export function StudentDashboard({
         </div>
         {logs.length === 0 ? (
           <Card>
-            <p className="text-sm text-muted dark:text-muted-dark">
+            <p className="text-sm text-muted">
               No practice logged yet. Check your assignments to get started!
             </p>
           </Card>
@@ -155,11 +151,11 @@ export function StudentDashboard({
                 >
                   <Card>
                     <div className="flex items-start justify-between gap-2">
-                      <p className="truncate text-sm font-medium text-primary dark:text-primary-dark">
+                      <p className="truncate text-sm font-medium text-primary">
                         {material?.title ?? "Unknown material"}
                       </p>
                     </div>
-                    <div className="mt-1 flex items-center gap-2 text-xs text-muted dark:text-muted-dark">
+                    <div className="mt-1 flex items-center gap-2 text-xs text-muted">
                       {log.rating != null ? <span>{String(log.rating)}/5 ★</span> : null}
                       {log.duration_minutes != null ? (
                         <span>{log.duration_minutes} min</span>
@@ -193,9 +189,7 @@ export function StudentDashboard({
               >
                 <Card>
                   <div className="flex items-center justify-between">
-                    <span className="font-medium text-primary dark:text-primary-dark">
-                      {course.title}
-                    </span>
+                    <span className="font-medium text-primary">{course.title}</span>
                     <span className="rounded-full bg-accent/12 px-2.5 py-0.5 text-sm font-semibold text-accent">
                       {course.instrument}
                     </span>
@@ -214,15 +208,15 @@ export function StudentDashboard({
           <Card>
             <div className="flex items-center justify-between">
               <div>
-                <p className="font-medium text-primary dark:text-primary-dark">
-                  {new Date(upcoming[0]!.scheduled_at).toLocaleDateString("en-US", {
+                <p className="font-medium text-primary">
+                  {upcoming[0]!.scheduled_at.toLocaleDateString("en-US", {
                     weekday: "long",
                     month: "long",
                     day: "numeric",
                   })}
                 </p>
-                <p className="text-sm text-muted dark:text-muted-dark">
-                  {new Date(upcoming[0]!.scheduled_at).toLocaleTimeString("en-US", {
+                <p className="text-sm text-muted">
+                  {upcoming[0]!.scheduled_at.toLocaleTimeString("en-US", {
                     hour: "numeric",
                     minute: "2-digit",
                   })}
@@ -240,15 +234,13 @@ export function StudentDashboard({
         ) : (
           <Card>
             <div className="flex items-center justify-between">
-              <p className="text-muted dark:text-muted-dark">No upcoming lessons</p>
+              <p className="text-muted">No upcoming lessons</p>
               <Link
                 to="/book-lesson"
                 search={{ date: getDefaultBookingDate() }}
                 className="no-underline"
               >
-                <Button variant="primary" className="text-sm">
-                  Book a Lesson
-                </Button>
+                <Button variant="primary">Book a Lesson</Button>
               </Link>
             </div>
           </Card>

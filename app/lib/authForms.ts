@@ -1,19 +1,15 @@
 import { createServerFn } from "@tanstack/react-start";
 import { redirect } from "@tanstack/react-router";
-import { setCookie } from "@tanstack/react-start/server";
-import { Effect, Schema as S } from "effect";
-import { serverRuntime } from "../../server/runtime.js";
-import { AuthService } from "../../server/services/authService.js";
-import { AuthRouteService } from "../../server/services/authRouteService.js";
-import { PublicRouteService } from "../../server/services/publicRouteService.js";
-import { UserService } from "../../server/services/userService.js";
+import { Schema as S } from "effect";
+import { getErrorMessage } from "./errors.js";
+import { callApi } from "./inProcessCall.js";
 import { normalizeLoginRedirect } from "./loginRedirect.js";
 
-const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30;
-
-function messageFromError(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
-}
+/*
+ * The forms on the auth pages post here before hydration. Each handler calls its API endpoint
+ * in process (callApi), so the endpoint's rate limit runs and the endpoint sets the session
+ * cookie. A refusal returns to the form's page with the endpoint's message.
+ */
 
 function formDataToObject(formData: FormData): Record<string, unknown> {
   const obj: Record<string, unknown> = {};
@@ -24,7 +20,7 @@ function formDataToObject(formData: FormData): Record<string, unknown> {
 }
 
 function validateFormData<A>(schema: S.ConstraintDecoder<A>, formData: FormData): A {
-  return S.decodeUnknownSync(schema)(formDataToObject(formData));
+  return S.decodeSync(schema)(formDataToObject(formData));
 }
 
 const PasswordLoginSchema = S.Struct({
@@ -39,41 +35,15 @@ export const loginWithPassword = createServerFn({ method: "POST" })
     return validateFormData(PasswordLoginSchema, data);
   })
   .handler(async ({ data }) => {
-    const result = await serverRuntime
-      .runPromise(
-        Effect.gen(function* () {
-          const login = yield* AuthService.use((authService) =>
-            authService.login({ id: data.id, password: data.password }),
-          );
-          yield* UserService.use((userService) =>
-            userService.primaryEmailForUser(login.user.user_id),
-          );
-          return {
-            token: login.token,
-            expiresAt: login.expiresAt,
-            redirectTo: normalizeLoginRedirect(data.redirect) ?? "/dashboard",
-          };
-        }),
-      )
-      .catch((error) => {
-        const message = messageFromError(error, "Login failed");
-        throw redirect({
-          to: "/login",
-          search: {
-            ...(data.redirect ? { redirect: data.redirect } : {}),
-            error: message,
-          },
-        });
+    await callApi((api) =>
+      api.auth.login({ payload: { id: data.id, password: data.password } }),
+    ).catch((error) => {
+      throw redirect({
+        to: "/login",
+        search: { redirect: data.redirect, error: getErrorMessage(error, "Login failed") },
       });
-    setCookie("session", result.token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: SESSION_TTL_MS / 1000,
-      path: "/",
-      expires: result.expiresAt,
     });
-    throw redirect({ to: result.redirectTo });
+    throw redirect({ to: normalizeLoginRedirect(data.redirect) ?? "/dashboard" });
   });
 
 const MagicLinkSchema = S.Struct({
@@ -87,16 +57,21 @@ export const requestMagicLink = createServerFn({ method: "POST" })
     return validateFormData(MagicLinkSchema, data);
   })
   .handler(async ({ data }) => {
-    await serverRuntime.runPromise(
-      AuthRouteService.use((authRouteService) => authRouteService.generateMagicLink(data.email)),
+    await callApi((api) => api.auth.magicLink({ payload: { email: data.email } })).catch(
+      (error) => {
+        throw redirect({
+          to: "/login",
+          search: {
+            redirect: data.redirect,
+            login_method: "magic",
+            error: getErrorMessage(error, "Could not send the link"),
+          },
+        });
+      },
     );
     throw redirect({
       to: "/login",
-      search: {
-        magic_sent: true as const,
-        redirect: data.redirect,
-        login_method: "magic",
-      },
+      search: { magic_sent: true as const, redirect: data.redirect, login_method: "magic" },
     });
   });
 
@@ -110,8 +85,13 @@ export const forgotPassword = createServerFn({ method: "POST" })
     return validateFormData(ForgotPasswordSchema, data);
   })
   .handler(async ({ data }) => {
-    await serverRuntime.runPromise(
-      AuthService.use((authService) => authService.forgotPassword({ email: data.email })),
+    await callApi((api) => api.auth.forgotPassword({ payload: { email: data.email } })).catch(
+      (error) => {
+        throw redirect({
+          to: "/forgot-password",
+          search: { error: getErrorMessage(error, "Could not send the reset link") },
+        });
+      },
     );
     throw redirect({ to: "/forgot-password", search: { sent: true as const } });
   });
@@ -127,28 +107,13 @@ export const resetPassword = createServerFn({ method: "POST" })
     return validateFormData(ResetPasswordSchema, data);
   })
   .handler(async ({ data }) => {
-    const result = await serverRuntime
-      .runPromise(
-        AuthService.use((authService) =>
-          authService.resetPassword({ token: data.token, password: data.password }),
-        ),
-      )
-      .catch((error) => {
-        throw redirect({
-          to: "/reset-password",
-          search: {
-            token: data.token,
-            error: messageFromError(error, "Password reset failed"),
-          },
-        });
+    await callApi((api) =>
+      api.auth.resetPassword({ payload: { token: data.token, password: data.password } }),
+    ).catch((error) => {
+      throw redirect({
+        to: "/reset-password",
+        search: { token: data.token, error: getErrorMessage(error, "Password reset failed") },
       });
-    setCookie("session", result.token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: SESSION_TTL_MS / 1000,
-      path: "/",
-      expires: result.expiresAt,
     });
     throw redirect({ to: "/dashboard" });
   });
@@ -168,36 +133,56 @@ export const acceptInvitation = createServerFn({ method: "POST" })
     return validateFormData(AcceptInviteSchema, data);
   })
   .handler(async ({ data }) => {
-    const session = await serverRuntime
-      .runPromise(
-        PublicRouteService.use((publicRouteService) =>
-          publicRouteService.acceptInvitation({
-            invitationId: data.id,
-            code: data.code,
-            username: data.username,
-            password: data.password,
-            name: data.name,
-            email: data.email,
-          }),
-        ),
-      )
-      .catch((err) => {
-        throw redirect({
-          to: "/accept-invite",
-          search: {
-            id: data.id,
-            code: data.code,
-            error: messageFromError(err, "Could not accept invitation"),
-          },
-        });
+    await callApi((api) =>
+      api.public.acceptInvitation({
+        params: { id: data.id },
+        payload: {
+          code: data.code,
+          username: data.username,
+          password: data.password,
+          name: data.name,
+          email: data.email,
+        },
+      }),
+    ).catch((error) => {
+      throw redirect({
+        to: "/accept-invite",
+        search: {
+          id: data.id,
+          code: data.code,
+          error: getErrorMessage(error, "Could not accept invitation"),
+        },
       });
-    setCookie("session", session.token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: SESSION_TTL_MS / 1000,
-      path: "/",
-      expires: session.expiresAt,
+    });
+    throw redirect({ to: "/dashboard" });
+  });
+
+const ClaimInvitationSchema = S.Struct({
+  id: S.String.pipe(S.check(S.isNonEmpty())),
+  token: S.String.pipe(S.check(S.isNonEmpty())),
+});
+
+/** Follows an account invitation: verifies the invited address and logs its account in. */
+export const claimInvitation = createServerFn({ method: "POST" })
+  .validator((data) => {
+    if (!(data instanceof FormData)) throw new Error("FormData expected");
+    return validateFormData(ClaimInvitationSchema, data);
+  })
+  .handler(async ({ data }) => {
+    await callApi((api) =>
+      api.invitationsPublic.claimInvitation({
+        params: { id: data.id },
+        payload: { token: data.token },
+      }),
+    ).catch((error) => {
+      throw redirect({
+        to: "/invite",
+        search: {
+          id: data.id,
+          token: data.token,
+          error: getErrorMessage(error, "Could not use this invitation"),
+        },
+      });
     });
     throw redirect({ to: "/dashboard" });
   });

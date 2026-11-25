@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { spawn, spawnSync } from "node:child_process";
-import { resetTestDatabase, testDatabaseEnv } from "./testDatabase.js";
+import { migrateTestDatabase, testDatabaseEnv } from "./testDatabase.js";
 
 // E2E runs against the production build, so tests see what ships and no file
 // write can trigger a dev-server reload mid-test. The server still runs with
@@ -11,16 +11,19 @@ const childEnv: NodeJS.ProcessEnv = {
   ...testDatabaseEnv(),
   // Vite inlines VITE_* variables at build time, so the build needs the E2E origin.
   VITE_ROOT_URL: `http://127.0.0.1:${port}`,
+  // Stripe is faked in NODE_ENV=test (server/services/stripeFake.ts). The key only has to be set;
+  // no request reaches Stripe.
+  STRIPE_SECRET_KEY: "sk_test_e2e_fake",
   HOST: "127.0.0.1",
   PORT: port,
 };
 
-resetTestDatabase();
+migrateTestDatabase();
 
 const build = spawnSync("bun", ["run", "build"], { env: childEnv, stdio: "inherit" });
 if (build.status !== 0) process.exit(build.status ?? 1);
 
-const server = spawn("bun", ["serve.ts"], { env: childEnv, stdio: "inherit" });
+const server = spawn("bun", ["server/main.ts"], { env: childEnv, stdio: "inherit" });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => server.kill(signal));

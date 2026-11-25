@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "../../lib/api.js";
 import { getErrorMessage } from "../../lib/errors.js";
@@ -12,6 +12,7 @@ function errorMessageFor(error: unknown): string | null {
   return getErrorMessage(error, "");
 }
 
+/** Render it with `key={testimonial?.id}`, so another testimonial starts from its own text. */
 export function TestimonialEditor({
   testimonial,
   onRefresh,
@@ -23,18 +24,14 @@ export function TestimonialEditor({
 }) {
   const [body, setBody] = useState(testimonial?.body ?? "");
 
-  useEffect(() => {
-    setBody(testimonial?.body ?? "");
-  }, [testimonial?.id, testimonial?.body]);
-
   const saveMutation = useMutation({
     mutationFn: (nextBody: string) =>
-      Effect.runPromise(api.authenticated.upsertTestimonial({ payload: { body: nextBody } })),
+      Effect.runPromise(api.testimonials.upsertTestimonial({ payload: { body: nextBody } })),
     onSuccess: onRefresh,
   });
 
   const deleteMutation = useMutation({
-    mutationFn: () => Effect.runPromise(api.authenticated.deleteTestimonial()),
+    mutationFn: () => Effect.runPromise(api.testimonials.deleteTestimonial()),
     onSuccess: async () => {
       setBody("");
       await onRefresh();
@@ -78,8 +75,8 @@ export function TestimonialEditor({
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">
             <h2 className="text-xl font-semibold">{title}</h2>
-            <p className="text-sm text-muted dark:text-muted-dark">{description}</p>
-            <p className="text-xs text-muted dark:text-muted-dark">
+            <p className="text-sm text-muted">{description}</p>
+            <p className="text-xs text-muted">
               20-2000 characters. Your name and account role will be shown with it publicly.
             </p>
           </div>
@@ -96,11 +93,11 @@ export function TestimonialEditor({
           />
 
           <div className="flex items-center justify-between gap-3">
-            <div className="text-xs text-muted dark:text-muted-dark">
+            <div className="text-xs text-muted">
               {testimonial ? (
                 <span>
                   {approvalMessage} Last updated{" "}
-                  {new Date(testimonial.updated_at).toLocaleDateString("en-US", {
+                  {testimonial.updated_at.toLocaleDateString("en-US", {
                     month: "short",
                     day: "numeric",
                     year: "numeric",

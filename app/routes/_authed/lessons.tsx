@@ -1,7 +1,9 @@
 import { Effect } from "effect";
+import { withAuthContext } from "../../../server/requestDatabase.js";
 import * as S from "effect/Schema";
 import { useState } from "react";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { requireAdmin } from "../../lib/adminRoute.js";
 import { useMutation } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
@@ -17,33 +19,36 @@ import type { NoteEditorState, NoteFormValues } from "../../components/lessons/N
 import { EditLessonModal } from "../../components/lessons/EditLessonModal.js";
 import { NewLessonModal } from "../../components/lessons/NewLessonModal.js";
 import { LessonCard } from "../../components/lessons/LessonCard.js";
-import { serverRuntime } from "../../../server/runtime.js";
-import { AdminRouteService } from "../../../server/services/adminRouteService.js";
+import { runServerEffect } from "../../lib/serverEffect.js";
+import { People } from "../../../server/services/people.js";
+import { Lessons } from "../../../server/services/lessons.js";
 import {
   serializeLesson,
   serializeLessonNote,
   normalizeStudents,
 } from "../../../shared/responseMappers.js";
-import { requireAdminSession } from "../../lib/sessionGuards.server.js";
-import { toServerFunctionPayload } from "../../lib/serverFunctionPayload.js";
+import { Sessions } from "../../../server/services/sessions.js";
 
 const getLessonsPageData = createServerFn({ method: "GET" }).handler(() =>
-  serverRuntime.runPromise(
+  runServerEffect(
     Effect.gen(function* () {
-      const session = yield* requireAdminSession(getCookie("session"));
+      const session = yield* Sessions.use((sessions) =>
+        sessions.requireAdminSession(getCookie("session")),
+      );
       const [lessons, students] = yield* Effect.all([
-        AdminRouteService.use((adminRouteService) =>
-          adminRouteService.listLessons(session.session.id, { limit: 50, offset: 0 }),
+        Lessons.use((lessonService) =>
+          lessonService.listLessons({
+            limit: 50,
+            offset: 0,
+          }),
         ),
-        AdminRouteService.use((adminRouteService) =>
-          adminRouteService.listStudents(session.session.id),
-        ),
-      ]);
+        People.use((people) => people.listPeople("student")),
+      ]).pipe(withAuthContext(session.session.id));
 
-      return toServerFunctionPayload({
+      return {
         lessons: lessons.map(serializeLesson),
         students: normalizeStudents(students),
-      }) as {
+      } as {
         lessons: ReturnType<typeof serializeLesson>[];
         students: User[];
       };
@@ -54,11 +59,13 @@ const getLessonsPageData = createServerFn({ method: "GET" }).handler(() =>
 const getLessonNote = createServerFn({ method: "GET" })
   .validator(S.toStandardSchemaV1(S.Struct({ lessonId: S.String })))
   .handler(({ data }) =>
-    serverRuntime.runPromise(
+    runServerEffect(
       Effect.gen(function* () {
-        const session = yield* requireAdminSession(getCookie("session"));
-        const note = yield* AdminRouteService.use((adminRouteService) =>
-          adminRouteService.getLessonNote(session.session.id, data.lessonId),
+        const session = yield* Sessions.use((sessions) =>
+          sessions.requireAdminSession(getCookie("session")),
+        );
+        const note = yield* Lessons.use((lessonService) =>
+          lessonService.getLessonNote(data.lessonId).pipe(withAuthContext(session.session.id)),
         );
         return serializeLessonNote(note);
       }),
@@ -70,6 +77,7 @@ const getLessonNote = createServerFn({ method: "GET" })
  * --------------------------------------------------------------------------- */
 
 export const Route = createFileRoute("/_authed/lessons")({
+  beforeLoad: requireAdmin,
   head: () => ({ meta: [{ title: "Lessons | DFG Portal" }] }),
   loader: () => getLessonsPageData(),
   component: LessonsPage,
@@ -107,10 +115,10 @@ function LessonsPage() {
   const createLessonMutation = useMutation({
     mutationFn: (payload: {
       student_id: string;
-      scheduled_at: string;
+      scheduled_at: Date;
       duration_minutes: number;
       location_type: LocationType;
-    }) => Effect.runPromise(api.admin.createLesson({ payload })),
+    }) => Effect.runPromise(api.lessonsAdmin.createLesson({ payload })),
     onSettled: () => {
       setFormOpen(false);
       void router.invalidate();
@@ -118,7 +126,8 @@ function LessonsPage() {
   });
 
   const completeLessonMutation = useMutation({
-    mutationFn: (id: string) => Effect.runPromise(api.admin.completeLesson({ params: { id } })),
+    mutationFn: (id: string) =>
+      Effect.runPromise(api.lessonsAdmin.completeLesson({ params: { id } })),
     onSettled: () => {
       void router.invalidate();
     },
@@ -126,7 +135,7 @@ function LessonsPage() {
 
   const cancelLessonMutation = useMutation({
     mutationFn: (id: string) =>
-      Effect.runPromise(api.admin.cancelLesson({ params: { id }, payload: {} })),
+      Effect.runPromise(api.lessonsAdmin.cancelLesson({ params: { id }, payload: {} })),
     onSettled: () => {
       void router.invalidate();
     },
@@ -135,7 +144,7 @@ function LessonsPage() {
   const updateLessonMutation = useMutation({
     mutationFn: (params: { id: string; payload: Record<string, unknown> }) =>
       Effect.runPromise(
-        api.admin.updateLesson({
+        api.lessonsAdmin.updateLesson({
           params: { id: params.id },
           payload: params.payload,
         }),
@@ -147,7 +156,8 @@ function LessonsPage() {
   });
 
   const deleteLessonMutation = useMutation({
-    mutationFn: (id: string) => Effect.runPromise(api.admin.deleteLesson({ params: { id } })),
+    mutationFn: (id: string) =>
+      Effect.runPromise(api.lessonsAdmin.deleteLesson({ params: { id } })),
     onSettled: () => {
       setDeleteTarget(null);
       void router.invalidate();
@@ -167,14 +177,16 @@ function LessonsPage() {
       publish: boolean;
     }) => {
       const data = await Effect.runPromise(
-        api.admin.saveLessonNote({
+        api.lessonsAdmin.saveLessonNote({
           params: { id: params.lessonId },
           payload: params.payload,
         }),
       );
       if (params.publish) {
         const pubData = await Effect.runPromise(
-          api.admin.publishLessonNote({ params: { id: params.lessonId } }),
+          api.lessonsAdmin.publishLessonNote({
+            params: { id: params.lessonId },
+          }),
         );
         return { ...data, ...pubData };
       }

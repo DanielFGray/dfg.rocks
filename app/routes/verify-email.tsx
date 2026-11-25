@@ -2,8 +2,8 @@ import * as S from "effect/Schema";
 import { createServerFn } from "@tanstack/react-start";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { TokenSearch } from "../../shared/schemas.js";
-import { serverRuntime } from "../../server/runtime.js";
-import { PublicRouteService } from "../../server/services/publicRouteService.js";
+import { runServerEffect } from "../lib/serverEffect.js";
+import { Account } from "../../server/services/account.js";
 
 const verifyEmailPageData = createServerFn({ method: "GET" })
   .validator((data: unknown) => S.decodeUnknownSync(TokenSearch)(data))
@@ -14,9 +14,7 @@ const verifyEmailPageData = createServerFn({ method: "GET" })
     }
 
     try {
-      await serverRuntime.runPromise(
-        PublicRouteService.use((publicRouteService) => publicRouteService.verifyEmail(token)),
-      );
+      await runServerEffect(Account.use((accountService) => accountService.verifyEmail(token)));
       return { status: "verified" as const, error: null };
     } catch (error) {
       return {
@@ -29,7 +27,7 @@ const verifyEmailPageData = createServerFn({ method: "GET" })
 export const Route = createFileRoute("/verify-email")({
   head: () => ({ meta: [{ title: "Verify Email | DFG Portal" }] }),
   validateSearch: (search: Record<string, unknown>): S.Schema.Type<typeof TokenSearch> =>
-    S.decodeUnknownSync(TokenSearch)(search),
+    S.decodeSync(TokenSearch)(search),
   loaderDeps: ({ search }) => ({ token: search.token }),
   loader: ({ deps }) => verifyEmailPageData({ data: deps }),
   component: VerifyEmailPage,
@@ -42,10 +40,10 @@ function VerifyEmailPage() {
     return (
       <main className="flex min-h-screen items-center justify-center px-4">
         <div className="text-center">
-          <h1 className="mb-4 text-2xl font-bold text-primary dark:text-primary-dark">
+          <h1 className="mb-4 text-2xl font-bold text-primary">
             Invalid Link
           </h1>
-          <p className="mb-6 text-sm text-muted dark:text-muted-dark">
+          <p className="mb-6 text-sm text-muted">
             This verification link is missing a token.
           </p>
           <Link
@@ -64,10 +62,10 @@ function VerifyEmailPage() {
     return (
       <main className="flex min-h-screen items-center justify-center px-4">
         <div className="text-center">
-          <h1 className="mb-4 text-2xl font-bold text-primary dark:text-primary-dark">
+          <h1 className="mb-4 text-2xl font-bold text-primary">
             Verification Failed
           </h1>
-          <p className="mb-6 text-sm text-muted dark:text-muted-dark">{error}</p>
+          <p className="mb-6 text-sm text-muted">{error}</p>
           <Link
             to="/login"
             search={{ redirect: undefined }}
@@ -83,10 +81,10 @@ function VerifyEmailPage() {
   return (
     <main className="flex min-h-screen items-center justify-center px-4">
       <div className="text-center">
-        <h1 className="mb-4 text-2xl font-bold text-primary dark:text-primary-dark">
+        <h1 className="mb-4 text-2xl font-bold text-primary">
           Email Verified
         </h1>
-        <p className="mb-6 text-sm text-muted dark:text-muted-dark">
+        <p className="mb-6 text-sm text-muted">
           Your email has been verified successfully.
         </p>
         <Link to="/dashboard" className="text-sm text-accent hover:underline">

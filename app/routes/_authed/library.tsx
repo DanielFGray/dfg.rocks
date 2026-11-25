@@ -1,15 +1,16 @@
 import { Effect } from "effect";
-import { useEffect, useState } from "react";
+import { withAuthContext } from "../../../server/requestDatabase.js";
+import { useState } from "react";
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
-import { requireSession } from "../../lib/sessionGuards.server.js";
+import { Sessions } from "../../../server/services/sessions.js";
 import { api } from "../../lib/api.js";
-import type { Material } from "../../../shared/schemas.js";
-import { serverRuntime } from "../../../server/runtime.js";
-import { AuthenticatedRouteService } from "../../../server/services/authenticatedRouteService.js";
-import { toServerFunctionPayload } from "../../lib/serverFunctionPayload.js";
+import type { ContentVisibility, Material } from "../../../shared/schemas.js";
+import { runServerEffect } from "../../lib/serverEffect.js";
+import { serializeLibraryMaterial } from "../../../shared/responseMappers.js";
+import { Materials } from "../../../server/services/materials.js";
 import { Button } from "../../components/ui/Button.js";
 import { Modal } from "../../components/ui/Modal.js";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog.js";
@@ -20,20 +21,22 @@ import { Main } from "../../components/ui/Container.js";
 import { SearchField } from "../../components/ui/SearchField.js";
 
 const getLibraryPageData = createServerFn({ method: "GET" }).handler(() =>
-  serverRuntime.runPromise(
+  runServerEffect(
     Effect.gen(function* () {
       const token = getCookie("session");
-      const session = yield* requireSession(token);
+      const session = yield* Sessions.use((sessions) => sessions.requireSession(token));
       if (session.user.role !== "admin") {
         return null;
       }
-      const data = yield* AuthenticatedRouteService.use((authenticatedRouteService) =>
-        authenticatedRouteService.library(session.session.id, {
-          limit: 1000,
-          offset: 0,
-        }),
+      const rows = yield* Materials.use((materialService) =>
+        materialService
+          .library({
+            limit: 1000,
+            offset: 0,
+          })
+          .pipe(withAuthContext(session.session.id)),
       );
-      return toServerFunctionPayload(data) as Material[];
+      return rows.map(serializeLibraryMaterial);
     }),
   ),
 );
@@ -46,7 +49,7 @@ export const Route = createFileRoute("/_authed/library")({
   },
   head: () => ({ meta: [{ title: "Library | DFG Portal" }] }),
   component: LibraryPage,
-  pendingComponent: () => <Main className="text-muted dark:text-muted-dark">Loading...</Main>,
+  pendingComponent: () => <Main className="text-muted">Loading...</Main>,
 });
 
 function LibraryPage() {
@@ -56,6 +59,8 @@ function LibraryPage() {
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Material | null>(null);
+  // Uploads and deletes shown before the loader runs again. The list below prefers the
+  // loader's rows, so an entry the loader has caught up with has no effect.
   const [pendingCreated, setPendingCreated] = useState<Material[]>([]);
   const [pendingDeletedIds, setPendingDeletedIds] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -77,17 +82,9 @@ function LibraryPage() {
       )
     : rawMaterials;
 
-  useEffect(() => {
-    setPendingCreated((current) =>
-      current.filter((item) => !loaderMaterials.some((existing) => existing.id === item.id)),
-    );
-    setPendingDeletedIds((current) =>
-      current.filter((id) => loaderMaterials.some((item) => item.id === id)),
-    );
-  }, [loaderMaterials]);
-
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => Effect.runPromise(api.admin.deleteMaterial({ params: { id } })),
+    mutationFn: (id: string) =>
+      Effect.runPromise(api.materialsAdmin.deleteMaterial({ params: { id } })),
     onSuccess: (_, id) => {
       setDeleteTarget(null);
       setPendingCreated((current) => current.filter((item) => item.id !== id));
@@ -100,12 +97,12 @@ function LibraryPage() {
     setExpandedId((prev) => (prev === id ? null : id));
   };
 
-  const handleUpload = (file: File, title: string) => {
+  const handleUpload = (file: File, title: string, visibility: ContentVisibility) => {
     const formData = new FormData();
     formData.append("file", file);
     formData.append("title", title);
-    formData.append("is_global", "true");
-    return Effect.runPromise(api.admin.uploadMaterial({ payload: formData }));
+    formData.append("visibility", visibility);
+    return Effect.runPromise(api.materialsAdmin.uploadMaterial({ payload: formData }));
   };
 
   const handleUploadComplete = (uploadedMaterials: Material[], hadErrors: boolean) => {
