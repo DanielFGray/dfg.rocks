@@ -85,15 +85,10 @@ export function PortalNav() {
   }));
 
   const handleSwitchStudent = (value: string) => {
+    // Query-key invalidation runs in useSwitchActiveStudent via invalidateStudentQueries;
+    // the router refresh re-runs the SSR loaders, which hold the page data.
     switchStudent.mutate(value, {
-      onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: ["dashboard"] });
-        queryClient.invalidateQueries({ queryKey: ["assignments"] });
-        queryClient.invalidateQueries({ queryKey: ["courses"] });
-        queryClient.invalidateQueries({ queryKey: ["my-lessons"] });
-        queryClient.invalidateQueries({ queryKey: ["messages"] });
-        router.invalidate();
-      },
+      onSuccess: () => router.invalidate(),
     });
   };
 
