@@ -19,20 +19,6 @@ export async function fetchAuthUser(queryClient: QueryClient): Promise<AuthState
 }
 
 /**
- * Get the effective student ID for query keys.
- * Returns the active student ID for parents, or undefined for self-acting users.
- * Uses the cached auth state to avoid additional queries.
- */
-export function getEffectiveStudentId(queryClient: QueryClient): string | undefined {
-  const cached = queryClient.getQueryData<AuthState>(authUserQuery.queryKey);
-  if (!cached) return undefined;
-  if (cached.isParent && cached.activeStudentId) {
-    return cached.activeStudentId;
-  }
-  return undefined;
-}
-
-/**
  * Invalidate all queries that depend on the active student identity.
  * Call this after switching active student to ensure fresh data for the new student.
  */

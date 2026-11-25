@@ -84,13 +84,10 @@ export function PortalNav() {
   }));
 
   const handleSwitchStudent = (value: string) => {
+    // Student-scoped queries are invalidated by useSwitchActiveStudent's
+    // onSuccess (invalidateStudentQueries); only SSR data needs a router pass.
     switchStudent.mutate(value, {
       onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: ["dashboard"] });
-        queryClient.invalidateQueries({ queryKey: ["assignments"] });
-        queryClient.invalidateQueries({ queryKey: ["courses"] });
-        queryClient.invalidateQueries({ queryKey: ["my-lessons"] });
-        queryClient.invalidateQueries({ queryKey: ["messages"] });
         router.invalidate();
       },
     });

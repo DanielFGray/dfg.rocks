@@ -1,9 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useQueryClient } from "@tanstack/react-query";
 import type { Message, Lesson, Material, Course, Testimonial } from "../../../shared/schemas.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
-import { practiceLogsQuery, getEffectiveStudentId } from "../../lib/queries.js";
+import { practiceLogsQuery } from "../../lib/queries.js";
 import { Button } from "../ui/Button.js";
 import { Card } from "../ui/Card.js";
 import { locationLabel } from "./helpers.js";
@@ -28,15 +27,14 @@ export function StudentDashboard({
   onRefresh: () => Promise<void>;
 }) {
   const { user, activeStudentId, activeStudent } = useAuth();
-  const queryClient = useQueryClient();
 
-  // The effective student ID for this dashboard view
-  const effectiveStudentId = activeStudentId ?? getEffectiveStudentId(queryClient);
-  // The effective student's name (for greeting)
+  // Identity of the student whose data this dashboard shows: the active child
+  // when a parent acts for one, otherwise the signed-in user themselves.
+  const effectiveStudentId = activeStudentId ?? user?.id ?? undefined;
   const effectiveStudentName = activeStudent?.name ?? user?.name;
   const firstName = effectiveStudentName ? effectiveStudentName.split(" ")[0] : null;
 
-  // Unread messages (from teacher, not sent by the active student)
+  // Unread messages (not sent by the student whose dashboard this is)
   const unread = messages.filter((m) => !m.is_read && m.sender_id !== effectiveStudentId);
 
   // Next upcoming lessons

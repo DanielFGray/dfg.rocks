@@ -19,7 +19,7 @@ import { categorize, categoryColor, categoryLabel } from "../../components/libra
 import { serverRuntime } from "../../../server/runtime.js";
 import { AuthenticatedRouteService } from "../../../server/services/authenticatedRouteService.js";
 import { AdminRouteService } from "../../../server/services/adminRouteService.js";
-import { SessionService } from "../../../server/services/sessionService.js";
+import { SessionService, resolveEffectiveStudent } from "../../../server/services/sessionService.js";
 import { getCookie } from "@tanstack/react-start/server";
 import { serializeMaterial, normalizeStudents } from "../../../shared/responseMappers.js";
 import { toServerFunctionPayload } from "../../lib/serverFunctionPayload.js";
@@ -40,11 +40,8 @@ const getAssignmentsPageData = createServerFn({ method: "GET" }).handler(() =>
       );
       if (!session) throw new Error("Unauthorized");
 
-      const effectiveStudentId =
-        session.user.role === "parent" && session.session.active_student_id
-          ? session.session.active_student_id
-          : null;
-      const filterStudentId = effectiveStudentId ?? undefined;
+      const effective = resolveEffectiveStudent(session);
+      const filterStudentId = effective.isActing ? effective.studentId : undefined;
 
       const authSvc = yield* AuthenticatedRouteService;
 
