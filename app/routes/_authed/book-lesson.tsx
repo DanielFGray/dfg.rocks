@@ -7,7 +7,7 @@ import { getCookie } from "@tanstack/react-start/server";
 import { requireSession } from "../../lib/sessionGuards.server.js";
 import { api } from "../../lib/api.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
-import type { LocationType } from "../../../shared/schemas.js";
+import type { LocationType, TimeSlot } from "../../../shared/schemas.js";
 import { serverRuntime } from "../../../server/runtime.js";
 import { GoogleCalendarService } from "../../../server/services/googleCalendarService.js";
 import { Button } from "../../components/ui/Button.js";
@@ -50,6 +50,11 @@ const getBookLessonPageData = createServerFn({ method: "GET" })
           days: 7,
           duration: 60,
         }),
+      ).pipe(
+        // Availability is auxiliary: without Google Calendar credentials
+        // (local dev, tests) or during an outage the booking form must still
+        // render, with the slots section showing its empty state.
+        Effect.catch(() => Effect.succeed([] as TimeSlot[])),
       ),
     );
   });
