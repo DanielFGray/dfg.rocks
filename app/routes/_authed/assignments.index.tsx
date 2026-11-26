@@ -21,7 +21,7 @@ import { categorize, categoryColor, categoryLabel } from "../../components/libra
 import { runServerEffect } from "../../lib/serverEffect.js";
 import { Materials } from "../../../server/services/materials.js";
 import { People } from "../../../server/services/people.js";
-import { Sessions } from "../../../server/services/sessions.js";
+import { Sessions, resolveEffectiveStudent } from "../../../server/services/sessions.js";
 import { getCookie } from "@tanstack/react-start/server";
 import { serializeMaterial, normalizeStudents } from "../../../shared/responseMappers.js";
 import { Button } from "../../components/ui/Button.js";
@@ -41,11 +41,8 @@ const getAssignmentsPageData = createServerFn({ method: "GET" }).handler(() =>
       );
       if (!session) throw new Error("Unauthorized");
       return yield* Effect.gen(function* () {
-        const effectiveStudentId =
-          session.user.role === "parent" && session.session.active_student_id
-            ? session.session.active_student_id
-            : null;
-        const filterStudentId = effectiveStudentId ?? undefined;
+        const effective = resolveEffectiveStudent(session);
+        const filterStudentId = effective.isActing ? effective.studentId : undefined;
 
         const materialService = yield* Materials;
 

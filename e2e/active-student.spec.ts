@@ -1,15 +1,29 @@
+import path from "node:path";
 import { test, expect, loginViaUi } from "./helpers.js";
 import type { Page } from "@playwright/test";
 
 type Child = { id: string; username: string };
 
+const notationFixturePath = path.join(process.cwd(), "e2e", "fixtures", "fixture-score.musicxml");
+
+const JSON_HEADERS = { "Content-Type": "application/json", "X-Requested-With": "dfg" };
+
 const createChild = async (page: Page, name: string): Promise<Child> => {
   const res = await page.request.post(new URL("/api/create-child", page.url()).toString(), {
     data: { name },
-    headers: { "Content-Type": "application/json", "X-Requested-With": "dfg" },
+    headers: JSON_HEADERS,
   });
   expect(res.status()).toBe(200);
   return res.json();
+};
+
+/** Posts as the session's active student, so the server attributes the write to that child. */
+const postAsActiveStudent = async (page: Page, path: string, data: unknown) => {
+  const res = await page.request.post(new URL(path, page.url()).toString(), {
+    data,
+    headers: JSON_HEADERS,
+  });
+  expect(res.ok(), `POST ${path} failed: ${await res.text()}`).toBe(true);
 };
 
 /**
@@ -18,8 +32,8 @@ const createChild = async (page: Page, name: string): Promise<Child> => {
  */
 const loginAsParentWithTwoChildren = async (page: Page) => {
   await loginViaUi(page, "test_parent_parity", "testpassword123");
-  const one = await createChild(page, "Student One");
-  const two = await createChild(page, "Student Two");
+  const one = await createChild(page, "Ada Parity");
+  const two = await createChild(page, "Ben Parity");
   await loginViaUi(page, "test_parent_parity", "testpassword123");
   return { one, two };
 };
@@ -29,6 +43,13 @@ const switchViaNav = async (page: Page, student: Child, name: string) => {
   await page.locator('[data-testid="student-switcher"]:visible').click();
   await page.getByTestId(`select-option-${student.id}`).click();
   await expect(page.locator('[data-testid="student-switcher"]:visible')).toContainText(name);
+};
+
+/** The parent's own user id, which is the other party in the parity messages. */
+const currentUserId = async (page: Page): Promise<string> => {
+  const res = await page.request.get(new URL("/api/me", page.url()).toString());
+  expect(res.ok()).toBe(true);
+  return ((await res.json()) as { user: { id: string } }).user.id;
 };
 
 test.describe("active-student switching parity", () => {
@@ -78,19 +99,17 @@ test.describe("active-student switching parity", () => {
     await expect(page.getByTestId(`student-card-${one.id}`)).toBeVisible();
     await expect(page.getByTestId(`student-card-${two.id}`)).toBeVisible();
 
-    // Switch to Student One
+    // Switch to Ada; the greeting uses the active child's first name
     await page.getByTestId(`switch-to-${one.id}`).click();
     await expect(page.getByTestId("dashboard")).toBeVisible();
-    // Dashboard should now show Student One's view
-    await expect(page.getByText("Welcome back, Student")).toBeVisible();
-
-    // Verify dashboard shows Student One's data (no lessons, no messages initially)
+    await expect(page.getByText("Welcome back, Ada")).toBeVisible();
     await expect(page.getByText("No upcoming lessons")).toBeVisible();
 
-    // Switch to Student Two
-    await switchViaNav(page, two, "Student Two");
+    // Switch to Ben
+    await switchViaNav(page, two, "Ben Parity");
     await expect(page.getByTestId("dashboard")).toBeVisible();
-    await expect(page.getByText("Welcome back, Student")).toBeVisible();
+    await expect(page.getByText("Welcome back, Ben")).toBeVisible();
+    await expect(page.getByText("Welcome back, Ada")).not.toBeVisible();
     await expect(page.getByText("No upcoming lessons")).toBeVisible();
   });
 
@@ -110,39 +129,113 @@ test.describe("active-student switching parity", () => {
     });
     await testing.enroll(two.username, "Guitar Fundamentals");
 
-    // Switch to Student One
+    // Switch to Ada
     await page.getByTestId(`switch-to-${one.id}`).click();
     await page.goto("/courses");
     await expect(page.getByTestId("courses")).toBeVisible();
     await expect(page.getByText("Piano Basics")).toBeVisible();
     await expect(page.getByText("Guitar Fundamentals")).not.toBeVisible();
 
-    // Switch to Student Two
-    await switchViaNav(page, two, "Student Two");
+    // Switch to Ben
+    await switchViaNav(page, two, "Ben Parity");
     await page.goto("/courses");
     await expect(page.getByTestId("courses")).toBeVisible();
     await expect(page.getByText("Guitar Fundamentals")).toBeVisible();
     await expect(page.getByText("Piano Basics")).not.toBeVisible();
   });
 
-  test("parent switching children updates messages page", async ({ page }) => {
+  test("parent switching children updates messages page", async ({ page, testing }) => {
+    // A parent acting for a child may message only staff, so the teacher is the recipient.
+    await testing.login({ username: "test_teacher_parity", role: "teacher", name: "Test Teacher" });
+    await page.goto("/login");
+    const teacherId = await currentUserId(page);
+
     const { one, two } = await loginAsParentWithTwoChildren(page);
 
-    // Switch to Student One
+    // Each child writes to the teacher while active, so each message belongs to one child.
     await page.getByTestId(`switch-to-${one.id}`).click();
-    await page.goto("/messages");
-    await expect(page.getByTestId("messages")).toBeVisible();
+    await expect(page.getByTestId("dashboard")).toBeVisible();
+    await postAsActiveStudent(page, "/api/messages", {
+      recipient_id: teacherId,
+      body: "Message from Ada",
+    });
 
-    // Switch to Student Two
-    await switchViaNav(page, two, "Student Two");
+    await switchViaNav(page, two, "Ben Parity");
+    await postAsActiveStudent(page, "/api/messages", {
+      recipient_id: teacherId,
+      body: "Message from Ben",
+    });
+
     await page.goto("/messages");
     await expect(page.getByTestId("messages")).toBeVisible();
+    await expect(page.getByText("Message from Ben")).toBeVisible();
+    await expect(page.getByText("Message from Ada")).not.toBeVisible();
+
+    await switchViaNav(page, one, "Ada Parity");
+    await page.goto("/messages");
+    await expect(page.getByTestId("messages")).toBeVisible();
+    await expect(page.getByText("Message from Ada")).toBeVisible();
+    await expect(page.getByText("Message from Ben")).not.toBeVisible();
+  });
+
+  test("a student's sent message is not an unread message on their dashboard", async ({
+    page,
+    testing,
+  }) => {
+    await testing.login({ username: "test_teacher_parity", role: "teacher", name: "Test Teacher" });
+    await page.goto("/login");
+    const teacherId = await currentUserId(page);
+    await testing.login({ username: "test_student_unread", role: "student", name: "Test Student" });
+    await loginViaUi(page, "test_student_unread", "testpassword123");
+    await postAsActiveStudent(page, "/api/messages", {
+      recipient_id: teacherId,
+      body: "A message I sent",
+    });
+    await page.reload();
+    await expect(page.getByTestId("dashboard")).toBeVisible();
+    await expect(page.getByText("A message I sent")).not.toBeVisible();
+    await expect(page.getByText("New Messages")).not.toBeVisible();
+    await page.goto("/messages");
+    await expect(page.getByText("A message I sent")).toBeVisible();
+  });
+
+  test("practice log shows only on the dashboard of the child who logged it", async ({
+    page,
+    testing,
+  }) => {
+    const { one, two } = await loginAsParentWithTwoChildren(page);
+    const title = "Test: Parity Practice Material";
+    // assignMaterial needs notation tracks, so the material carries the shared score fixture.
+    const materialId = await testing.seedMaterial({
+      title,
+      original_filename: "fixture-score.musicxml",
+      mime_type: "application/octet-stream",
+      source_file_path: notationFixturePath,
+      visibility: "course",
+    });
+    await testing.assignMaterial(one.username, title, 0);
+
+    await page.getByTestId(`switch-to-${one.id}`).click();
+    await expect(page.getByTestId("dashboard")).toBeVisible();
+    await postAsActiveStudent(page, "/api/practice-logs", {
+      material_id: materialId,
+      rating: 4,
+      duration_minutes: 37,
+    });
+    await page.reload();
+    await expect(page.getByText("4/5 ★")).toBeVisible();
+    await expect(page.getByText("37 min")).toBeVisible();
+
+    await switchViaNav(page, two, "Ben Parity");
+    await expect(page.getByText("No practice logged yet")).toBeVisible();
+    await expect(page.getByText("37 min")).not.toBeVisible();
   });
 
   test("parent sees unavailable booking when Google Calendar is disconnected", async ({ page }) => {
     const { two } = await loginAsParentWithTwoChildren(page);
 
-    // Go to book-lesson page
+    // The booking student selector renders only when Google Calendar is connected, so this test
+    // covers that the page loads with the unavailable notice for each child, not the selector.
     await page.goto("/book-lesson");
     await expect(page.getByTestId("book-lesson")).toBeVisible();
     await expect(
@@ -151,8 +244,8 @@ test.describe("active-student switching parity", () => {
       ),
     ).toBeVisible();
 
-    // Switch to Student Two through the nav switcher
-    await switchViaNav(page, two, "Student Two");
+    // Switch to Ben through the nav switcher
+    await switchViaNav(page, two, "Ben Parity");
 
     // Go back to book-lesson
     await page.goto("/book-lesson");
