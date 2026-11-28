@@ -89,14 +89,39 @@ export const lessons = {
  *
  * The first photo leads: on a wide screen it spans the full width, with the rest in a grid
  * below it. On a narrow screen every photo stacks.
+ *
+ * The `consent` field records who agreed to the photo being public: `parent` if the student's
+ * parent agreed, `teacher` if the teacher took the photo. A photo with no consent is not
+ * published, so keep the field honest rather than optimistic. It is the record of who said yes,
+ * and it is what settles the question if a family ever asks about a photo being up.
  */
 export const gallery = {
   photos: [
-    { src: "/gallery/teaching-at-board.webp", width: 1600, height: 1200 },
-    { src: "/gallery/ensemble.webp", width: 1205, height: 1600 },
-    { src: "/gallery/teaching-guitar.webp", width: 1200, height: 1600 },
-  ],
-} as const;
+    {
+      src: "/gallery/teaching-at-board.webp",
+      width: 1600,
+      height: 1200,
+      consent: "parent" as const,
+    },
+    {
+      src: "/gallery/ensemble.webp",
+      width: 1205,
+      height: 1600,
+      consent: "parent" as const,
+    },
+    {
+      src: "/gallery/teaching-guitar.webp",
+      width: 1200,
+      height: 1600,
+      consent: "parent" as const,
+    },
+  ] satisfies ReadonlyArray<{
+    src: string;
+    width: number;
+    height: number;
+    consent: "parent" | "teacher";
+  }>,
+};
 
 export const contact = {
   sectionLabel: "Get Started",

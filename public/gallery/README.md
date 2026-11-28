@@ -17,6 +17,10 @@ remaining photos in a grid below it. On a narrow screen every photo stacks.
    - `src` — the path from this directory, such as `/gallery/lesson-guitar.webp`.
    - `width` and `height` — the pixel size of the file. The browser reserves the right space
      before the file arrives, so the page does not jump as the photos load.
+   - `consent` — `parent` if the student's parent agreed to the photo being public, `teacher` if
+     you took the photo. A photo with no consent is not published, so keep this honest. It is the
+     record of who said yes, and it settles the question if a family ever asks about a photo
+     being up.
 3. To move a photo to the front, put its entry first in the list.
 
 ## Before committing a photo

@@ -3,7 +3,7 @@
  * Prepares gallery photos for the home page: copies them into `public/gallery/`, compresses them,
  * and prints the `gallery.photos` entries to paste into `app/config.ts`.
  *
- * Usage: bun scripts/gallery-photos.ts <folder> [--leading]
+ * Usage: bun scripts/gallery-photos.ts <folder> [--consent parent|teacher] [--leading]
  *
  * The folder holds the photos you gathered from email and messages. Each file becomes one entry.
  * The script compresses in place with ImageMagick, so run it on a copy of your folder if you want
@@ -20,9 +20,11 @@ const IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp", ".heic", ".h
 
 const sourceFolder = process.argv[2];
 const leading = process.argv.includes("--leading");
+const consentArgIndex = process.argv.indexOf("--consent");
+const consent = consentArgIndex === -1 ? "parent" : process.argv[consentArgIndex + 1];
 
 if (!sourceFolder || !existsSync(sourceFolder)) {
-  console.error("Usage: bun scripts/gallery-photos.ts <folder> [--leading]");
+  console.error("Usage: bun scripts/gallery-photos.ts <folder> [--consent parent|teacher] [--leading]");
   console.error(`No such folder: ${sourceFolder ?? "(none given)"}`);
   process.exit(1);
 }
@@ -86,7 +88,14 @@ for (const file of files) {
 
   console.error(`${slug}.webp  ${width}x${height}  ${sizeKb} KB`);
   entries.push(
-    [`    { src: "/gallery/${slug}.webp", width: ${width}, height: ${height} },`].join("\n"),
+    [
+      "    {",
+      `      src: "/gallery/${slug}.webp",`,
+      `      width: ${width},`,
+      `      height: ${height},`,
+      `      consent: "${consent}",`,
+      "    },",
+    ].join("\n"),
   );
 }
 
