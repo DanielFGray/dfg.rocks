@@ -456,8 +456,8 @@ describe("DFG Portal API", () => {
       );
       expect(googleLocation.searchParams.get("code_challenge")).toBeTruthy();
       expect(googleLocation.searchParams.get("state")).toBeTruthy();
-      expect(googleStart.cookies.cookies["oauth_google"]).toBeTruthy();
-      expect(googleStart.cookies.cookies["oauth_google_redirect"]).toBeTruthy();
+      expect(hasCookie(googleStart, "oauth_google")).toBe(true);
+      expect(hasCookie(googleStart, "oauth_google_redirect")).toBe(true);
       expect(googleStart.headers["set-cookie"]).toContain("SameSite=Lax");
 
       const googleCallback = yield* reqEffect(
@@ -481,8 +481,8 @@ describe("DFG Portal API", () => {
       );
       expect(appleLocation.searchParams.get("response_mode")).toBe("form_post");
       expect(appleLocation.searchParams.get("state")).toBeTruthy();
-      expect(appleStart.cookies.cookies["oauth_apple"]).toBeTruthy();
-      expect(appleStart.cookies.cookies["oauth_apple_redirect"]).toBeTruthy();
+      expect(hasCookie(appleStart, "oauth_apple")).toBe(true);
+      expect(hasCookie(appleStart, "oauth_apple_redirect")).toBe(true);
       expect(appleStart.headers["set-cookie"]).toContain("SameSite=None");
 
       const appleCallbackForm = new FormData();
