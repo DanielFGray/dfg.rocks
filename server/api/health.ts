@@ -1,8 +1,8 @@
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { Config, Effect } from "effect";
+import { ApiPool } from "@danielfgray/stompbox/visitor";
 import { HealthUnavailableError } from "../../shared/api/health.js";
 import { Contract } from "../../shared/httpApi.js";
-import { OwnerDatabase } from "../databases.js";
 import { Worker } from "../../worker/worker.js";
 
 // How long the database check may take before the platform sees the app as down.
@@ -13,8 +13,10 @@ export const HealthApiGroupLive = HttpApiBuilder.group(Contract, "health", (hand
     handlers.handle(
       "healthz",
       Effect.fnUntraced(function* () {
-        const db = yield* OwnerDatabase;
-        const databaseDown = yield* db.execute(db.selectNoFrom((eb) => eb.lit(1).as("one"))).pipe(
+        // The API login's pool is the one requests reach through `Visitor.run`; an outage
+        // there fails every request, so `/healthz` must answer 503 when it cannot answer.
+        const api = yield* ApiPool;
+        const databaseDown = yield* api.unsafe("select 1").pipe(
           Effect.timeout(DATABASE_CHECK_TIMEOUT),
           Effect.as(false),
           Effect.catch((cause) =>
