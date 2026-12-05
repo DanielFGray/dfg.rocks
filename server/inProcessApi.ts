@@ -40,7 +40,7 @@ export class InProcessApi extends Context.Service<InProcessApi>()("dfg-rocks/inP
                 Effect.tap((response) =>
                   Ref.update(
                     responseCookies,
-                    Cookies.setAllCookie(Object.values(response.cookies.cookies)),
+                    Cookies.setAllCookie(response.cookies.cookies),
                   ),
                 ),
               ),
