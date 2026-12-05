@@ -4,7 +4,7 @@ import { runServerEffect } from "./serverEffect.js";
 import { Auth } from "../../server/services/auth.js";
 import { Effect } from "effect";
 import { Sessions } from "../../server/services/sessions.js";
-import { withAuthContext } from "../../server/requestDatabase.js";
+import { withAuthContext } from "../../server/visitor.js";
 import { type MeResponse, signedOutMe } from "../../shared/api/auth.js";
 
 export type AuthUser = {

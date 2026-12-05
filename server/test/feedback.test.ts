@@ -6,7 +6,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import { sql } from "kysely";
 import { applicationLayer, HttpApiLive, type ApplicationServices } from "../runtime.js";
 import { FEEDBACK_EVENT } from "../../shared/feedback.js";
-import { PgRootDB } from "../db.js";
+import { OwnerDatabase } from "../databases.js";
 import { Sessions } from "../services/sessions.js";
 import { Worker } from "../../worker/worker.js";
 
@@ -121,7 +121,7 @@ describe("feedback endpoint", () => {
   it("attaches the signed-in user's id from the session", async () => {
     const { userId, token } = await run(
       Effect.gen(function* () {
-        const rootDb = yield* PgRootDB;
+        const rootDb = yield* OwnerDatabase;
         const created = yield* rootDb.execute(
           rootDb
             .selectFrom(

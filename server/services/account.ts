@@ -1,18 +1,17 @@
 import { Effect, Option, Context, Layer } from "effect";
-import { PgRootDB } from "../db.js";
-import { RequestDatabase } from "../requestDatabase.js";
 import { HttpError, catchPgErrors } from "../pgErrors.js";
 import { Sessions } from "./sessions.js";
 import { sql } from "kysely";
+import { OwnerDatabase, VisitorDatabase } from "../databases.js";
 
 /** A signed-in user's own account: email addresses, deletion, and the active student. */
 export class Account extends Context.Service<Account>()("dfg-rocks/account", {
   make: Effect.gen(function* () {
     const sessions = yield* Sessions;
-    const rootDb = yield* PgRootDB;
+    const rootDb = yield* OwnerDatabase;
     return {
       requestDeleteAccount: Effect.fn("requestDeleteAccount")(function* () {
-        yield* RequestDatabase.use((db) =>
+        yield* VisitorDatabase.use((db) =>
           db.execute(
             db.selectNoFrom((eb) =>
               eb
@@ -23,7 +22,7 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
         );
       }),
       confirmDeleteAccount: Effect.fn("confirmDeleteAccount")(function* (token: string) {
-        const result = yield* RequestDatabase.use((db) =>
+        const result = yield* VisitorDatabase.use((db) =>
           db
             .execute(
               db.selectNoFrom((eb) =>
@@ -37,7 +36,7 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
         return result?.confirm_account_deletion ?? false;
       }),
       myEmails: Effect.fn("myEmails")(function* () {
-        return yield* RequestDatabase.use((db) =>
+        return yield* VisitorDatabase.use((db) =>
           db.execute(
             db
               .selectFrom("app_public.user_emails")
@@ -50,7 +49,7 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
         );
       }),
       addMyEmail: Effect.fn("addMyEmail")(function* (email: string) {
-        return yield* RequestDatabase.use(
+        return yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db) {
             return yield* db
               .execute(
@@ -70,7 +69,7 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
         ).pipe(catchPgErrors);
       }),
       deleteMyEmail: Effect.fn("deleteMyEmail")(function* (emailId: string) {
-        yield* RequestDatabase.use(
+        yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db) {
             const email = yield* db
               .execute(
@@ -94,7 +93,7 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
         );
       }),
       makePrimaryEmail: Effect.fn("makePrimaryEmail")(function* (emailId: string) {
-        return yield* RequestDatabase.use(
+        return yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db) {
             yield* db
               .execute(
@@ -133,7 +132,7 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
         );
       }),
       resendEmailVerification: Effect.fn("resendEmailVerification")(function* (emailId: string) {
-        yield* RequestDatabase.use(
+        yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db) {
             const email = yield* db
               .execute(
@@ -167,7 +166,7 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
         userId: string,
         studentId: string,
       ) {
-        const familyMembership = yield* RequestDatabase.use((db) =>
+        const familyMembership = yield* VisitorDatabase.use((db) =>
           db
             .execute(
               db
@@ -223,6 +222,6 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
   }),
 }) {
   static readonly layer = Layer.effect(this, this.make).pipe(
-    Layer.provide(Layer.mergeAll(Sessions.layer, PgRootDB.layer)),
+    Layer.provide(Sessions.layer),
   );
 }

@@ -1,6 +1,6 @@
 import { Effect, Context, Layer } from "effect";
 import type { User } from "../../shared/schemas.js";
-import { PgRootDB } from "../db.js";
+import { OwnerDatabase } from "../databases.js";
 import { Sessions } from "./sessions.js";
 
 export type UserRow = Readonly<Pick<User, "id" | "username" | "name" | "role" | "is_verified">>;
@@ -12,7 +12,7 @@ export type UserResponse = Pick<
 export class Users extends Context.Service<Users>()("dfg-rocks/users", {
   make: Effect.gen(function* () {
     const sessions = yield* Sessions;
-    const db = yield* PgRootDB;
+    const db = yield* OwnerDatabase;
 
     const primaryEmailForUser = (userId: string) =>
       db.execute(
@@ -76,6 +76,6 @@ export class Users extends Context.Service<Users>()("dfg-rocks/users", {
   }),
 }) {
   static readonly layer = Layer.effect(this, this.make).pipe(
-    Layer.provide(Layer.mergeAll(Sessions.layer, PgRootDB.layer)),
+    Layer.provide(Sessions.layer),
   );
 }

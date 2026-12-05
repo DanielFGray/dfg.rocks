@@ -1,5 +1,5 @@
 import { Effect, Option, Context, Layer } from "effect";
-import { RequestDatabase } from "../requestDatabase.js";
+import { VisitorDatabase } from "../databases.js";
 import { HttpError } from "../pgErrors.js";
 import { Pdf } from "./pdf.js";
 import { BillingLedger, getPayer } from "./billingLedger.js";
@@ -16,17 +16,17 @@ export class FamilyBilling extends Context.Service<FamilyBilling>()("dfg-rocks/f
 
     return {
       overview: Effect.fn("overview")(function* () {
-        const bills = yield* RequestDatabase.use((db) =>
+        const bills = yield* VisitorDatabase.use((db) =>
           db.execute(db.selectFrom("app_public.bills").selectAll().orderBy("created_at", "desc")),
         );
 
-        const payments = yield* RequestDatabase.use((db) =>
+        const payments = yield* VisitorDatabase.use((db) =>
           db.execute(
             db.selectFrom("app_public.payments").selectAll().orderBy("received_at", "desc"),
           ),
         );
 
-        const credits = yield* RequestDatabase.use((db) =>
+        const credits = yield* VisitorDatabase.use((db) =>
           db.execute(db.selectFrom("app_public.credits").selectAll().orderBy("created_at", "desc")),
         );
 
@@ -73,13 +73,13 @@ export class FamilyBilling extends Context.Service<FamilyBilling>()("dfg-rocks/f
       }),
 
       bills: Effect.fn("bills")(function* () {
-        return yield* RequestDatabase.use((db) =>
+        return yield* VisitorDatabase.use((db) =>
           db.execute(db.selectFrom("app_public.bills").selectAll().orderBy("created_at", "desc")),
         );
       }),
 
       billDetail: Effect.fn("billDetail")(function* (billId: string) {
-        const bill = yield* RequestDatabase.use((db) =>
+        const bill = yield* VisitorDatabase.use((db) =>
           db
             .execute(db.selectFrom("app_public.bills").selectAll().where("id", "=", billId))
             .pipe(Effect.head, Effect.option),
@@ -88,7 +88,7 @@ export class FamilyBilling extends Context.Service<FamilyBilling>()("dfg-rocks/f
           return yield* new HttpError({ status: 404, message: "Bill not found" });
         }
 
-        const lineItems = yield* RequestDatabase.use((db) =>
+        const lineItems = yield* VisitorDatabase.use((db) =>
           db.execute(
             db
               .selectFrom("app_public.bill_line_items")
@@ -98,7 +98,7 @@ export class FamilyBilling extends Context.Service<FamilyBilling>()("dfg-rocks/f
           ),
         );
 
-        const adjustments = yield* RequestDatabase.use((db) =>
+        const adjustments = yield* VisitorDatabase.use((db) =>
           db.execute(
             db
               .selectFrom("app_public.bill_adjustments")
@@ -108,7 +108,7 @@ export class FamilyBilling extends Context.Service<FamilyBilling>()("dfg-rocks/f
           ),
         );
 
-        const creditApplications = yield* RequestDatabase.use((db) =>
+        const creditApplications = yield* VisitorDatabase.use((db) =>
           db.execute(
             db
               .selectFrom("app_public.credit_applications")
@@ -122,7 +122,7 @@ export class FamilyBilling extends Context.Service<FamilyBilling>()("dfg-rocks/f
       }),
 
       payments: Effect.fn("payments")(function* () {
-        return yield* RequestDatabase.use((db) =>
+        return yield* VisitorDatabase.use((db) =>
           db.execute(
             db.selectFrom("app_public.payments").selectAll().orderBy("received_at", "desc"),
           ),
@@ -130,7 +130,7 @@ export class FamilyBilling extends Context.Service<FamilyBilling>()("dfg-rocks/f
       }),
 
       paymentDetail: Effect.fn("paymentDetail")(function* (paymentId: string) {
-        const payment = yield* RequestDatabase.use((db) =>
+        const payment = yield* VisitorDatabase.use((db) =>
           db
             .execute(db.selectFrom("app_public.payments").selectAll().where("id", "=", paymentId))
             .pipe(Effect.head, Effect.option),
@@ -138,7 +138,7 @@ export class FamilyBilling extends Context.Service<FamilyBilling>()("dfg-rocks/f
         if (Option.isNone(payment)) {
           return yield* new HttpError({ status: 404, message: "Payment not found" });
         }
-        const allocations = yield* RequestDatabase.use((db) =>
+        const allocations = yield* VisitorDatabase.use((db) =>
           db.execute(
             db
               .selectFrom("app_public.payment_allocations as pa")
@@ -163,13 +163,13 @@ export class FamilyBilling extends Context.Service<FamilyBilling>()("dfg-rocks/f
       }),
 
       credits: Effect.fn("credits")(function* () {
-        return yield* RequestDatabase.use((db) =>
+        return yield* VisitorDatabase.use((db) =>
           db.execute(db.selectFrom("app_public.credits").selectAll().orderBy("created_at", "desc")),
         );
       }),
 
       billPdf: Effect.fn("billPdf")(function* (billId: string) {
-        const bill = yield* RequestDatabase.use((db) =>
+        const bill = yield* VisitorDatabase.use((db) =>
           db
             .execute(db.selectFrom("app_public.bills").selectAll().where("id", "=", billId))
             .pipe(Effect.head, Effect.option),
@@ -177,9 +177,9 @@ export class FamilyBilling extends Context.Service<FamilyBilling>()("dfg-rocks/f
         if (Option.isNone(bill)) {
           return yield* new HttpError({ status: 404, message: "Bill not found" });
         }
-        const payer = yield* RequestDatabase.use((db) => getPayer(db, bill.value.payer_id));
+        const payer = yield* VisitorDatabase.use((db) => getPayer(db, bill.value.payer_id));
 
-        const lineItems = yield* RequestDatabase.use((db) =>
+        const lineItems = yield* VisitorDatabase.use((db) =>
           db.execute(
             db
               .selectFrom("app_public.bill_line_items")
@@ -220,7 +220,7 @@ export class FamilyBilling extends Context.Service<FamilyBilling>()("dfg-rocks/f
       }),
 
       paymentReceipt: Effect.fn("paymentReceipt")(function* (paymentId: string) {
-        const payment = yield* RequestDatabase.use((db) =>
+        const payment = yield* VisitorDatabase.use((db) =>
           db
             .execute(db.selectFrom("app_public.payments").selectAll().where("id", "=", paymentId))
             .pipe(Effect.head, Effect.option),
@@ -228,9 +228,9 @@ export class FamilyBilling extends Context.Service<FamilyBilling>()("dfg-rocks/f
         if (Option.isNone(payment)) {
           return yield* new HttpError({ status: 404, message: "Payment not found" });
         }
-        const payer = yield* RequestDatabase.use((db) => getPayer(db, payment.value.payer_id));
+        const payer = yield* VisitorDatabase.use((db) => getPayer(db, payment.value.payer_id));
 
-        const allocations = yield* RequestDatabase.use((db) =>
+        const allocations = yield* VisitorDatabase.use((db) =>
           db.execute(
             db
               .selectFrom("app_public.payment_allocations as pa")

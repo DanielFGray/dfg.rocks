@@ -1,7 +1,7 @@
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import { Effect, Schema as S } from "effect";
-import { withAuthContext } from "../requestDatabase.js";
+import { withAuthContext } from "../visitor.js";
 import { Contract } from "../../shared/httpApi.js";
 import { CurrentSession, type SignedIn } from "../../shared/api/guards.js";
 import {

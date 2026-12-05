@@ -7,6 +7,7 @@
 import { SqlError } from "effect/sql/SqlError";
 import { Effect, Option, Record } from "effect";
 import * as Schema from "effect/Schema";
+import { isDatabaseError, type DatabaseError } from "@danielfgray/stompbox/db";
 
 export class HttpError extends Schema.TaggedError<HttpError, { readonly brand: unique symbol }>()(
   "HttpError",
@@ -66,10 +67,23 @@ const PostgresReport = Schema.Struct({ code: Schema.String, message: Schema.Stri
  * Postgres's message can name tables, columns and values. API handlers get it through
  * adaptHttpApiErrors.
  */
-export const pgRefusal = (error: SqlError): Option.Option<HttpError> =>
-  Option.flatMap(Schema.decodeUnknownOption(PostgresReport)(error.reason.cause), (report) =>
+export const pgRefusal = (
+  error: SqlError | DatabaseError,
+): Option.Option<HttpError> =>
+  Option.flatMap(refusalReport(error), (report) =>
     Option.map(Record.get(pg_errcodes, report.code), (answer) => answer(report.message)),
   );
+
+/**
+ * The report of a refused statement. A statement the app runs itself fails with `SqlError`; a
+ * failure at the visitor transaction's commit arrives as the stompbox `DatabaseError`.
+ */
+const refusalReport = (
+  error: SqlError | DatabaseError,
+): Option.Option<{ code: string; message: string }> =>
+  isDatabaseError(error)
+    ? Option.map(error.report, (report) => ({ code: report.code, message: report.message }))
+    : Schema.decodeUnknownOption(PostgresReport)(error.reason.cause);
 
 /** `pgRefusal` over an effect's failures, for a caller that is not an API handler. */
 export function catchPgErrors<A, E, R>(
@@ -77,7 +91,9 @@ export function catchPgErrors<A, E, R>(
 ): Effect.Effect<A, E | HttpError, R> {
   return self.pipe(
     Effect.mapError((error): E | HttpError =>
-      error instanceof SqlError ? Option.getOrElse(pgRefusal(error), () => error) : error,
+      error instanceof SqlError || isDatabaseError(error)
+        ? Option.getOrElse(pgRefusal(error), () => error)
+        : error,
     ),
   );
 }

@@ -2,13 +2,13 @@ import { expect, it } from "@effect/vitest";
 import { ConfigProvider, Effect, Layer } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { NodeServices } from "@effect/platform-node";
-import { PgRootDB } from "../db.js";
+import { databaseLayer } from "../databaseLayer.js";
 import { Worker } from "../../worker/worker.js";
 import { GoogleCalendar } from "../services/googleCalendar.js";
 
 it.effect("fails the layer when the worker runner cannot start", () =>
   Effect.gen(function* () {
-    const rootDatabase = PgRootDB.layer.pipe(
+    const rootDatabase = databaseLayer.pipe(
       Layer.provide(
         ConfigProvider.layer(
           ConfigProvider.fromUnknown({

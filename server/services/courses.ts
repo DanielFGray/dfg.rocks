@@ -1,5 +1,5 @@
 import { Effect, Option, Context, Layer } from "effect";
-import { RequestDatabase } from "../requestDatabase.js";
+import { VisitorDatabase } from "../databases.js";
 import { sql } from "kysely";
 import { HttpError } from "../pgErrors.js";
 import * as S from "effect/Schema";
@@ -16,7 +16,7 @@ import * as Struct from "effect/Struct";
 export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
   make: Effect.sync(() => ({
     courses: Effect.fn("courses")(function* (studentId?: string) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       let q = db
         .selectFrom("app_public.courses")
         .select(["id", "title", "description", "instrument", "visibility"]);
@@ -26,7 +26,7 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
       return yield* db.execute(q);
     }),
     courseById: Effect.fn("courseById")(function* (courseId: string) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       const rows = yield* db
         .execute(
           db
@@ -108,7 +108,7 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
      * read, to tell a locked course from a missing one. Runs in the caller's visitor transaction.
      */
     courseExists: Effect.fn("courseExists")(function* (courseId: string) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       const rows = yield* db.execute(
         db.selectNoFrom(sql<boolean>`app_public.course_exists(${courseId}::uuid)`.as("exists")),
       );
@@ -116,7 +116,7 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
     }),
 
     listCourses: Effect.fn("listCourses")(function* () {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       return yield* db.execute(
         db
           .selectFrom("app_public.courses")
@@ -124,7 +124,7 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
       );
     }),
     listCourseStudents: Effect.fn("listCourseStudents")(function* (courseId: string) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       return yield* db.execute(
         db
           .selectFrom("app_public.enrollments as e")
@@ -147,7 +147,7 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
       instrument: string;
       visibility?: ContentVisibility;
     }) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       return yield* db
         .execute(
           db
@@ -172,7 +172,7 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
         visibility: ContentVisibility;
       }>,
     ) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       return yield* db
         .execute(
           db
@@ -184,11 +184,11 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
         .pipe(Effect.head, Effect.option, Effect.map(Option.getOrUndefined));
     }),
     deleteCourse: Effect.fn("deleteCourse")(function* (id: string) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       yield* db.execute(db.deleteFrom("app_public.courses").where("id", "=", id));
     }),
     getModule: Effect.fn("getModule")(function* (id: string) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       return yield* db
         .execute(
           db
@@ -211,7 +211,7 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
         sort_order: number;
       },
     ) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       return yield* db
         .execute(
           db
@@ -250,7 +250,7 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
       if (updates.sort_order !== undefined) {
         moduleUpdates.sort_order = updates.sort_order;
       }
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       const mod = yield* db
         .execute(
           db
@@ -298,11 +298,11 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
       return mod;
     }),
     deleteModule: Effect.fn("deleteModule")(function* (id: string) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       yield* db.execute(db.deleteFrom("app_public.modules").where("id", "=", id));
     }),
     enrollStudent: Effect.fn("enrollStudent")(function* (studentId: string, courseId: string) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       yield* db.execute(
         db
           .insertInto("app_public.enrollments")
@@ -314,7 +314,7 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
       );
     }),
     unenrollStudent: Effect.fn("unenrollStudent")(function* (studentId: string, courseId: string) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       yield* db.execute(
         db
           .deleteFrom("app_public.enrollments")

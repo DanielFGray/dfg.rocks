@@ -1,6 +1,6 @@
 import { sql } from "kysely";
 import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
-import { PgRootDB } from "../../server/db.js";
+import { OwnerDatabase } from "../../server/databases.js";
 import { GoogleCalendar } from "../../server/services/googleCalendar.js";
 
 export const CalendarSyncJob = Schema.Struct({
@@ -12,7 +12,7 @@ export const CalendarSyncJob = Schema.Struct({
 export class CalendarSync extends Context.Service<CalendarSync>()("dfg-rocks/calendarSync", {
   make: Effect.gen(function* () {
     const calendar = yield* GoogleCalendar;
-    const db = yield* PgRootDB;
+    const db = yield* OwnerDatabase;
     return {
       poll: Effect.fn("CalendarSync.poll")(function* () {
         const poll = Effect.gen(function* () {
@@ -130,6 +130,6 @@ export class CalendarSync extends Context.Service<CalendarSync>()("dfg-rocks/cal
 }) {
   static readonly layerNoDeps = Layer.effect(this, this.make);
   static readonly layer = this.layerNoDeps.pipe(
-    Layer.provide(Layer.mergeAll(GoogleCalendar.layer, PgRootDB.layer)),
+    Layer.provide(GoogleCalendar.layer),
   );
 }

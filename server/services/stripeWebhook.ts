@@ -10,7 +10,7 @@ import {
   Schema as S,
 } from "effect";
 import { Hex } from "effect/encoding";
-import { PgRootDB } from "../db.js";
+import { OwnerDatabase } from "../databases.js";
 import { HttpError } from "../pgErrors.js";
 import { Stripe, StripeSubscription } from "./stripe.js";
 import { notConfigured } from "./stripeErrors.js";
@@ -108,7 +108,7 @@ type SubscriptionWrite = {
 /** Applies Stripe's webhook events to app_public.subscriptions, once per event id. */
 export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/stripeWebhook", {
   make: Effect.gen(function* () {
-    const rootDb = yield* PgRootDB;
+    const rootDb = yield* OwnerDatabase;
     const stripe = yield* Stripe;
 
     // The row takes the subscription as Stripe holds it now, not the copy inside the event. A
@@ -287,6 +287,6 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
   }),
 }) {
   static readonly layer = Layer.effect(this, this.make).pipe(
-    Layer.provide(Layer.mergeAll(PgRootDB.layer, Stripe.layer)),
+    Layer.provide(Stripe.layer),
   );
 }

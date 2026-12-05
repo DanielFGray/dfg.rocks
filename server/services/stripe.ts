@@ -25,7 +25,7 @@ import {
   type SubscriptionView,
 } from "../../shared/api/subscriptions.js";
 import { planPrices } from "../../shared/pricing.js";
-import { RequestDatabase } from "../requestDatabase.js";
+import { VisitorDatabase } from "../databases.js";
 import { HttpError } from "../pgErrors.js";
 import { notConfigured } from "./stripeErrors.js";
 
@@ -206,7 +206,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
      * visitor transaction, so RLS shows the caller only its own rows.
      */
     const customerOf = Effect.fn("customerOf")(function* (userId: string) {
-      const rows = yield* RequestDatabase.use((db) =>
+      const rows = yield* VisitorDatabase.use((db) =>
         db.execute(
           db
             .selectFrom("app_public.subscriptions")
@@ -223,7 +223,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
     // (app_public.payer_relation and checkout_eligibility). A missing row or a value the schema does
     // not name is a broken invariant, so the request dies instead of answering a guess.
     const relationAndEligibility = Effect.fn("relationAndEligibility")(function* () {
-      const row = yield* RequestDatabase.use((db) =>
+      const row = yield* VisitorDatabase.use((db) =>
         db.execute(
           db.selectNoFrom(() => [
             sql<string>`app_public.payer_relation()`.as("payer"),
@@ -246,7 +246,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
       which: "own" | "covering",
     ) {
       const live = sql<boolean>`app_public.subscription_is_live(status, current_period_end)`;
-      const rows = yield* RequestDatabase.use((db) => {
+      const rows = yield* VisitorDatabase.use((db) => {
         const query = db
           .selectFrom("app_public.subscriptions")
           .select(["status", "plan", "current_period_end", "cancel_at_period_end", live.as("live")])

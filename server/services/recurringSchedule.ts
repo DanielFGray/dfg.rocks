@@ -3,9 +3,9 @@ import { Schema, Effect, Option, Context, Layer } from "effect";
 import type { ColumnType, Generated } from "kysely";
 import type { DB } from "../../generated/db.js";
 import type { PaymentGenerationStatus } from "../../shared/schemas.js";
-import { PgRootDB, type Database } from "../db.js";
-import { RequestDatabase } from "../requestDatabase.js";
+import type { Database } from "../db.js";
 import { HttpError } from "../pgErrors.js";
+import { OwnerDatabase, VisitorDatabase } from "../databases.js";
 
 type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
@@ -121,7 +121,7 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
       generatePrepaidPeriod: Effect.fn("RecurringSchedule.generatePrepaidPeriod")(function* (
         job: typeof PrepaidPeriod.Type,
       ) {
-        const db = yield* PgRootDB;
+        const db = yield* OwnerDatabase;
         const generate = Effect.gen(function* () {
           const payment = yield* db
             .execute(
@@ -289,7 +289,7 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
       }),
 
       listSchedules: Effect.fn("listRecurringSchedulesForStudent")(function* (studentId: string) {
-        return yield* RequestDatabase.use((baseDb) => {
+        return yield* VisitorDatabase.use((baseDb) => {
           const db = baseDb as unknown as Database<RecurringDB>;
           return db.execute(
             db
@@ -317,7 +317,7 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
         if (validationErrors.length > 0) {
           return yield* new HttpError({ status: 400, message: validationErrors.join("; ") });
         }
-        return yield* RequestDatabase.use(
+        return yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (baseDb) {
             const db = baseDb as unknown as Database<RecurringDB>;
             const rate = yield* db
@@ -395,7 +395,7 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
       }),
 
       listPayments: Effect.fn("listMonthlyPaymentsForStudent")(function* (studentId: string) {
-        return yield* RequestDatabase.use((baseDb) => {
+        return yield* VisitorDatabase.use((baseDb) => {
           const db = baseDb as unknown as Database<RecurringDB>;
           return db.execute(
             db
@@ -414,7 +414,7 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
             message: "month must be the first day of a month (YYYY-MM-01)",
           });
         }
-        const rows = yield* RequestDatabase.use((baseDb) => {
+        const rows = yield* VisitorDatabase.use((baseDb) => {
           const db = baseDb as unknown as Database<RecurringDB>;
           return db.execute(
             db
@@ -490,7 +490,7 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
           });
         }
 
-        return yield* RequestDatabase.use(
+        return yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (baseDb) {
             const db = baseDb as unknown as Database<RecurringDB>;
             const eligible = yield* db

@@ -1,19 +1,19 @@
 import { Effect, Option, Context, Layer } from "effect";
-import { type Database, PgRootDB } from "../db.js";
-import { RequestDatabase } from "../requestDatabase.js";
+import type { Database } from "../db.js";
 import { HttpError } from "../pgErrors.js";
 import { TestimonialReminder } from "./testimonialReminder.js";
 import { serializeTestimonial } from "../../shared/responseMappers.js";
 import type { Testimonial } from "../../shared/schemas.js";
+import { OwnerDatabase, VisitorDatabase } from "../databases.js";
 
 /** Testimonials: a user's own, the approved ones on the home page, and their approval. */
 export class Testimonials extends Context.Service<Testimonials>()("dfg-rocks/testimonials", {
   make: Effect.gen(function* () {
     const testimonialReminder = yield* TestimonialReminder;
-    const rootDb = yield* PgRootDB;
+    const rootDb = yield* OwnerDatabase;
     return {
       testimonial: Effect.fn("testimonial")(function* (userId: string) {
-        return yield* RequestDatabase.use((db) =>
+        return yield* VisitorDatabase.use((db) =>
           testimonialSelect(db, userId).pipe(
             Effect.head,
             Effect.option,
@@ -22,7 +22,7 @@ export class Testimonials extends Context.Service<Testimonials>()("dfg-rocks/tes
         );
       }),
       upsertTestimonial: Effect.fn("upsertTestimonial")(function* (userId: string, body: string) {
-        const row = yield* RequestDatabase.use(
+        const row = yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db) {
             yield* db.execute(
               db
@@ -47,7 +47,7 @@ export class Testimonials extends Context.Service<Testimonials>()("dfg-rocks/tes
         return row;
       }),
       deleteTestimonial: Effect.fn("deleteTestimonial")(function* (userId: string) {
-        yield* RequestDatabase.use(
+        yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db) {
             return yield* db
               .execute(
@@ -68,7 +68,7 @@ export class Testimonials extends Context.Service<Testimonials>()("dfg-rocks/tes
         yield* testimonialReminder.scheduleNextReminder(userId);
       }),
       listTestimonials: Effect.fn("listTestimonials")(function* () {
-        return yield* RequestDatabase.use((db) =>
+        return yield* VisitorDatabase.use((db) =>
           db.execute(
             db
               .selectFrom("app_public.testimonials as t")
@@ -94,7 +94,7 @@ export class Testimonials extends Context.Service<Testimonials>()("dfg-rocks/tes
         testimonialId: string,
         isApproved: boolean,
       ) {
-        return yield* RequestDatabase.use((db) =>
+        return yield* VisitorDatabase.use((db) =>
           db
             .execute(
               db
@@ -151,7 +151,7 @@ export class Testimonials extends Context.Service<Testimonials>()("dfg-rocks/tes
   }),
 }) {
   static readonly layer = Layer.effect(this, this.make).pipe(
-    Layer.provide(Layer.mergeAll(TestimonialReminder.layer, PgRootDB.layer)),
+    Layer.provide(TestimonialReminder.layer),
   );
 }
 

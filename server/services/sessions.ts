@@ -4,7 +4,7 @@ import { Effect, Option, Context, Layer } from "effect";
 import * as S from "effect/Schema";
 import { sql } from "kysely";
 import { UserRole } from "../../shared/schemas.js";
-import { PgRootDB } from "../db.js";
+import { OwnerDatabase } from "../databases.js";
 import type { SignedIn } from "../../shared/api/guards.js";
 
 export const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
@@ -102,7 +102,7 @@ type LiveSessionRecord = {
 
 export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", {
   make: Effect.gen(function* () {
-    const db = yield* PgRootDB;
+    const db = yield* OwnerDatabase;
     const loadLiveSessionByCookieIdEffect = Effect.fnUntraced(function* (cookieId: string) {
       const rootDb = db;
       return yield* rootDb
@@ -269,5 +269,5 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
     };
   }),
 }) {
-  static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(PgRootDB.layer));
+  static readonly layer = Layer.effect(this, this.make);
 }

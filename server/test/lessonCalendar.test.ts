@@ -1,8 +1,10 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer, Ref, Schema } from "effect";
 import { sql } from "kysely";
-import { Database, PgAuthDB, PgRootDB } from "../db.js";
-import { withAuthContext } from "../requestDatabase.js";
+import { Database } from "../db.js";
+import { databaseLayer } from "../databaseLayer.js";
+import { OwnerDatabase } from "../databases.js";
+import { withAuthContext } from "../visitor.js";
 import { GoogleCalendar } from "../services/googleCalendar.js";
 import { LessonPolicy } from "../services/lessonPolicy.js";
 import { Lessons } from "../services/lessons.js";
@@ -32,7 +34,7 @@ const forbiddenGoogle: GoogleCalendar["Service"] = {
   createAuthorizationRequest: forbidden,
 };
 
-const database = Layer.mergeAll(PgRootDB.layer, PgAuthDB.layer);
+const database = databaseLayer;
 const services = Layer.mergeAll(
   Lessons.layer,
   LessonPolicy.layer,
@@ -423,7 +425,7 @@ const recordingCalendar = Effect.gen(function* () {
 });
 
 const queuedJobs = Effect.fnUntraced(function* (lessonId: string) {
-  const db = yield* PgRootDB;
+  const db = yield* OwnerDatabase;
   const rows = yield* db.execute(
     db
       .selectFrom(
@@ -446,7 +448,7 @@ const queuedJobs = Effect.fnUntraced(function* (lessonId: string) {
 
 const createUser = (role: "admin" | "student") =>
   Effect.acquireRelease(
-    PgRootDB.use((db) =>
+    OwnerDatabase.use((db) =>
       db
         .execute(
           db
@@ -461,13 +463,13 @@ const createUser = (role: "admin" | "student") =>
         .pipe(Effect.head),
     ),
     (user) =>
-      PgRootDB.use((db) =>
+      OwnerDatabase.use((db) =>
         db.execute(db.deleteFrom("app_public.users").where("id", "=", user.id)),
       ).pipe(Effect.orDie),
   );
 
 const removeJob = (lessonId: string) =>
-  PgRootDB.use((db) =>
+  OwnerDatabase.use((db) =>
     db.execute(
       db.selectNoFrom(
         sql<string>`(graphile_worker.remove_job(${`lessons__sync_calendar_event:${lessonId}`})).id::text`.as(
@@ -478,7 +480,7 @@ const removeJob = (lessonId: string) =>
   );
 
 const makeFixture = Effect.gen(function* () {
-  const db = yield* PgRootDB;
+  const db = yield* OwnerDatabase;
   const admin = yield* createUser("admin");
   const student = yield* createUser("student");
   const session = yield* db
@@ -566,14 +568,14 @@ const runPoll = (
             saveSyncToken: (token: string) => Ref.update(saved, (all) => [...all, token]),
           } as unknown as GoogleCalendar["Service"],
         ),
-        Layer.succeed(PgRootDB, db as unknown as PgRootDB["Service"]),
+        Layer.succeed(OwnerDatabase, db as unknown as OwnerDatabase["Service"]),
       ),
     ),
   );
 
 /** The queued `gcal__sync` successor jobs. */
 const pollSuccessors = Effect.fnUntraced(function* () {
-  const db = yield* PgRootDB;
+  const db = yield* OwnerDatabase;
   return yield* db.execute(
     db
       .selectFrom(

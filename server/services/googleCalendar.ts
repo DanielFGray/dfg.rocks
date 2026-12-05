@@ -9,7 +9,7 @@ import { Config, Duration, Effect, Option, Context, Layer, Redacted } from "effe
 import * as S from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpBody from "effect/http/HttpBody";
-import { PgRootDB } from "../db.js";
+import { OwnerDatabase } from "../databases.js";
 import { HttpError } from "../pgErrors.js";
 import type { AvailableSlots } from "../../shared/api/lessons.js";
 import { type TimeSlot, WorkingHours } from "../../shared/schemas.js";
@@ -129,7 +129,7 @@ function mapGoogleCalendarAuthError(error: unknown): HttpError {
 /** Google Calendar integration and stored calendar settings. */
 export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks/googleCalendar", {
   make: Effect.gen(function* () {
-    const rootDb = yield* PgRootDB;
+    const rootDb = yield* OwnerDatabase;
     const client = yield* HttpClient.HttpClient;
 
     const getSettingEffect = Effect.fnUntraced(function* (key: string) {
@@ -665,7 +665,7 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
     };
   }),
 }) {
-  static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(PgRootDB.layer));
+  static readonly layer = Layer.effect(this, this.make);
 
   // Sync helpers — no I/O needed
   static getAuthCookieName(): string {

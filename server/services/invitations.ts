@@ -1,11 +1,11 @@
 import { Config, Context, Effect, Layer, Option, Schema } from "effect";
 import { sql } from "kysely";
-import { addJob, PgRootDB } from "../db.js";
-import { RequestDatabase } from "../requestDatabase.js";
+import { addJob } from "../db.js";
 import { HttpError, catchPgErrors } from "../pgErrors.js";
 import type { FamilyInviteRole } from "../../shared/schemas.js";
 import type { InviteAccountResult } from "../../shared/api/invitations.js";
 import { type UserRow, Users } from "./users.js";
+import { OwnerDatabase, VisitorDatabase } from "../databases.js";
 
 /**
  * Invitations and their email. An account invitation (a family_invitations row with no family)
@@ -15,7 +15,7 @@ import { type UserRow, Users } from "./users.js";
 export class Invitations extends Context.Service<Invitations>()("dfg-rocks/invitations", {
   make: Effect.gen(function* () {
     const users = yield* Users;
-    const rootDb = yield* PgRootDB;
+    const rootDb = yield* OwnerDatabase;
     const rootUrl = Config.NonEmptyString("VITE_ROOT_URL");
 
     /**
@@ -134,7 +134,7 @@ export class Invitations extends Context.Service<Invitations>()("dfg-rocks/invit
         familyId?: string;
         message?: string;
       }) {
-        const db = yield* RequestDatabase;
+        const db = yield* VisitorDatabase;
         const holder = yield* db
           .execute(
             db
@@ -178,7 +178,7 @@ export class Invitations extends Context.Service<Invitations>()("dfg-rocks/invit
 
       /** Invited accounts whose owner has not followed the link, newest first. */
       pendingInvitations: Effect.fn("Invitations.pendingInvitations")(function* () {
-        const db = yield* RequestDatabase;
+        const db = yield* VisitorDatabase;
         return yield* db.execute(
           db
             .selectFrom("app_public.family_invitations as invitation")
@@ -207,7 +207,7 @@ export class Invitations extends Context.Service<Invitations>()("dfg-rocks/invit
       }),
 
       resendInvitation: Effect.fn("Invitations.resendInvitation")(function* (id: string) {
-        const db = yield* RequestDatabase;
+        const db = yield* VisitorDatabase;
         yield* db
           .execute(
             db.selectNoFrom((eb) =>
@@ -263,7 +263,6 @@ export class Invitations extends Context.Service<Invitations>()("dfg-rocks/invit
 }) {
   static readonly layer = Layer.effect(this, this.make).pipe(
     Layer.provide(Users.layer),
-    Layer.provide(PgRootDB.layer),
   );
 }
 

@@ -3,11 +3,12 @@ import { it, expect, describe, beforeAll, afterAll } from "@effect/vitest";
 import * as FileSystem from "effect/FileSystem";
 import { Effect, Layer } from "effect";
 import pg from "pg";
-import { PgAuthDB, PgRootDB } from "../db.js";
+import { databaseLayer } from "../databaseLayer.js";
+import { OwnerDatabase } from "../databases.js";
 import { BillingLedger } from "../services/billingLedger.js";
-import { withAuthContext } from "../requestDatabase.js";
+import { withAuthContext } from "../visitor.js";
 
-const billingLedgerTestLayer = Layer.mergeAll(BillingLedger.layer, PgRootDB.layer, PgAuthDB.layer);
+const billingLedgerTestLayer = Layer.mergeAll(BillingLedger.layer, databaseLayer);
 
 let testDb: pg.Pool;
 let adminSessionId: string;
@@ -137,7 +138,7 @@ describe("Billing ledger foundation", () => {
     effectIt.effect("rolls back composed service calls when the caller fails", () =>
       Effect.gen(function* () {
         const svc = yield* BillingLedger;
-        const db = yield* PgRootDB;
+        const db = yield* OwnerDatabase;
         const result = yield* Effect.gen(function* () {
           const bill = yield* svc.createBill({
             payerId,
@@ -311,7 +312,7 @@ describe("Billing ledger foundation", () => {
     effectIt.effect("materializes payment excess as one credit", () =>
       Effect.gen(function* () {
         const svc = yield* BillingLedger;
-        const db = yield* PgRootDB;
+        const db = yield* OwnerDatabase;
         const bill = yield* svc
           .createBill({
             payerId: creditPayerId,
@@ -360,7 +361,7 @@ describe("Billing ledger foundation", () => {
     effectIt.effect("auto-allocates the remainder after an explicit allocation", () =>
       Effect.gen(function* () {
         const svc = yield* BillingLedger;
-        const db = yield* PgRootDB;
+        const db = yield* OwnerDatabase;
         const bill = yield* svc
           .createBill({
             payerId: allocationPayerId,
@@ -435,7 +436,7 @@ describe("Billing ledger foundation", () => {
     effectIt.effect("applies a credit to a bill", () =>
       Effect.gen(function* () {
         const svc = yield* BillingLedger;
-        const db = yield* PgRootDB;
+        const db = yield* OwnerDatabase;
         const bill = yield* svc
           .createBill({
             payerId,
@@ -482,7 +483,7 @@ describe("Billing ledger foundation", () => {
     effectIt.effect("prevents applying more than credit remaining", () =>
       Effect.gen(function* () {
         const svc = yield* BillingLedger;
-        const db = yield* PgRootDB;
+        const db = yield* OwnerDatabase;
         const bill = yield* svc
           .createBill({
             payerId,
@@ -683,7 +684,7 @@ describe("Billing ledger foundation", () => {
     effectIt.effect("bill amounts are immutable after issue", () =>
       Effect.gen(function* () {
         const svc = yield* BillingLedger;
-        const db = yield* PgRootDB;
+        const db = yield* OwnerDatabase;
         const bill = yield* svc
           .createBill({
             payerId,

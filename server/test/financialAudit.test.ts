@@ -2,15 +2,12 @@ import { it, expect, describe, beforeAll, afterAll } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { sql } from "kysely";
 import pg from "pg";
-import { PgAuthDB, PgRootDB } from "../db.js";
+import { databaseLayer } from "../databaseLayer.js";
+import { OwnerDatabase } from "../databases.js";
 import { BillingLedger } from "../services/billingLedger.js";
-import { withAuthContext } from "../requestDatabase.js";
+import { withAuthContext } from "../visitor.js";
 
-const financialAuditServiceLayer = Layer.mergeAll(
-  BillingLedger.layer,
-  PgRootDB.layer,
-  PgAuthDB.layer,
-);
+const financialAuditServiceLayer = Layer.mergeAll(BillingLedger.layer, databaseLayer);
 
 let pool: pg.Pool;
 let visitorPool: pg.Pool;
@@ -97,7 +94,7 @@ describe("Financial audit", () => {
     effectIt.effect("creates an audit row on bill insert", () =>
       Effect.gen(function* () {
         const svc = yield* BillingLedger;
-        const db = yield* PgRootDB;
+        const db = yield* OwnerDatabase;
         const bill = yield* svc
           .createBill({
             payerId,
@@ -134,7 +131,7 @@ describe("Financial audit", () => {
     effectIt.effect("creates an audit row on bill update", () =>
       Effect.gen(function* () {
         const svc = yield* BillingLedger;
-        const db = yield* PgRootDB;
+        const db = yield* OwnerDatabase;
         const bill = yield* svc
           .createBill({
             payerId,
@@ -172,7 +169,7 @@ describe("Financial audit", () => {
     effectIt.effect("creates audit rows for payment creation and allocation", () =>
       Effect.gen(function* () {
         const svc = yield* BillingLedger;
-        const db = yield* PgRootDB;
+        const db = yield* OwnerDatabase;
         const bill = yield* svc
           .createBill({
             payerId,
@@ -332,7 +329,7 @@ describe("Financial audit", () => {
       effectIt.effect("bill number is consumed when createBill aborts", () =>
         Effect.gen(function* () {
           const svc = yield* BillingLedger;
-          const db = yield* PgRootDB;
+          const db = yield* OwnerDatabase;
           const nextNumber = () =>
             db
               .execute(db.selectNoFrom(sql<number>`app_public.next_bill_number()`.as("n")))

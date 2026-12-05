@@ -1,13 +1,14 @@
 import { Effect, Config, Context, Layer, Option } from "effect";
 import type { ContactPayload } from "../../shared/api/public.js";
-import { addJob, PgRootDB } from "../db.js";
+import { OwnerDatabase } from "../databases.js";
+import { addJob } from "../db.js";
 import { HttpError } from "../pgErrors.js";
 import { Geolocation, type GeoLocation } from "./geolocation.js";
 
 /** The site's contact form. */
 export class Contact extends Context.Service<Contact>()("dfg-rocks/contact", {
   make: Effect.gen(function* () {
-    const rootDb = yield* PgRootDB;
+    const rootDb = yield* OwnerDatabase;
     const geolocation = yield* Geolocation;
     const adminEmail = yield* Config.NonEmptyString("ADMIN_EMAIL");
     return {
@@ -94,7 +95,7 @@ export class Contact extends Context.Service<Contact>()("dfg-rocks/contact", {
   }),
 }) {
   static readonly layer = Layer.effect(this, this.make).pipe(
-    Layer.provide(Layer.mergeAll(PgRootDB.layer, Geolocation.layer)),
+    Layer.provide(Geolocation.layer),
   );
 }
 

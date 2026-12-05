@@ -7,7 +7,7 @@ import {
   type User,
   type UserRole,
 } from "../../shared/schemas.js";
-import { RequestDatabase } from "../requestDatabase.js";
+import { VisitorDatabase } from "../databases.js";
 import { HttpError, catchPgErrors } from "../pgErrors.js";
 
 /**
@@ -18,7 +18,7 @@ export class People extends Context.Service<People>()("dfg-rocks/people", {
   make: Effect.succeed({
     /** Every account, or only the accounts in `role`. */
     listPeople: Effect.fn("listPeople")(function* (role?: UserRole) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       let query = db
         .selectFrom("app_public.users")
         .select(["id", "username", "name", "role", "is_verified"])
@@ -39,7 +39,7 @@ export class People extends Context.Service<People>()("dfg-rocks/people", {
      * page hides those sections.
      */
     getPerson: Effect.fn("getPerson")(function* (personId: string) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       const row = yield* db
         .execute(
           db
@@ -128,7 +128,7 @@ export class People extends Context.Service<People>()("dfg-rocks/people", {
     }),
     /** The families a person belongs to, with the person's flags in each. */
     personFamilies: Effect.fn("personFamilies")(function* (personId: string) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       return yield* db.execute(
         db
           .selectFrom("app_public.family_memberships as fm")
@@ -145,7 +145,7 @@ export class People extends Context.Service<People>()("dfg-rocks/people", {
      * comes from the same transaction.
      */
     setUserRole: Effect.fn("setUserRole")(function* (userId: string, role: UserRole) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       return yield* db
         .execute(
           db

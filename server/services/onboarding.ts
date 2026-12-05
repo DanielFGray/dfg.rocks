@@ -1,6 +1,6 @@
 import { Effect, Context, Layer } from "effect";
 import { sql } from "kysely";
-import { RequestDatabase } from "../requestDatabase.js";
+import { VisitorDatabase } from "../databases.js";
 import { HttpError, catchPgErrors } from "../pgErrors.js";
 import { StudentProfiles } from "./studentProfiles.js";
 import type { FinishOnboardingPayload, OnboardingState } from "../../shared/api/onboarding.js";
@@ -19,7 +19,7 @@ export class Onboarding extends Context.Service<Onboarding>()("dfg-rocks/onboard
 
     /** The staff invitation that made the account, when one did. */
     const invitationFor = Effect.fn("Onboarding.invitationFor")(function* (userId: string) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       const [invitation] = yield* db.execute(
         db
           .selectFrom("app_public.family_invitations as invitation")
@@ -33,7 +33,7 @@ export class Onboarding extends Context.Service<Onboarding>()("dfg-rocks/onboard
 
     return {
       state: Effect.fn("Onboarding.state")(function* (userId: string) {
-        const db = yield* RequestDatabase;
+        const db = yield* VisitorDatabase;
         const user = yield* db
           .execute(
             db
@@ -63,7 +63,7 @@ export class Onboarding extends Context.Service<Onboarding>()("dfg-rocks/onboard
         userId: string,
         answers: FinishOnboardingPayload,
       ) {
-        const db = yield* RequestDatabase;
+        const db = yield* VisitorDatabase;
         const [user] = yield* db.execute(
           db
             .selectFrom("app_public.users")

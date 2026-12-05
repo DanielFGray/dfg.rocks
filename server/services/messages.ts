@@ -1,5 +1,5 @@
 import { Effect, Context, Layer } from "effect";
-import { RequestDatabase } from "../requestDatabase.js";
+import { VisitorDatabase } from "../databases.js";
 import { HttpError } from "../pgErrors.js";
 
 /** Messages between students and staff. */
@@ -13,7 +13,7 @@ export class Messages extends Context.Service<Messages>()("dfg-rocks/messages", 
       },
       studentId?: string,
     ) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       let query = db
         .selectFrom("app_public.messages")
         .selectAll()
@@ -40,7 +40,7 @@ export class Messages extends Context.Service<Messages>()("dfg-rocks/messages", 
       recipientId?: string;
       body: string;
     }) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       let recipientId = values.recipientId;
       if (!recipientId) {
         const admin = yield* db
@@ -79,7 +79,7 @@ export class Messages extends Context.Service<Messages>()("dfg-rocks/messages", 
       );
     }),
     markMessageRead: Effect.fn("markMessageRead")(function* (messageId: string) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       yield* db.execute(
         db.updateTable("app_public.messages").set({ is_read: true }).where("id", "=", messageId),
       );

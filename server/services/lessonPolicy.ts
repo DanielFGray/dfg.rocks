@@ -6,7 +6,7 @@ import type {
   FeePolicyOutcome,
   LessonCancellationPolicy,
 } from "../../shared/schemas.js";
-import { PgRootDB } from "../db.js";
+import { OwnerDatabase } from "../databases.js";
 import { sql } from "kysely";
 
 export const DEFAULT_CANCELLATION_WINDOW_HOURS = 24;
@@ -55,7 +55,7 @@ function numberSetting(value: unknown, fallback: number): number {
 
 export class LessonPolicy extends Context.Service<LessonPolicy>()("dfg-rocks/lessonPolicy", {
   make: Effect.gen(function* () {
-    const rootDb = yield* PgRootDB;
+    const rootDb = yield* OwnerDatabase;
 
     const getSettings = Effect.fn("getCancellationPolicySettings")(function* () {
       const rows = yield* rootDb.execute(
@@ -137,5 +137,5 @@ export class LessonPolicy extends Context.Service<LessonPolicy>()("dfg-rocks/les
     };
   }),
 }) {
-  static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(PgRootDB.layer));
+  static readonly layer = Layer.effect(this, this.make);
 }

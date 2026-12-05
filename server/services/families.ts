@@ -1,18 +1,17 @@
 import { Effect, Context, Layer } from "effect";
-import { PgRootDB } from "../db.js";
-import { RequestDatabase } from "../requestDatabase.js";
 import { HttpError, catchPgErrors } from "../pgErrors.js";
 import { sql } from "kysely";
 import * as S from "effect/Schema";
 import { UserRole, FamilyInviteRole } from "../../shared/schemas.js";
 import { type UserRow, Users } from "./users.js";
 import type { StudentInstrument } from "../../shared/studentProfile.js";
+import { OwnerDatabase, VisitorDatabase } from "../databases.js";
 
 /** Families, their members and invitations. */
 export class Families extends Context.Service<Families>()("dfg-rocks/families", {
   make: Effect.gen(function* () {
     const users = yield* Users;
-    const rootDb = yield* PgRootDB;
+    const rootDb = yield* OwnerDatabase;
     const invitationById = (invitationId: string) =>
       rootDb
         .selectFrom("app_public.family_invitations")
@@ -27,7 +26,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         name: string,
         instruments: readonly StudentInstrument[] = [],
       ) {
-        const db = yield* RequestDatabase;
+        const db = yield* VisitorDatabase;
         type ChildRow = {
           id: string;
           username: string;
@@ -57,9 +56,9 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         };
       }),
       family: Effect.fn("family")(function* (userId: string) {
-        const rootDb = yield* PgRootDB;
+        const rootDb = yield* OwnerDatabase;
 
-        const db = yield* RequestDatabase;
+        const db = yield* VisitorDatabase;
         const membership = yield* db
           .execute(
             db
@@ -134,7 +133,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         userId: string,
         targetUserId: string,
       ) {
-        const db = yield* RequestDatabase;
+        const db = yield* VisitorDatabase;
         const membership = yield* db
           .execute(
             db
@@ -168,7 +167,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         userId: string,
         email: string,
       ) {
-        const db = yield* RequestDatabase;
+        const db = yield* VisitorDatabase;
         const membership = yield* db
           .execute(
             db
@@ -206,7 +205,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         childId: string,
         email: string,
       ) {
-        const rootDb = yield* PgRootDB;
+        const rootDb = yield* OwnerDatabase;
 
         yield* rootDb
           .execute(
@@ -229,7 +228,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         parentId: string,
         childId: string,
       ) {
-        const rootDb = yield* PgRootDB;
+        const rootDb = yield* OwnerDatabase;
 
         const rows = yield* rootDb
           .execute(
@@ -252,7 +251,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         token: string,
         password: string,
       ) {
-        const rootDb = yield* PgRootDB;
+        const rootDb = yield* OwnerDatabase;
 
         yield* rootDb
           .execute(
@@ -271,7 +270,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         return { success: true as const };
       }),
       createFamily: Effect.fn("createFamily")(function* (values: { slug: string; name: string }) {
-        const trx = yield* RequestDatabase;
+        const trx = yield* VisitorDatabase;
         return yield* trx
           .execute(
             trx
@@ -291,7 +290,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
           .pipe(catchPgErrors);
       }),
       listFamilies: Effect.fn("listFamilies")(function* () {
-        const db = yield* RequestDatabase;
+        const db = yield* VisitorDatabase;
         return yield* db.execute(
           db
             .selectFrom("app_public.families")
@@ -303,7 +302,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         name: string;
         slug: string;
       }) {
-        const db = yield* RequestDatabase;
+        const db = yield* VisitorDatabase;
         return yield* db
           .execute(db.insertInto("app_public.families").values(values).returning(["id"]))
           .pipe(
@@ -346,7 +345,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
           );
       }),
       listFamilyInvitations: Effect.fn("listFamilyInvitations")(function* (familyId: string) {
-        const db = yield* RequestDatabase;
+        const db = yield* VisitorDatabase;
         return yield* db.execute(
           db
             .selectFrom("app_public.family_invitations as fi")
@@ -476,6 +475,6 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
   }),
 }) {
   static readonly layer = Layer.effect(this, this.make).pipe(
-    Layer.provide(Layer.mergeAll(Users.layer, PgRootDB.layer)),
+    Layer.provide(Users.layer),
   );
 }

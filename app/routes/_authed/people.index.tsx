@@ -1,6 +1,6 @@
 import { useState, useMemo } from "react";
 import { Effect } from "effect";
-import { withAuthContext } from "../../../server/requestDatabase.js";
+import { withAuthContext } from "../../../server/visitor.js";
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { requireStaff } from "../../lib/adminRoute.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";

@@ -1,6 +1,6 @@
 import { Effect, Context, Layer } from "effect";
 import type { BillingModel, LocationType } from "../../shared/schemas.js";
-import { RequestDatabase } from "../requestDatabase.js";
+import { VisitorDatabase } from "../databases.js";
 import { HttpError } from "../pgErrors.js";
 
 /** Learner-only work: the rates a learner is billed at. Accounts in general live in People. */
@@ -14,7 +14,7 @@ export class Students extends Context.Service<Students>()("dfg-rocks/students", 
       billingModel: BillingModel;
       notes: string | null;
     }) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       return yield* db
         .execute(
           db
@@ -58,7 +58,7 @@ export class Students extends Context.Service<Students>()("dfg-rocks/students", 
       studentId: string,
       locationType?: LocationType,
     ) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       let query = db
         .selectFrom("app_public.student_rates")
         .select([

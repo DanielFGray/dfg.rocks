@@ -3,7 +3,8 @@ import { Effect, Option, Ref, Schema } from "effect";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import { PgRootDB } from "../db.js";
+import { databaseLayer } from "../databaseLayer.js";
+import { OwnerDatabase } from "../databases.js";
 import { GoogleCalendar } from "../services/googleCalendar.js";
 
 const eventId = "df9123e4567e89b12d3a456426614174000";
@@ -14,7 +15,7 @@ const event = {
   end: "2026-07-14T16:00:00.000Z",
 };
 
-it.layer(PgRootDB.layer)("Google Calendar retry contracts", (test) => {
+it.layer(databaseLayer)("Google Calendar retry contracts", (test) => {
   test.effect("reports when no Google Calendar refresh token is stored", () =>
     Effect.gen(function* () {
       yield* withoutRefreshToken;
@@ -125,7 +126,7 @@ it.layer(PgRootDB.layer)("Google Calendar retry contracts", (test) => {
   }
 });
 
-it.layer(PgRootDB.layer)("Google Calendar sync paging", (test) => {
+it.layer(databaseLayer)("Google Calendar sync paging", (test) => {
   const syncChanges = (http: { client: HttpClient.HttpClient }) =>
     GoogleCalendar.make.pipe(
       Effect.flatMap((calendar) => calendar.syncChanges()),
@@ -134,7 +135,7 @@ it.layer(PgRootDB.layer)("Google Calendar sync paging", (test) => {
 
   test.effect("an incremental sync follows every page before returning the final token", () =>
     Effect.gen(function* () {
-      const db = yield* PgRootDB;
+      const db = yield* OwnerDatabase;
       yield* configureCalendar;
       yield* withSyncToken("t-old");
       const http = yield* calendarHttp((_method, url) =>
@@ -186,7 +187,7 @@ it.layer(PgRootDB.layer)("Google Calendar sync paging", (test) => {
 
   test.effect("a 410 expired sync token recovers with a full sync", () =>
     Effect.gen(function* () {
-      const db = yield* PgRootDB;
+      const db = yield* OwnerDatabase;
       yield* configureCalendar;
       yield* withSyncToken("expired");
       const http = yield* calendarHttp((_method, url) =>
@@ -258,7 +259,7 @@ const calendarHttp = (respond: (method: string, url: URL) => Response) =>
 
 const configureCalendar = Effect.acquireRelease(
   Effect.gen(function* () {
-    const db = yield* PgRootDB;
+    const db = yield* OwnerDatabase;
     const keys = ["gcal_access_token", "gcal_access_token_expires_at", "gcal_calendar_id"];
     const previous = yield* db.execute(
       db.selectFrom("app_private.admin_settings").select(["key", "value"]).where("key", "in", keys),
@@ -291,7 +292,7 @@ const configureCalendar = Effect.acquireRelease(
 
 const withoutRefreshToken = Effect.acquireRelease(
   Effect.gen(function* () {
-    const db = yield* PgRootDB;
+    const db = yield* OwnerDatabase;
     const key = "gcal_refresh_token";
     const previous = yield* db.execute(
       db.selectFrom("app_private.admin_settings").select(["key", "value"]).where("key", "=", key),
@@ -317,7 +318,7 @@ const syncTokenKey = "gcal_sync_token";
 const withSyncToken = (value: string) =>
   Effect.acquireRelease(
     Effect.gen(function* () {
-      const db = yield* PgRootDB;
+      const db = yield* OwnerDatabase;
       yield* db.execute(
         db
           .insertInto("app_private.admin_settings")
@@ -332,7 +333,7 @@ const withSyncToken = (value: string) =>
       ),
   );
 
-const readSyncToken = (db: PgRootDB["Service"]) =>
+const readSyncToken = (db: OwnerDatabase["Service"]) =>
   db
     .execute(
       db

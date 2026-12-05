@@ -1,11 +1,12 @@
 import { Array as Arr, Config, Context, Effect, Layer, Match, Option, Schema } from "effect";
-import { addJob, PgRootDB } from "../server/db.js";
+import { OwnerDatabase } from "../server/databases.js";
+import { addJob } from "../server/db.js";
 import type { QueuedEmail } from "./email/mailKinds.js";
 
 /** Account notifications from the database's queued events. */
 export class AccountMail extends Context.Service<AccountMail>()("dfg-rocks/accountMail", {
   make: Effect.gen(function* () {
-    const db = yield* PgRootDB;
+    const db = yield* OwnerDatabase;
     const queue = (email: QueuedEmail) => addJob(db, "send_email", email).pipe(Effect.asVoid);
     const user = (id: string) =>
       db
@@ -126,7 +127,7 @@ export class AccountMail extends Context.Service<AccountMail>()("dfg-rocks/accou
     };
   }),
 }) {
-  static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(PgRootDB.layer));
+  static readonly layer = Layer.effect(this, this.make);
 }
 
 const PasswordEvent = <T extends string>(type: T) =>

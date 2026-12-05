@@ -8,13 +8,13 @@ import { HttpError } from "../pgErrors.js";
 import { extractNotationTracksFromBytes, resolveAssignedTrackIndex } from "./notationService.js";
 import { Sessions } from "./sessions.js";
 import { Storage } from "./storage.js";
-import { PgRootDB } from "../db.js";
+import { OwnerDatabase } from "../databases.js";
 
 export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
   make: Effect.gen(function* () {
     const storage = yield* Storage;
     const sessions = yield* Sessions;
-    const db = yield* PgRootDB;
+    const db = yield* OwnerDatabase;
 
     const queries = {
       userIdByUsername: (username: string) =>
@@ -644,6 +644,6 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
   }),
 }) {
   static readonly layer = Layer.effect(this, this.make).pipe(
-    Layer.provide(Layer.mergeAll(Storage.layer, Sessions.layer, PgRootDB.layer)),
+    Layer.provide(Layer.mergeAll(Storage.layer, Sessions.layer)),
   );
 }

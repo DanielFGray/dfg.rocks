@@ -1,6 +1,7 @@
 import { sql } from "kysely";
 import { Config, Effect, Option, Context, Layer } from "effect";
-import { addJob, PgRootDB } from "../db.js";
+import { OwnerDatabase } from "../databases.js";
+import { addJob } from "../db.js";
 
 const DEFAULT_INTERVAL_DAYS = 30;
 
@@ -19,7 +20,7 @@ export class TestimonialReminder extends Context.Service<TestimonialReminder>()(
   "dfg-rocks/testimonialReminder",
   {
     make: Effect.gen(function* () {
-      const rootDb = yield* PgRootDB;
+      const rootDb = yield* OwnerDatabase;
 
       const upsertUserReminderState = Effect.fnUntraced(function* (
         userId: string,
@@ -213,5 +214,5 @@ export class TestimonialReminder extends Context.Service<TestimonialReminder>()(
     }),
   },
 ) {
-  static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(PgRootDB.layer));
+  static readonly layer = Layer.effect(this, this.make);
 }

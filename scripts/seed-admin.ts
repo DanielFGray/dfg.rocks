@@ -5,17 +5,18 @@
  *
  * Reads ADMIN_USERNAME, ADMIN_EMAIL, ADMIN_PASSWORD and optional ADMIN_NAME.
  */
-import { Config, Effect, Option } from "effect";
+import { Config, Effect, Layer, Option } from "effect";
 import * as Redacted from "effect/Redacted";
 import { sql } from "kysely";
-import { PgRootDB } from "../server/db.js";
+import { OwnerPool } from "@danielfgray/stompbox/visitor";
+import { OwnerDatabase } from "../server/databases.js";
 
 const seedAdmin = Effect.gen(function* () {
   const username = yield* Config.NonEmptyString("ADMIN_USERNAME");
   const email = yield* Config.NonEmptyString("ADMIN_EMAIL");
   const name = yield* Config.NonEmptyString("ADMIN_NAME").pipe(Config.withDefault("Admin"));
   const password = yield* Config.Redacted("ADMIN_PASSWORD");
-  const rootDb = yield* PgRootDB;
+  const rootDb = yield* OwnerDatabase;
 
   const existing = yield* rootDb
     .execute(rootDb.selectFrom("app_public.users").select("id").where("username", "=", username))
@@ -56,7 +57,9 @@ const seedAdmin = Effect.gen(function* () {
   yield* Effect.log(`Created admin user '${username}' (${email})`);
 });
 
-Effect.runPromise(seedAdmin.pipe(Effect.provide(PgRootDB.layer))).catch((e) => {
+Effect.runPromise(
+  seedAdmin.pipe(Effect.provide(OwnerDatabase.layer.pipe(Layer.provide(OwnerPool.layer)))),
+).catch((e) => {
   console.error("seed-admin failed:", e);
   process.exit(1);
 });

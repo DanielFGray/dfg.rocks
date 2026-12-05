@@ -1,5 +1,5 @@
 import { Effect, Context, Layer, Schema as S } from "effect";
-import { RequestDatabase } from "../requestDatabase.js";
+import { VisitorDatabase } from "../databases.js";
 import { StudentProfile } from "../../shared/studentProfile.js";
 
 /** A student's instruments, experience and background. Every method runs as the visitor. */
@@ -9,7 +9,7 @@ export class StudentProfiles extends Context.Service<StudentProfiles>()(
     make: Effect.succeed({
       /** RLS decides who may read the profile; a profile nobody has filled in reads as empty. */
       read: Effect.fn("StudentProfiles.read")(function* (userId: string) {
-        const db = yield* RequestDatabase;
+        const db = yield* VisitorDatabase;
         const [profile] = yield* db.execute(
           db
             .selectFrom("app_public.student_profiles")
@@ -34,7 +34,7 @@ export class StudentProfiles extends Context.Service<StudentProfiles>()(
        * instrument left out of the list is removed. RLS decides who may.
        */
       save: Effect.fn("StudentProfiles.save")(function* (userId: string, profile: StudentProfile) {
-        const db = yield* RequestDatabase;
+        const db = yield* VisitorDatabase;
         const background = profile.background.trim();
         yield* db.execute(
           db

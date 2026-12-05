@@ -2,7 +2,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { Config, Effect } from "effect";
 import { HealthUnavailableError } from "../../shared/api/health.js";
 import { Contract } from "../../shared/httpApi.js";
-import { PgAuthDB } from "../db.js";
+import { OwnerDatabase } from "../databases.js";
 import { Worker } from "../../worker/worker.js";
 
 // How long the database check may take before the platform sees the app as down.
@@ -13,7 +13,7 @@ export const HealthApiGroupLive = HttpApiBuilder.group(Contract, "health", (hand
     handlers.handle(
       "healthz",
       Effect.fnUntraced(function* () {
-        const db = yield* PgAuthDB;
+        const db = yield* OwnerDatabase;
         const databaseDown = yield* db.execute(db.selectNoFrom((eb) => eb.lit(1).as("one"))).pipe(
           Effect.timeout(DATABASE_CHECK_TIMEOUT),
           Effect.as(false),

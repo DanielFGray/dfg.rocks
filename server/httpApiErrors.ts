@@ -17,6 +17,7 @@ import {
 } from "../shared/httpApiErrors.js";
 import * as Option from "effect/Option";
 import { SqlError } from "effect/sql/SqlError";
+import { isDatabaseError } from "@danielfgray/stompbox/db";
 import { HttpError, pgRefusal } from "./pgErrors.js";
 
 const internalServerError = () => new InternalServerError({ error: "Internal Server Error" });
@@ -157,7 +158,7 @@ export function adaptHttpApiErrors<A, E, R, const Allowed extends AllowedHttpApi
     if (Result.isSuccess(failure)) {
       // A query the database refused with a known errcode is answered as that errcode says.
       const error =
-        failure.success instanceof SqlError
+        failure.success instanceof SqlError || isDatabaseError(failure.success)
           ? Option.getOrElse(pgRefusal(failure.success), () => failure.success)
           : failure.success;
       if (isHttpApiError(error) && isAllowedStatus(allowedStatuses, httpApiErrorStatus(error))) {

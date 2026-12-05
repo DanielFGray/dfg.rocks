@@ -1,7 +1,7 @@
 import { Clock, Effect, Option, Context, Layer } from "effect";
 import { sql } from "kysely";
 import type { LessonStatus, LocationType } from "../../shared/schemas.js";
-import { RequestDatabase } from "../requestDatabase.js";
+import { VisitorDatabase } from "../databases.js";
 import { catchPgErrors, HttpError } from "../pgErrors.js";
 import { settleSingleBookingCancellation, singleBookingObligation } from "./singleBookingBills.js";
 import { calculateDepositAmount } from "./billingCalculation.js";
@@ -49,7 +49,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         locationType: LocationType;
         gcalEventId: string | null;
       }) {
-        const lesson = yield* RequestDatabase.use(
+        const lesson = yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db) {
             const created = yield* db
               .execute(
@@ -97,7 +97,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         if (updates.locationType !== undefined) {
           lessonUpdates.location_type = updates.locationType;
         }
-        const lesson = yield* RequestDatabase.use((db) =>
+        const lesson = yield* VisitorDatabase.use((db) =>
           db
             .execute(
               db
@@ -118,7 +118,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
       }),
 
       deleteLesson: Effect.fn("deleteLesson")(function* (id: string) {
-        const lesson = yield* RequestDatabase.use(
+        const lesson = yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db) {
             // Deleting a lesson keeps its bill line (lesson_id becomes null), so
             // cancel the open bill while the line still names the lesson.
@@ -144,7 +144,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
 
       cancelLesson: Effect.fn("cancelLesson")(function* (id: string, reason: string | null) {
         const now = new Date();
-        const lesson = yield* RequestDatabase.use(
+        const lesson = yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db) {
             const existing = yield* db
               .execute(
@@ -198,7 +198,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
 
       completeLesson: Effect.fn("completeLesson")(function* (id: string) {
         const now = new Date();
-        return yield* RequestDatabase.use(
+        return yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db) {
             const existing = yield* db
               .execute(
@@ -344,7 +344,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         from?: Date;
         to?: Date;
       }) {
-        return yield* RequestDatabase.use((db) => {
+        return yield* VisitorDatabase.use((db) => {
           let query = db
             .selectFrom("app_public.lessons")
             .select(lessonColumns)
@@ -378,7 +378,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
           draft: boolean;
         },
       ) {
-        return yield* RequestDatabase.use((db) =>
+        return yield* VisitorDatabase.use((db) =>
           db
             .execute(
               db
@@ -415,7 +415,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
       }),
 
       getLessonNote: Effect.fn("getLessonNote")(function* (lessonId: string) {
-        return yield* RequestDatabase.use((db) =>
+        return yield* VisitorDatabase.use((db) =>
           db
             .execute(
               db
@@ -434,7 +434,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
       }),
 
       publishLessonNote: Effect.fn("publishLessonNote")(function* (lessonId: string) {
-        return yield* RequestDatabase.use((db) =>
+        return yield* VisitorDatabase.use((db) =>
           db
             .execute(
               db
@@ -463,7 +463,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         },
         studentId?: string,
       ) {
-        return yield* RequestDatabase.use(
+        return yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db) {
             let query = db
               .selectFrom("app_public.lessons")
@@ -503,7 +503,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
       }),
 
       myLessonById: Effect.fn("myLessonById")(function* (lessonId: string) {
-        return yield* RequestDatabase.use(
+        return yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db) {
             return yield* db
               .execute(
@@ -538,7 +538,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
       }),
 
       myLessonNotes: Effect.fn("myLessonNotes")(function* (lessonId: string) {
-        return yield* RequestDatabase.use(
+        return yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db) {
             return yield* db
               .execute(
@@ -576,7 +576,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         },
         studentId?: string,
       ) {
-        return yield* RequestDatabase.use((db) => {
+        return yield* VisitorDatabase.use((db) => {
           let q = db
             .selectFrom("app_public.lesson_notes as ln")
             .innerJoin("app_public.lessons as l", "l.id", "ln.lesson_id")
@@ -606,7 +606,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         studentId: string;
         lessonId: string;
       }) {
-        const row = yield* RequestDatabase.use((db) =>
+        const row = yield* VisitorDatabase.use((db) =>
           db
             .execute(
               db
@@ -641,7 +641,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
             message: "Only future lessons can be cancelled",
           });
         }
-        const deposit = yield* RequestDatabase.use((db) =>
+        const deposit = yield* VisitorDatabase.use((db) =>
           db
             .execute(
               db
@@ -668,7 +668,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
       }) {
         const settings = yield* lessonPolicy.getSettings();
         const now = new Date(yield* Clock.currentTimeMillis);
-        const lesson = yield* RequestDatabase.use(
+        const lesson = yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db) {
             const row = yield* db
               .execute(
@@ -779,7 +779,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
             message: "The new lesson time must be in the future",
           });
         }
-        const existing = yield* RequestDatabase.use((db) =>
+        const existing = yield* VisitorDatabase.use((db) =>
           db
             .execute(
               db
@@ -818,7 +818,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         const oldStart = new Date(existing.scheduled_at);
 
         const settings = yield* lessonPolicy.getSettings();
-        return yield* RequestDatabase.use(
+        return yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db) {
             const row = yield* db
               .execute(
@@ -915,7 +915,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
       }) {
         const slotEnd = new Date(values.scheduledAt.getTime() + values.durationMinutes * 60000);
 
-        const { lesson } = yield* RequestDatabase.use(
+        const { lesson } = yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db) {
             const preflight = yield* db
               .execute(

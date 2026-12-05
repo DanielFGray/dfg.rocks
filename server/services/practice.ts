@@ -1,12 +1,12 @@
 import { Effect, Context, Layer, Option } from "effect";
-import { RequestDatabase } from "../requestDatabase.js";
+import { VisitorDatabase } from "../databases.js";
 import { HttpError } from "../pgErrors.js";
 
 /** Practice logs and their ratings, and contact form submissions for staff. */
 export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", {
   make: Effect.sync(() => ({
     practiceLogs: Effect.fn("practiceLogs")(function* (materialId?: string, studentId?: string) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       let query = db
         .selectFrom("app_public.practice_logs")
         .selectAll()
@@ -25,7 +25,7 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
       rating?: number;
       durationMinutes?: number;
     }) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       return yield* db
         .execute(
           db
@@ -58,7 +58,7 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
       materialId: string,
       rating: number,
     ) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       const existing = yield* db
         .execute(
           db
@@ -124,7 +124,7 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
         );
     }),
     practiceTakes: Effect.fn("practiceTakes")(function* (materialId: string, studentId?: string) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       let query = db
         .selectFrom("app_public.practice_takes")
         .selectAll()
@@ -145,7 +145,7 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
       meanOffsetMs: number;
       spreadMs: number;
     }) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       return yield* db
         .execute(
           db
@@ -176,7 +176,7 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
       offset: number,
       spam = false,
     ) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       return yield* db.execute(
         db
           .selectFrom("app_public.contact_submissions")
@@ -191,7 +191,7 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
       id: string,
       isRead: boolean,
     ) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       return yield* db
         .execute(
           db
@@ -220,7 +220,7 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
       isSpam: boolean,
       reason: string | null,
     ) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       return yield* db
         .execute(
           db

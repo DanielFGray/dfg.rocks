@@ -12,13 +12,13 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import { catchPgErrors, HttpError } from "../pgErrors.js";
 import { sql } from "kysely";
 import type { UserRow } from "./users.js";
-import { PgRootDB } from "../db.js";
+import { OwnerDatabase } from "../databases.js";
 import { BooleanFromString } from "../../shared/schemas.js";
 
 /** Accounts that sign in through an OAuth provider. */
 export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
   make: Effect.gen(function* () {
-    const rootDb = yield* PgRootDB;
+    const rootDb = yield* OwnerDatabase;
     return {
       createAuthorizationRequest: Effect.fnUntraced(function* (
         provider: OAuthProvider,
@@ -132,7 +132,7 @@ export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
     };
   }),
 }) {
-  static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(PgRootDB.layer));
+  static readonly layer = Layer.effect(this, this.make);
 }
 
 /**

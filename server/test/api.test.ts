@@ -14,7 +14,7 @@ import { Effect, Layer, Option, Schedule, Stream } from "effect";
 import pg from "pg";
 import { runWorkerJob } from "../../worker/test/jobs.js";
 import { Storage } from "../services/storage.js";
-import { withAuthContext } from "../requestDatabase.js";
+import { withAuthContext } from "../visitor.js";
 import type { MonthlyPaymentStatus } from "../../shared/schemas.js";
 
 let testDb: pg.Pool;

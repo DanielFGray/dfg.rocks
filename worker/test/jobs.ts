@@ -5,9 +5,11 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type { JobInfo } from "@danielfgray/stompbox/worker";
 import { WorkerJobs } from "../worker.js";
 import { testDatabaseEnv } from "../../scripts/testDatabase.js";
+import { databaseLayer } from "../../server/databaseLayer.js";
 
 /** Builds the production job list without starting a runner. */
 export const workerTestLayer = WorkerJobs.layer.pipe(
+  Layer.provide(databaseLayer),
   Layer.provide(NodeServices.layer),
   Layer.provide(FetchHttpClient.layer),
   Layer.provide(

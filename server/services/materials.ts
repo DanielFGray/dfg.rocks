@@ -1,6 +1,6 @@
 import { Effect, Option, Context, Layer } from "effect";
 import type { Database } from "../db.js";
-import { RequestDatabase } from "../requestDatabase.js";
+import { VisitorDatabase } from "../databases.js";
 import { resolveAssignedTrackIndex } from "./notationService.js";
 import { HttpError } from "../pgErrors.js";
 import { sql } from "kysely";
@@ -9,7 +9,7 @@ import { sql } from "kysely";
 export class Materials extends Context.Service<Materials>()("dfg-rocks/materials", {
   make: Effect.sync(() => ({
     library: Effect.fn("library")(function* (values: { limit: number; offset: number }) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       return yield* db.execute(
         db
           .selectFrom("app_public.materials")
@@ -28,7 +28,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
       );
     }),
     assignments: Effect.fn("assignments")(function* (studentId?: string) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       let q = db
         .selectFrom("app_public.student_materials as sm")
         .innerJoin("app_public.materials as m", "m.id", "sm.material_id")
@@ -52,7 +52,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
       materialId: string;
       assignedTrackIndex?: number | null;
     }) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       const material = yield* db
         .execute(
           db
@@ -90,7 +90,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
       studentId: string,
       materialId: string,
     ) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       yield* db.execute(
         db
           .deleteFrom("app_public.student_materials")
@@ -106,7 +106,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
       studentId: string;
       materialId: string;
     }) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       const [progress] = yield* db.execute(
         db
           .selectFrom("app_public.assignment_progress")
@@ -129,7 +129,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
       materialId: string;
       seconds: number;
     }) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       yield* assertAssignedMaterial(db, values.materialId);
       return yield* db
         .execute(
@@ -168,7 +168,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
       materialId: string;
       stars: number;
     }) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       const row = yield* db
         .execute(
           db
@@ -211,7 +211,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
         );
     }),
     assignmentNotes: Effect.fn("assignmentNotes")(function* (materialId: string) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       return yield* db
         .execute(
           db
@@ -226,7 +226,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
       materialId: string;
       body: string;
     }) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       return yield* db
         .execute(
           db
@@ -257,7 +257,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
       materialId: string;
       assignedTrackIndex: number | string | null | undefined;
     }) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       const material = yield* db
         .execute(
           db
@@ -295,7 +295,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
       studentId: string,
       materialId: string,
     ) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       yield* db.execute(
         db
           .deleteFrom("app_public.student_materials")
@@ -304,7 +304,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
       );
     }),
     deleteMaterial: Effect.fn("deleteMaterial")(function* (id: string) {
-      const db = yield* RequestDatabase;
+      const db = yield* VisitorDatabase;
       return yield* db
         .execute(db.deleteFrom("app_public.materials").where("id", "=", id).returning("id"))
         .pipe(

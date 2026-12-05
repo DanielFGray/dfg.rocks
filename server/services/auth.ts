@@ -1,12 +1,12 @@
 import { Effect, Option, Context, Layer } from "effect";
-import { addJob, PgRootDB } from "../db.js";
-import { RequestDatabase } from "../requestDatabase.js";
+import { addJob } from "../db.js";
 import { sql } from "kysely";
 import { needsOnboarding } from "./onboarding.js";
 import type { UserRow } from "./users.js";
 import { Users } from "./users.js";
 import { catchPgErrors, HttpError } from "../pgErrors.js";
 import { Sessions } from "./sessions.js";
+import { OwnerDatabase, VisitorDatabase } from "../databases.js";
 
 export class InvalidCredentialsError extends HttpError {
   static new() {
@@ -33,14 +33,14 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
   make: Effect.gen(function* () {
     const users = yield* Users;
     const sessions = yield* Sessions;
-    const rootDb = yield* PgRootDB;
+    const rootDb = yield* OwnerDatabase;
     const db = rootDb;
     const me = Effect.fn("me")(function* (
       sessionId: string,
       userId: string,
       knownActiveStudentId?: string | null,
     ) {
-      const profile = yield* RequestDatabase.use((authDb) =>
+      const profile = yield* VisitorDatabase.use((authDb) =>
         authDb
           .execute(
             authDb
@@ -83,7 +83,7 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
 
       const familyStudents =
         isParent && profile
-          ? yield* RequestDatabase.use((authDb) =>
+          ? yield* VisitorDatabase.use((authDb) =>
               authDb
                 .execute(
                   authDb
@@ -133,7 +133,7 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
 
       const activeStudent =
         activeStudentId && isParent
-          ? yield* RequestDatabase.use((authDb) =>
+          ? yield* VisitorDatabase.use((authDb) =>
               authDb
                 .execute(
                   authDb
@@ -297,7 +297,7 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
       me,
 
       resendVerification: Effect.fn("resendVerification")(function* (userId: string) {
-        const email = yield* RequestDatabase.use((authDb) =>
+        const email = yield* VisitorDatabase.use((authDb) =>
           authDb
             .execute(
               authDb
@@ -319,6 +319,6 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
   }),
 }) {
   static readonly layer = Layer.effect(this, this.make).pipe(
-    Layer.provide(Layer.mergeAll(Users.layer, Sessions.layer, PgRootDB.layer)),
+    Layer.provide(Layer.mergeAll(Users.layer, Sessions.layer)),
   );
 }

@@ -1,10 +1,10 @@
 import { Clock, Effect, Option, Context, Layer, Schema } from "effect";
 import { sql } from "kysely";
-import { PgRootDB, type Database } from "../db.js";
-import { RequestDatabase } from "../requestDatabase.js";
+import type { Database } from "../db.js";
 import { catchPgErrors, HttpError } from "../pgErrors.js";
 import { allocatePayment } from "./billingCalculation.js";
 import { isFirstOfMonth } from "./recurringSchedule.js";
+import { OwnerDatabase, VisitorDatabase } from "../databases.js";
 
 export interface CreateBillInput {
   payerId: string;
@@ -158,7 +158,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
        * that it already billed, so each daily run is safe.
        */
       issueMonthly: Effect.fn("BillingLedger.issueMonthly")(function* () {
-        const db = yield* PgRootDB;
+        const db = yield* OwnerDatabase;
         const now = new Date(yield* Clock.currentTimeMillis);
         const parts = new Intl.DateTimeFormat("en-CA", {
           timeZone: "America/Chicago",
@@ -189,7 +189,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           return yield* InvalidStateError.new("Bill total cannot be negative");
         }
 
-        const bill = yield* RequestDatabase.use(
+        const bill = yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db: Database) {
             const billNumber = yield* db
               .execute(
@@ -274,7 +274,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
       }),
 
       issueBill: Effect.fn("issueBill")(function* (billId: string) {
-        const result = yield* RequestDatabase.use(
+        const result = yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db: Database) {
             const issued = yield* db
               .execute(
@@ -316,7 +316,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
       }),
 
       getBill: Effect.fn("getBill")(function* (billId: string) {
-        const bill = yield* RequestDatabase.use((db: Database) =>
+        const bill = yield* VisitorDatabase.use((db: Database) =>
           db
             .execute(db.selectFrom("app_public.bills").selectAll().where("id", "=", billId))
             .pipe(Effect.head, Effect.option),
@@ -325,7 +325,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           return null;
         }
 
-        const lineItems = yield* RequestDatabase.use((db: Database) =>
+        const lineItems = yield* VisitorDatabase.use((db: Database) =>
           db.execute(
             db
               .selectFrom("app_public.bill_line_items")
@@ -335,7 +335,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           ),
         );
 
-        const adjustments = yield* RequestDatabase.use((db: Database) =>
+        const adjustments = yield* VisitorDatabase.use((db: Database) =>
           db.execute(
             db
               .selectFrom("app_public.bill_adjustments")
@@ -345,7 +345,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           ),
         );
 
-        const creditApplications = yield* RequestDatabase.use((db: Database) =>
+        const creditApplications = yield* VisitorDatabase.use((db: Database) =>
           db.execute(
             db
               .selectFrom("app_public.credit_applications")
@@ -359,7 +359,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
       }),
 
       billLineItems: Effect.fn("billLineItems")(function* (billId: string) {
-        const items = yield* RequestDatabase.use((db: Database) =>
+        const items = yield* VisitorDatabase.use((db: Database) =>
           db.execute(
             db
               .selectFrom("app_public.bill_line_items")
@@ -372,7 +372,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
       }),
 
       listPayerBills: Effect.fn("listPayerBills")(function* (payerId: string) {
-        const bills = yield* RequestDatabase.use((db: Database) =>
+        const bills = yield* VisitorDatabase.use((db: Database) =>
           db.execute(
             db
               .selectFrom("app_public.bills")
@@ -393,7 +393,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
             message: "month must be the first day of a month (YYYY-MM-01)",
           });
         }
-        const rows = yield* RequestDatabase.use((db: Database) =>
+        const rows = yield* VisitorDatabase.use((db: Database) =>
           db.execute(
             db
               .selectFrom("app_public.bills as b")
@@ -434,7 +434,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
       }),
 
       voidBill: Effect.fn("voidBill")(function* (input: VoidBillInput) {
-        const result = yield* RequestDatabase.use(
+        const result = yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db: Database) {
             const bill = yield* db
               .execute(
@@ -476,7 +476,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
       }),
 
       cancelBill: Effect.fn("cancelBill")(function* (billId: string) {
-        const result = yield* RequestDatabase.use(
+        const result = yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db: Database) {
             const cancelled = yield* db
               .execute(
@@ -525,7 +525,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           );
         }
 
-        const payment = yield* RequestDatabase.use(
+        const payment = yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db: Database) {
             const bills = yield* db.execute(
               db
@@ -697,7 +697,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
       }),
 
       listPayerPayments: Effect.fn("listPayerPayments")(function* (payerId: string) {
-        const payments = yield* RequestDatabase.use((db: Database) =>
+        const payments = yield* VisitorDatabase.use((db: Database) =>
           db.execute(
             db
               .selectFrom("app_public.payments")
@@ -710,7 +710,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
       }),
 
       applyCredit: Effect.fn("applyCredit")(function* (input: ApplyCreditInput) {
-        const app = yield* RequestDatabase.use(
+        const app = yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db: Database) {
             if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
               return yield* ValidationError.new(
@@ -832,7 +832,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         if (!input.reason || input.reason.trim().length === 0) {
           return yield* ValidationError.new("Reason is required for an adjustment");
         }
-        const adj = yield* RequestDatabase.use(
+        const adj = yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db: Database) {
             const bill = yield* db
               .execute(
@@ -895,7 +895,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         if (!input.reason || input.reason.trim().length === 0) {
           return yield* ValidationError.new("Reason is required for a refund");
         }
-        const refund = yield* RequestDatabase.use(
+        const refund = yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db: Database) {
             const payment = yield* db
               .execute(
@@ -961,7 +961,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
       }),
 
       listPayerCredits: Effect.fn("listPayerCredits")(function* (payerId: string) {
-        const credits = yield* RequestDatabase.use((db: Database) =>
+        const credits = yield* VisitorDatabase.use((db: Database) =>
           db.execute(
             db
               .selectFrom("app_public.credits")
@@ -981,7 +981,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           return yield* ValidationError.new("Reason is required when issuing a credit");
         }
 
-        const credit = yield* RequestDatabase.use(
+        const credit = yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db: Database) {
             const userId = yield* db
               .execute(
@@ -1020,7 +1020,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
       }),
 
       getPayerBalance: Effect.fn("getPayerBalance")(function* (payerId: string) {
-        const bills = yield* RequestDatabase.use((db: Database) =>
+        const bills = yield* VisitorDatabase.use((db: Database) =>
           db.execute(
             db
               .selectFrom("app_public.bills")
@@ -1031,7 +1031,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
 
         const billIds = bills.map((b) => b.id);
         const adjustments = billIds.length
-          ? yield* RequestDatabase.use((db: Database) =>
+          ? yield* VisitorDatabase.use((db: Database) =>
               db.execute(
                 db
                   .selectFrom("app_public.bill_adjustments")
@@ -1041,7 +1041,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
             )
           : [];
         const creditApplications = billIds.length
-          ? yield* RequestDatabase.use((db: Database) =>
+          ? yield* VisitorDatabase.use((db: Database) =>
               db.execute(
                 db
                   .selectFrom("app_public.credit_applications")
@@ -1051,7 +1051,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
             )
           : [];
 
-        const payments = yield* RequestDatabase.use((db: Database) =>
+        const payments = yield* VisitorDatabase.use((db: Database) =>
           db.execute(
             db
               .selectFrom("app_public.payments")
@@ -1063,7 +1063,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         const paymentIds = payments.map((p) => p.id);
 
         const allocations = paymentIds.length
-          ? yield* RequestDatabase.use((db: Database) =>
+          ? yield* VisitorDatabase.use((db: Database) =>
               db.execute(
                 db
                   .selectFrom("app_public.payment_allocations")
@@ -1073,7 +1073,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
             )
           : [];
         const refunds = paymentIds.length
-          ? yield* RequestDatabase.use((db: Database) =>
+          ? yield* VisitorDatabase.use((db: Database) =>
               db.execute(
                 db
                   .selectFrom("app_public.refunds")
@@ -1165,7 +1165,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
             0,
           );
 
-        const credits = yield* RequestDatabase.use((db: Database) =>
+        const credits = yield* VisitorDatabase.use((db: Database) =>
           db.execute(
             db
               .selectFrom("app_public.credits as c")
@@ -1222,7 +1222,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           return yield* ValidationError.new("Fixed discount amount must be positive");
         }
 
-        const discount = yield* RequestDatabase.use(
+        const discount = yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db: Database) {
             const userId = yield* db
               .execute(
@@ -1289,7 +1289,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         if (input.effectiveUntil !== undefined) updates.effective_until = input.effectiveUntil;
         if (input.isActive !== undefined) updates.is_active = input.isActive;
 
-        const discount = yield* RequestDatabase.use(
+        const discount = yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db: Database) {
             return yield* db
               .execute(
@@ -1306,7 +1306,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
       }),
 
       listPayerDiscounts: Effect.fn("listPayerDiscounts")(function* (payerId: string) {
-        const discounts = yield* RequestDatabase.use((db: Database) =>
+        const discounts = yield* VisitorDatabase.use((db: Database) =>
           db.execute(
             db
               .selectFrom("app_public.discounts")
@@ -1328,7 +1328,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           return yield* ValidationError.new("Tax rate must be between 0 and 30 percent");
         }
 
-        const rate = yield* RequestDatabase.use(
+        const rate = yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db: Database) {
             const userId = yield* db
               .execute(
@@ -1388,7 +1388,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         if (input.effectiveFrom !== undefined) updates.effective_from = input.effectiveFrom;
         if (input.effectiveUntil !== undefined) updates.effective_until = input.effectiveUntil;
 
-        const rate = yield* RequestDatabase.use(
+        const rate = yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db: Database) {
             return yield* db
               .execute(
@@ -1405,7 +1405,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
       }),
 
       listTaxRates: Effect.fn("listTaxRates")(function* () {
-        const rates = yield* RequestDatabase.use((db: Database) =>
+        const rates = yield* VisitorDatabase.use((db: Database) =>
           db.execute(
             db.selectFrom("app_public.tax_rates").selectAll().orderBy("effective_from", "desc"),
           ),
@@ -1414,7 +1414,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
       }),
 
       createTaxExemption: Effect.fn("createTaxExemption")(function* (input: TaxExemptionInput) {
-        const exemption = yield* RequestDatabase.use(
+        const exemption = yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db: Database) {
             const userId = yield* db
               .execute(
@@ -1452,7 +1452,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
       }),
 
       listPayerTaxExemptions: Effect.fn("listPayerTaxExemptions")(function* (payerId: string) {
-        const exemptions = yield* RequestDatabase.use((db: Database) =>
+        const exemptions = yield* VisitorDatabase.use((db: Database) =>
           db.execute(
             db
               .selectFrom("app_public.tax_exemptions")
@@ -1468,7 +1468,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         // A payer is anyone who pays for a student, plus anyone who still holds
         // ledger rows after a family change moved their students elsewhere. Users
         // of other roles pay for their own lessons but are listed only once billed.
-        const [payers, studentRows] = yield* RequestDatabase.use((db: Database) =>
+        const [payers, studentRows] = yield* VisitorDatabase.use((db: Database) =>
           Effect.all([
             db.execute(
               db
@@ -1516,13 +1516,13 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         }
 
         const [allBills, allPayments, allCredits] = yield* Effect.all([
-          RequestDatabase.use((db: Database) =>
+          VisitorDatabase.use((db: Database) =>
             db.execute(db.selectFrom("app_public.bills").selectAll()),
           ),
-          RequestDatabase.use((db: Database) =>
+          VisitorDatabase.use((db: Database) =>
             db.execute(db.selectFrom("app_public.payments").selectAll()),
           ),
-          RequestDatabase.use((db: Database) =>
+          VisitorDatabase.use((db: Database) =>
             db.execute(db.selectFrom("app_public.credits").selectAll()),
           ),
         ]);
@@ -1551,7 +1551,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         const allPaymentIds = allPayments.map((p) => p.id);
         let allocSumByPayment: Map<string, number> | undefined;
         if (allPaymentIds.length > 0) {
-          const allocRows = yield* RequestDatabase.use((db: Database) =>
+          const allocRows = yield* VisitorDatabase.use((db: Database) =>
             db.execute(
               db
                 .selectFrom("app_public.payment_allocations")
@@ -1570,7 +1570,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
 
         const unpaidAllocByBill = new Map<string, number>();
         if (allPaymentIds.length > 0) {
-          const billPaidRows = yield* RequestDatabase.use((db: Database) =>
+          const billPaidRows = yield* VisitorDatabase.use((db: Database) =>
             db.execute(
               db
                 .selectFrom("app_public.payment_allocations")
@@ -1653,10 +1653,10 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
       }),
 
       getPayerBillingDetail: Effect.fn("getPayerBillingDetail")(function* (payerId: string) {
-        const payer = yield* RequestDatabase.use((db: Database) => getPayer(db, payerId));
+        const payer = yield* VisitorDatabase.use((db: Database) => getPayer(db, payerId));
 
         const [bills, payments, credits] = yield* Effect.all([
-          RequestDatabase.use((db: Database) =>
+          VisitorDatabase.use((db: Database) =>
             db.execute(
               db
                 .selectFrom("app_public.bills")
@@ -1665,7 +1665,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                 .orderBy("created_at", "desc"),
             ),
           ),
-          RequestDatabase.use((db: Database) =>
+          VisitorDatabase.use((db: Database) =>
             db.execute(
               db
                 .selectFrom("app_public.payments")
@@ -1674,7 +1674,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                 .orderBy("received_at", "desc"),
             ),
           ),
-          RequestDatabase.use((db: Database) =>
+          VisitorDatabase.use((db: Database) =>
             db.execute(
               db
                 .selectFrom("app_public.credits")
@@ -1691,7 +1691,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         const paymentIds = payments.map((p) => p.id);
         let totalAllocatedCents = 0;
         if (paymentIds.length > 0) {
-          const allocResult = yield* RequestDatabase.use((db: Database) =>
+          const allocResult = yield* VisitorDatabase.use((db: Database) =>
             db
               .execute(
                 db
@@ -1714,7 +1714,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
 
         let refundTotal = 0;
         if (paymentIds.length > 0) {
-          const refundResult = yield* RequestDatabase.use((db: Database) =>
+          const refundResult = yield* VisitorDatabase.use((db: Database) =>
             db
               .execute(
                 db

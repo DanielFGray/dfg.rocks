@@ -4,8 +4,8 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { TestClock } from "effect/testing";
 import pg from "pg";
-import { PgAuthDB } from "../db.js";
-import { withAuthContext } from "../requestDatabase.js";
+import { databaseLayer } from "../databaseLayer.js";
+import { withAuthContext } from "../visitor.js";
 import { Stripe, stripeApiVersion } from "../services/stripe.js";
 import { handleApiRequest } from "./apiHandler.js";
 import { insertSubscription } from "./subscriptionRow.js";
@@ -83,7 +83,7 @@ let monthlyPriceListed = true;
 const expireCachedPrices = TestClock.adjust("2 hours");
 
 const stripeTestLayer = Layer.mergeAll(
-  PgAuthDB.layer,
+  databaseLayer,
   Stripe.layer.pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, fakeStripe))),
 );
 

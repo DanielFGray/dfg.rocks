@@ -3,7 +3,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Multipart from "effect/http/Multipart";
 import { sql } from "kysely";
 import { Effect, Option, Context, Layer } from "effect";
-import { RequestDatabase } from "../requestDatabase.js";
+import { VisitorDatabase } from "../databases.js";
 import { HttpError } from "../pgErrors.js";
 import type { ContentVisibility } from "../../shared/schemas.js";
 import { extractNotationTracksFromBytes } from "./notationService.js";
@@ -58,7 +58,7 @@ function toMaterialResponse(material: MaterialRecord): MaterialRecord {
 }
 
 const findMaterialByContentHashEffect = Effect.fnUntraced(function* (contentHash: string) {
-  return yield* RequestDatabase.use((db) =>
+  return yield* VisitorDatabase.use((db) =>
     db
       .execute(
         db
@@ -157,7 +157,7 @@ export class Files extends Context.Service<Files>()("dfg-rocks/files", {
         const location = storage.materialLocation(contentHash);
         yield* storage.put(location, bytes);
         // Handle concurrent uploads with the same content hash (unique constraint race)
-        return yield* RequestDatabase.use((db) =>
+        return yield* VisitorDatabase.use((db) =>
           db
             .execute(
               db
@@ -219,7 +219,7 @@ export class Files extends Context.Service<Files>()("dfg-rocks/files", {
        * transaction, because reading S3 is an HTTP call.
        */
       locate: Effect.fn("Files.locate")(function* (materialId: string) {
-        const material = yield* RequestDatabase.use((db) =>
+        const material = yield* VisitorDatabase.use((db) =>
           db
             .execute(
               db
@@ -239,7 +239,7 @@ export class Files extends Context.Service<Files>()("dfg-rocks/files", {
       }),
 
       download: Effect.fnUntraced(function* (materialId: string) {
-        const material = yield* RequestDatabase.use((db) =>
+        const material = yield* VisitorDatabase.use((db) =>
           db
             .execute(
               db

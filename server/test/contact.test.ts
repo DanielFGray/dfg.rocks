@@ -3,7 +3,8 @@ import { Effect, Layer, Option } from "effect";
 import { sql } from "kysely";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import { PgRootDB } from "../db.js";
+import { databaseLayer } from "../databaseLayer.js";
+import { OwnerDatabase } from "../databases.js";
 import { InProcessApi } from "../inProcessApi.js";
 import { applicationLayer } from "../runtime.js";
 import { Contact } from "../services/contact.js";
@@ -21,7 +22,7 @@ const submission = (email: string) => ({
 
 const savedRow = (email: string) =>
   Effect.gen(function* () {
-    const db = yield* PgRootDB;
+    const db = yield* OwnerDatabase;
     const rows = yield* db.execute(
       db
         .selectFrom("app_public.contact_submissions")
@@ -33,7 +34,7 @@ const savedRow = (email: string) =>
 
 const spamReasonOf = (email: string) =>
   Effect.gen(function* () {
-    const db = yield* PgRootDB;
+    const db = yield* OwnerDatabase;
     const rows = yield* db.execute(
       db
         .selectFrom("app_public.contact_submissions")
@@ -45,7 +46,7 @@ const spamReasonOf = (email: string) =>
 
 const emailJobCount = (email: string) =>
   Effect.gen(function* () {
-    const db = yield* PgRootDB;
+    const db = yield* OwnerDatabase;
     const rows = yield* db.execute(
       db.selectNoFrom(
         sql<number>`(
@@ -99,9 +100,9 @@ const ipApi = HttpClient.make((request, url) =>
 
 describe("contact form", () => {
   it.layer(
-    Layer.mergeAll(
-      PgRootDB.layer,
-      Contact.layer.pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, ipApi))),
+    Contact.layer.pipe(
+      Layer.provide(Layer.succeed(HttpClient.HttpClient, ipApi)),
+      Layer.provideMerge(databaseLayer),
     ),
   )("Contact service", (it) => {
     it.effect("saves a visitor located in Texas with their location", () =>

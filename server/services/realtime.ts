@@ -14,7 +14,7 @@ import {
 import { ConnectionError, SqlError } from "effect/sql/SqlError";
 import { sql } from "kysely";
 import pg from "pg";
-import { PgRootDB } from "../db.js";
+import { OwnerDatabase } from "../databases.js";
 type QueryKey = readonly string[];
 
 /** A change one signed-in user should see: the client refetches `queryKeys`. */
@@ -68,7 +68,7 @@ function dedupe(values: Iterable<string>): string[] {
 export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", {
   make: Effect.gen(function* () {
     const databaseUrl = yield* Config.Redacted("DATABASE_URL");
-    const db = yield* PgRootDB;
+    const db = yield* OwnerDatabase;
     const hub = yield* PubSub.unbounded<RealtimeMessage>();
 
     let staffCache: { ids: string[]; expiresAt: number } | null = null;
@@ -315,7 +315,7 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
     };
   }),
 }) {
-  static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(PgRootDB.layer));
+  static readonly layer = Layer.effect(this, this.make);
 }
 
 const toSqlError = (message: string) => (cause: unknown) =>

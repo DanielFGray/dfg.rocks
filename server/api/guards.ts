@@ -4,7 +4,6 @@ import { Admin, Csrf, CurrentSession, Session, Staff } from "../../shared/api/gu
 import { BadRequestError, ForbiddenError, UnauthorizedError } from "../../shared/httpApiErrors.js";
 import type { UserRole } from "../../shared/schemas.js";
 import { adaptHttpApiErrors } from "../httpApiErrors.js";
-import { PgRootDB } from "../db.js";
 import { Sessions } from "../services/sessions.js";
 
 /** The server side of the contract's guards (shared/api/guards.ts). */
@@ -13,12 +12,9 @@ export const GuardsLive = Layer.mergeAll(
     Session,
     Effect.gen(function* () {
       const sessions = yield* Sessions;
-      // Middleware may need only request services, so the lookup gets the pool now.
-      const rootDb = yield* PgRootDB;
       return {
         session: (httpEffect, { credential }) =>
           sessions.validateSessionToken(Redacted.value(credential)).pipe(
-            Effect.provideService(PgRootDB, rootDb),
             Effect.filterOrFail(
               (session) => session !== null,
               () => new UnauthorizedError({ error: "Unauthorized" }),
