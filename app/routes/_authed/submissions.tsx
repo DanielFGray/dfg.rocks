@@ -1,6 +1,6 @@
-import { Effect } from "effect";
+import { Effect, Option, Schema as S } from "effect";
 import { withAuthContext } from "../../../server/requestDatabase.js";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { requireAdmin } from "../../lib/adminRoute.js";
 import { useMutation } from "@tanstack/react-query";
@@ -11,8 +11,18 @@ import { api } from "../../lib/api.js";
 import type { Submission } from "../../../shared/schemas.js";
 import { runServerEffect } from "../../lib/serverEffect.js";
 import { Practice } from "../../../server/services/practice.js";
+import { Families } from "../../../server/services/families.js";
+import { serializeFamily } from "../../../shared/responseMappers.js";
+import {
+  inboxActions,
+  offeredMethods,
+  replyLink,
+  trialCalendarLink,
+} from "../../../shared/contactLinks.js";
+import type { ContactMethod } from "../../../shared/contactOptions.js";
 import { HttpError } from "../../../server/pgErrors.js";
-import { Button } from "../../components/ui/Button.js";
+import { Button, LinkButton } from "../../components/ui/Button.js";
+import { InviteAccountModal } from "../../components/students/InviteAccountModal.js";
 import { EmptyState } from "../../components/ui/EmptyState.js";
 import { Main } from "../../components/ui/Container.js";
 import { Disclosure, DisclosureTrigger, DisclosurePanel } from "../../components/ui/Disclosure.js";
@@ -29,17 +39,31 @@ const getSubmissionsPageData = createServerFn({ method: "GET" }).handler(() =>
       if (session.user.role !== "admin") {
         throw new HttpError({ status: 403, message: "Forbidden" });
       }
-      return yield* Practice.use((practiceService) =>
-        Effect.all({
-          inbox: practiceService.listSubmissions(5000, 0),
-          spam: practiceService.listSubmissions(5000, 0, true),
-        }).pipe(withAuthContext(session.session.id)),
-      );
+      const { inbox, spam, families } = yield* Effect.all({
+        inbox: Practice.use((practiceService) => practiceService.listSubmissions(5000, 0)),
+        spam: Practice.use((practiceService) => practiceService.listSubmissions(5000, 0, true)),
+        families: Families.use((familyService) => familyService.listFamilies()),
+      }).pipe(withAuthContext(session.session.id));
+      return { inbox, spam, families: families.map(serializeFamily) };
     }),
   ),
 );
 
+/**
+ * A link from the admin's notification email names one submission, and may name the action to
+ * open for it. A malformed search opens the inbox as if it named nothing.
+ */
+const SubmissionsSearch = S.Struct({
+  id: S.optional(S.String),
+  action: S.optional(S.Literals(inboxActions)),
+});
+
 export const Route = createFileRoute("/_authed/submissions")({
+  validateSearch: (search: Record<string, unknown>) =>
+    Option.getOrElse(
+      S.decodeUnknownOption(SubmissionsSearch)(search),
+      (): typeof SubmissionsSearch.Type => ({}),
+    ),
   beforeLoad: requireAdmin,
   head: () => ({
     meta: [{ title: "Submissions | DFG Portal" }],
@@ -51,29 +75,37 @@ export const Route = createFileRoute("/_authed/submissions")({
 
 function SubmissionsPage() {
   const router = useRouter();
-  const { inbox, spam } = Route.useLoaderData() satisfies {
-    inbox: ReadonlyArray<Submission>;
-    spam: ReadonlyArray<Submission>;
-  };
-  const [showSpam, setShowSpam] = useState(false);
+  const { inbox, spam, families } = Route.useLoaderData();
+  const search = Route.useSearch();
+  // The submission an email link names opens in its own list, on its own page.
+  const linked = [...inbox, ...spam].find((s) => s.id === search.id);
+  const [showSpam, setShowSpam] = useState(() => Boolean(linked?.spam_reason));
   const allSubmissions = showSpam ? spam : inbox;
+  const sorted = newestFirst(allSubmissions);
 
-  const [page, setPage] = useState(0);
-
-  const sorted = [...allSubmissions].sort(
-    (a, b) => b.created_at.getTime() - a.created_at.getTime(),
+  const [page, setPage] = useState(() =>
+    linked ? Math.floor(sorted.findIndex((s) => s.id === linked.id) / PAGE_SIZE) : 0,
   );
+  const [inviting, setInviting] = useState<Submission | null>(() =>
+    search.action === "invite" && linked ? linked : null,
+  );
+
+  useEffect(() => {
+    if (linked) {
+      document.getElementById(rowId(linked.id))?.scrollIntoView({ block: "center" });
+    }
+  }, []);
 
   const total = sorted.length;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const paged = sorted.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 
-  const toggleRead = useMutation({
-    mutationFn: (s: Submission) =>
+  const setRead = useMutation({
+    mutationFn: ({ id, isRead }: { id: string; isRead: boolean }) =>
       Effect.runPromise(
         api.practiceAdmin.updateSubmission({
-          params: { id: s.id },
-          payload: { is_read: !s.is_read },
+          params: { id },
+          payload: { is_read: isRead },
         }),
       ),
     onSettled: () => {
@@ -139,11 +171,13 @@ function SubmissionsPage() {
             {paged.map((s) => (
               <div
                 key={s.id}
+                id={rowId(s.id)}
+                data-testid="submission"
                 className={`rounded-xl border bg-card p-5 transition-colors ${
                   s.is_read
                     ? "border-overlay/6"
                     : "dark:border-accent-dark/40 dark:bg-accent-dark/3 border-accent/40 bg-accent/3"
-                }`}
+                } ${s.id === linked?.id ? "ring-2 ring-accent/60" : ""}`}
               >
                 <div className="flex items-start justify-between gap-4">
                   <div className="min-w-0 flex-1">
@@ -212,6 +246,30 @@ function SubmissionsPage() {
                         )}
                       </div>
                     ) : null}
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {offeredMethods(s).map((method) => (
+                        <LinkButton
+                          key={method}
+                          href={replyLink(s, method)}
+                          variant="outline"
+                          size="xs"
+                          autoFocus={s.id === linked?.id && search.action === method}
+                        >
+                          {replyLabels[method]}
+                        </LinkButton>
+                      ))}
+                      <LinkButton
+                        href={trialCalendarLink(s)}
+                        target="_blank"
+                        variant="outline"
+                        size="xs"
+                      >
+                        Add trial to calendar
+                      </LinkButton>
+                      <Button variant="outline" size="xs" onClick={() => setInviting(s)}>
+                        Invite to portal
+                      </Button>
+                    </div>
                   </div>
 
                   <div className="flex shrink-0 flex-col items-end gap-2">
@@ -230,8 +288,8 @@ function SubmissionsPage() {
                     </time>
                     <Button
                       variant="ghost"
-                      onClick={() => toggleRead.mutate(s)}
-                      disabled={toggleRead.isPending}
+                      onClick={() => setRead.mutate({ id: s.id, isRead: !s.is_read })}
+                      disabled={setRead.isPending}
                       size="sm"
                       className="whitespace-nowrap"
                     >
@@ -278,6 +336,28 @@ function SubmissionsPage() {
           ) : null}
         </>
       )}
+
+      {inviting ? (
+        <InviteAccountModal
+          key={inviting.id}
+          open
+          onClose={() => setInviting(null)}
+          families={families}
+          initial={{ name: inviting.name, email: inviting.email }}
+          onInvited={() => setRead.mutate({ id: inviting.id, isRead: true })}
+        />
+      ) : null}
     </Main>
   );
 }
+
+const replyLabels = {
+  email: "Reply by email",
+  call: "Call",
+  text: "Text",
+} satisfies Record<ContactMethod, string>;
+
+const rowId = (id: string) => `submission-${id}`;
+
+const newestFirst = (submissions: ReadonlyArray<Submission>) =>
+  [...submissions].sort((a, b) => b.created_at.getTime() - a.created_at.getTime());

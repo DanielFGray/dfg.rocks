@@ -9,6 +9,7 @@ import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import { Config, Effect, Layer, Schema as S } from "effect";
+import { ContactMethod } from "../../shared/contactOptions.js";
 import {
   BadRequestErrorSchema,
   ConflictErrorSchema,
@@ -47,6 +48,8 @@ const TestingTestimonialReminderQuery = S.Struct({
 const SeedSubmissionPayload = S.Struct({
   name: S.String,
   email: S.String,
+  phone: S.optional(S.String),
+  contact_methods: S.optional(S.Array(ContactMethod)),
   spam_reason: S.optional(S.String),
 });
 
@@ -299,8 +302,10 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
     .handle(
       "seedSubmission",
       Effect.fnUntraced(function* ({ payload }) {
-        yield* Testing.use((testingService) => testingService.seedSubmission(payload));
-        return HttpServerResponse.jsonUnsafe({ success: true });
+        const submissionId = yield* Testing.use((testingService) =>
+          testingService.seedSubmission(payload),
+        );
+        return HttpServerResponse.jsonUnsafe({ submissionId });
       }, adaptTestingHandler),
     )
     .handle(

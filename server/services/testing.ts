@@ -3,6 +3,7 @@ import fs from "fs/promises";
 import { Clock, Effect, Option, Context, Layer } from "effect";
 import { sql } from "kysely";
 import type { ContentVisibility, LessonStatus, LocationType } from "../../shared/schemas.js";
+import type { ContactMethod } from "../../shared/contactOptions.js";
 import type { SubscriptionPlan } from "../../shared/api/subscriptions.js";
 import { HttpError } from "../pgErrors.js";
 import { extractNotationTracksFromBytes, resolveAssignedTrackIndex } from "./notationService.js";
@@ -159,17 +160,31 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
       }),
 
       seedSubmission: Effect.fnUntraced(function* (
-        body: Readonly<{ name: string; email: string; spam_reason?: string }>,
+        body: Readonly<{
+          name: string;
+          email: string;
+          phone?: string;
+          contact_methods?: ReadonlyArray<ContactMethod>;
+          spam_reason?: string;
+        }>,
       ) {
-        yield* db.execute(
-          db.insertInto("app_public.contact_submissions").values({
-            name: body.name,
-            email: body.email,
-            instrument: "drums",
-            format: "in-person",
-            spam_reason: body.spam_reason ?? null,
-          }),
-        );
+        const row = yield* db
+          .execute(
+            db
+              .insertInto("app_public.contact_submissions")
+              .values({
+                name: body.name,
+                email: body.email,
+                phone: body.phone ?? null,
+                contact_methods: [...(body.contact_methods ?? [])],
+                instrument: "drums",
+                format: "in-person",
+                spam_reason: body.spam_reason ?? null,
+              })
+              .returning("id"),
+          )
+          .pipe(Effect.head);
+        return row.id;
       }),
 
       clear: Effect.fnUntraced(function* () {
