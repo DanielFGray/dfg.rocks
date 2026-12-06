@@ -9,7 +9,7 @@ import type { ContactMethod } from "./contactOptions.js";
 export type ContactLead = Readonly<{
   name: string;
   email: string;
-  phone: string | null | undefined;
+  phone?: string | null | undefined;
   instrument: string;
   contact_methods: ReadonlyArray<ContactMethod>;
 }>;

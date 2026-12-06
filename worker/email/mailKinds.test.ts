@@ -20,6 +20,30 @@ import {
 
 const options = { to: "player@example.invalid", subject: "Subject" };
 
+/** A new-contact mail for a visitor who ticked Call and Text, with `variables` over it. */
+const contactJob = (
+  variables: Partial<typeof contactSubmission.schema.Type.variables>,
+): QueuedEmail => ({
+  options,
+  template: contactSubmission.template,
+  variables: {
+    name: "Visitor",
+    email: "v@example.invalid",
+    phone: "409-555-0100",
+    contactMethods: "call, text",
+    instrument: "guitar",
+    format: "in-person",
+    message: "hello",
+    replyEmailLink: "",
+    callLink: "https://x.invalid/submissions?id=1&action=call",
+    textLink: "https://x.invalid/submissions?id=1&action=text",
+    inviteLink: "https://x.invalid/submissions?id=1&action=invite",
+    inboxLink: "https://x.invalid/submissions?id=1",
+    calendarLink: "https://calendar.invalid/render?action=TEMPLATE",
+    ...variables,
+  },
+});
+
 /** One job per kind, with a value its template must print. */
 const jobs: ReadonlyArray<readonly [job: QueuedEmail, expected: string]> = [
   [
@@ -112,22 +136,7 @@ const jobs: ReadonlyArray<readonly [job: QueuedEmail, expected: string]> = [
     },
     "https://x.invalid/dashboard",
   ],
-  [
-    {
-      options,
-      template: contactSubmission.template,
-      variables: {
-        name: "Visitor",
-        email: "v@example.invalid",
-        phone: "",
-        contactMethods: "call, text",
-        instrument: "guitar",
-        format: "in-person",
-        message: "hello",
-      },
-    },
-    "call, text",
-  ],
+  [contactJob({}), "https://x.invalid/submissions?id=1&action=call"],
 ];
 
 layer(
@@ -150,22 +159,22 @@ layer(
     }),
   );
 
+  // An unticked method's link is empty; a button for it would carry href="".
+  it.effect("leave out the reply button of a method the visitor did not tick", () =>
+    Effect.gen(function* () {
+      const { send } = yield* EmailDelivery;
+      yield* send(contactJob({ callLink: "" }));
+      const delivered = yield* MailCapture.use((capture) => capture.sent);
+      const html = delivered.at(-1)?.html ?? "";
+      expect(html).toContain("action=text");
+      expect(html).not.toContain('href=""');
+    }),
+  );
+
   it.effect("escape variables in the HTML", () =>
     Effect.gen(function* () {
       const { send } = yield* EmailDelivery;
-      yield* send({
-        options,
-        template: contactSubmission.template,
-        variables: {
-          name: "<script>x</script>",
-          email: "v@example.invalid",
-          phone: "",
-          contactMethods: "email",
-          instrument: "guitar",
-          format: "in-person",
-          message: "hello",
-        },
-      });
+      yield* send(contactJob({ name: "<script>x</script>" }));
       const delivered = yield* MailCapture.use((capture) => capture.sent);
       const html = delivered.at(-1)?.html ?? "";
       expect(html).toContain("&lt;script&gt;");

@@ -1,8 +1,10 @@
 import { Effect, Config, Context, Layer, Option } from "effect";
 import type { ContactPayload } from "../../shared/api/public.js";
+import type { ContactMethod } from "../../shared/contactOptions.js";
 import { addJob, PgRootDB } from "../db.js";
 import { HttpError } from "../pgErrors.js";
 import { Geolocation, type GeoLocation } from "./geolocation.js";
+import { inboxPath, replyLink, trialCalendarLink } from "../../shared/contactLinks.js";
 
 /** The site's contact form. */
 export class Contact extends Context.Service<Contact>()("dfg-rocks/contact", {
@@ -10,6 +12,7 @@ export class Contact extends Context.Service<Contact>()("dfg-rocks/contact", {
     const rootDb = yield* PgRootDB;
     const geolocation = yield* Geolocation;
     const adminEmail = yield* Config.NonEmptyString("ADMIN_EMAIL");
+    const rootUrl = yield* Config.NonEmptyString("VITE_ROOT_URL");
     return {
       /**
        * Saves a submission and queues its notification email. Refuses a filled honeypot field, and
@@ -56,23 +59,30 @@ export class Contact extends Context.Service<Contact>()("dfg-rocks/contact", {
         // One transaction: the submission and its notification email exist together or not at all.
         yield* rootDb.withTransaction(
           Effect.gen(function* () {
-            yield* rootDb.execute(
-              rootDb.insertInto("app_public.contact_submissions").values({
-                name: values.name,
-                email: values.email,
-                phone: values.phone ?? null,
-                contact_methods: [...values.contact_methods],
-                instrument: values.instrument,
-                format: values.format,
-                message: values.message ?? "",
-                ip_address: Option.getOrNull(ip),
-                location_country: locationField(location, "country"),
-                location_region: locationField(location, "region"),
-                location_city: locationField(location, "city"),
-                spam_reason: spamReason,
-              }),
-            );
+            const { id } = yield* rootDb
+              .execute(
+                rootDb
+                  .insertInto("app_public.contact_submissions")
+                  .values({
+                    name: values.name,
+                    email: values.email,
+                    phone: values.phone ?? null,
+                    contact_methods: [...values.contact_methods],
+                    instrument: values.instrument,
+                    format: values.format,
+                    message: values.message ?? "",
+                    ip_address: Option.getOrNull(ip),
+                    location_country: locationField(location, "country"),
+                    location_region: locationField(location, "region"),
+                    location_city: locationField(location, "city"),
+                    spam_reason: spamReason,
+                  })
+                  .returning("id"),
+              )
+              .pipe(Effect.head);
             if (spamReason) return;
+            const ticked = (method: ContactMethod, link: string) =>
+              values.contact_methods.includes(method) ? link : "";
             yield* addJob(rootDb, "send_email", {
               options: {
                 to: adminEmail,
@@ -87,6 +97,14 @@ export class Contact extends Context.Service<Contact>()("dfg-rocks/contact", {
                 instrument: values.instrument,
                 format: values.format,
                 message: values.message ?? "",
+                // Gmail drops sms: links and breaks tel: on iOS, so a call or a text opens the
+                // submission in the inbox, whose row holds the tel: and sms: links.
+                replyEmailLink: ticked("email", replyLink(values, "email")),
+                callLink: ticked("call", rootUrl + inboxPath(id, "call")),
+                textLink: ticked("text", rootUrl + inboxPath(id, "text")),
+                inviteLink: rootUrl + inboxPath(id, "invite"),
+                inboxLink: rootUrl + inboxPath(id),
+                calendarLink: trialCalendarLink(values),
               },
             });
           }),

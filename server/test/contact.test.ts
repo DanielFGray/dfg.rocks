@@ -140,6 +140,38 @@ describe("contact form", () => {
       }),
     );
 
+    it.effect("queues a notification whose links open the saved submission", () =>
+      Effect.gen(function* () {
+        const email = `links_${runId}@example.com`;
+        const contact = yield* Contact;
+        yield* contact.submitContact(
+          { ...submission(email), phone: "409-555-0100", contact_methods: ["call"] },
+          Option.some("198.51.100.20"),
+        );
+        const db = yield* PgRootDB;
+        const saved = yield* db.execute(
+          db.selectFrom("app_public.contact_submissions").select("id").where("email", "=", email),
+        );
+        const links = yield* db.execute(
+          db.selectNoFrom([
+            sql<string>`(select payload -> 'variables' ->> 'callLink' from graphile_worker._private_jobs
+                          where payload -> 'variables' ->> 'email' = ${email})`.as("callLink"),
+            sql<string>`(select payload -> 'variables' ->> 'textLink' from graphile_worker._private_jobs
+                          where payload -> 'variables' ->> 'email' = ${email})`.as("textLink"),
+          ]),
+        );
+        const id = saved[0]?.id ?? "";
+        expect(links).toEqual([
+          {
+            callLink: expect.stringMatching(
+              new RegExp(`^https?://[^/]+/submissions\\?id=${id}&action=call$`),
+            ),
+            textLink: "",
+          },
+        ]);
+      }),
+    );
+
     it.effect("saves a proxy and hosting address as spam and queues no email", () =>
       Effect.gen(function* () {
         const email = `spam_${runId}@example.com`;
