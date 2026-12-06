@@ -3,7 +3,6 @@ import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 import { Admin, Csrf, Session } from "./guards.js";
 import { Schema as S } from "effect";
 import { CreditApplication, AdminCredit } from "../schemas.js";
-import { adminErrors } from "../httpApiErrors.js";
 
 const CreateCreditPayload = S.Struct({
   payer_id: S.String,
@@ -22,14 +21,12 @@ const ApplyCreditPayload = S.Struct({
 export const creditsAdminGroup = HttpApiGroup.make("creditsAdmin")
   .add(
     HttpApiEndpoint.post("createCredit", "/billing/credits", {
-      error: adminErrors,
       payload: CreateCreditPayload,
       success: AdminCredit,
     }),
   )
   .add(
     HttpApiEndpoint.post("applyCredit", "/billing/credits/apply", {
-      error: adminErrors,
       payload: ApplyCreditPayload,
       success: CreditApplication,
     }),

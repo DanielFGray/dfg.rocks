@@ -9,7 +9,6 @@ import { Schema as S } from "effect";
 import { Csrf, Session } from "./guards.js";
 import { SuccessResponse, UserRole } from "../schemas.js";
 import { StudentProfile } from "../studentProfile.js";
-import { signedInErrors } from "../httpApiErrors.js";
 
 /** The rule app_public.username checks. */
 export const Username = S.String.pipe(
@@ -43,13 +42,11 @@ export type FinishOnboardingPayload = typeof FinishOnboardingPayload.Type;
 export const onboardingGroup = HttpApiGroup.make("onboarding")
   .add(
     HttpApiEndpoint.get("onboardingState", "/onboarding", {
-      error: signedInErrors,
       success: OnboardingState,
     }),
   )
   .add(
     HttpApiEndpoint.post("finishOnboarding", "/onboarding/finish", {
-      error: signedInErrors,
       payload: FinishOnboardingPayload,
       success: SuccessResponse,
     }).middleware(Csrf),

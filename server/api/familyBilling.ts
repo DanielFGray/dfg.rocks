@@ -1,7 +1,7 @@
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import { Effect } from "effect";
-import { withAuthContext } from "../requestDatabase.js";
+import { withAuthContext } from "../visitor.js";
 import { Contract } from "../../shared/httpApi.js";
 import { CurrentSession } from "../../shared/api/guards.js";
 import {
@@ -11,27 +11,12 @@ import {
   type Payment,
   type Credit,
 } from "../../shared/schemas.js";
-import { adaptHttpApiErrors } from "../httpApiErrors.js";
-import { HttpError } from "../pgErrors.js";
 import { FamilyBilling } from "../services/familyBilling.js";
-import type { Selectable } from "kysely";
-import type {
-  AppPublicBills,
-  AppPublicPayments,
-  AppPublicCredits,
-  AppPublicBillAdjustments,
-} from "../../generated/db.js";
+import { Forbidden } from "@danielfgray/stompbox/http";
+import type { Schema } from "effect";
+import { BillRow, CreditRow, PaymentRow } from "../services/familyBilling.js";
 
-const familyBillingErrorStatuses = [400, 401, 403, 404, 500] as const;
-const pdfErrorStatuses = [401, 403, 404, 500] as const;
-
-const adaptFamilyBillingErrors = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  adaptHttpApiErrors(effect, familyBillingErrorStatuses);
-
-const adaptPdfErrors = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  adaptHttpApiErrors(effect, pdfErrorStatuses);
-
-function serializeBill(bill: Selectable<AppPublicBills>): Bill {
+function serializeBill(bill: Schema.Schema.Type<typeof BillRow>): Bill {
   return {
     id: bill.id,
     payer_id: bill.payer_id,
@@ -54,12 +39,12 @@ function serializeBill(bill: Selectable<AppPublicBills>): Bill {
   };
 }
 
-function serializeFamilyBill(bill: Selectable<AppPublicBills>): FamilyBill {
+function serializeFamilyBill(bill: Schema.Schema.Type<typeof BillRow>): FamilyBill {
   const { notes: _notes, ...publicBill } = serializeBill(bill);
   return publicBill;
 }
 
-function serializePayment(p: Selectable<AppPublicPayments>): Payment {
+function serializePayment(p: Schema.Schema.Type<typeof PaymentRow>): Payment {
   return {
     id: p.id,
     payer_id: p.payer_id,
@@ -74,12 +59,12 @@ function serializePayment(p: Selectable<AppPublicPayments>): Payment {
   };
 }
 
-function serializeFamilyPayment(p: Selectable<AppPublicPayments>): FamilyPayment {
+function serializeFamilyPayment(p: Schema.Schema.Type<typeof PaymentRow>): FamilyPayment {
   const { notes: _notes, ...publicPayment } = serializePayment(p);
   return publicPayment;
 }
 
-function serializeCredit(c: Selectable<AppPublicCredits>): Credit {
+function serializeCredit(c: Schema.Schema.Type<typeof CreditRow>): Credit {
   return {
     id: c.id,
     payer_id: c.payer_id,
@@ -102,7 +87,7 @@ export const FamilyBillingApiGroupLive = HttpApiBuilder.group(
         Effect.fnUntraced(function* () {
           const auth = yield* CurrentSession;
           if (auth.user.role === "teacher") {
-            return yield* new HttpError({ status: 403, message: "Forbidden" });
+            return yield* new Forbidden({ message: "Forbidden", reason: "access_denied" });
           }
           const raw = yield* FamilyBilling.use((familyBillingService) =>
             familyBillingService.overview().pipe(withAuthContext(auth.session.id)),
@@ -114,27 +99,27 @@ export const FamilyBillingApiGroupLive = HttpApiBuilder.group(
             recent_payments: raw.recent_payments.map(serializeFamilyPayment),
             credits: raw.credits.map(serializeCredit),
           };
-        }, adaptFamilyBillingErrors),
+        }),
       )
       .handle(
         "bills",
         Effect.fnUntraced(function* () {
           const auth = yield* CurrentSession;
           if (auth.user.role === "teacher") {
-            return yield* new HttpError({ status: 403, message: "Forbidden" });
+            return yield* new Forbidden({ message: "Forbidden", reason: "access_denied" });
           }
           const bills = yield* FamilyBilling.use((familyBillingService) =>
             familyBillingService.bills().pipe(withAuthContext(auth.session.id)),
           );
           return bills.map(serializeFamilyBill);
-        }, adaptFamilyBillingErrors),
+        }),
       )
       .handle(
         "billDetail",
         Effect.fnUntraced(function* ({ params }) {
           const auth = yield* CurrentSession;
           if (auth.user.role === "teacher") {
-            return yield* new HttpError({ status: 403, message: "Forbidden" });
+            return yield* new Forbidden({ message: "Forbidden", reason: "access_denied" });
           }
           const result = yield* FamilyBilling.use((familyBillingService) =>
             familyBillingService.billDetail(params.id).pipe(withAuthContext(auth.session.id)),
@@ -145,7 +130,7 @@ export const FamilyBillingApiGroupLive = HttpApiBuilder.group(
           return {
             ...serializeFamilyBill(result),
             line_items: result.lineItems,
-            adjustments: result.adjustments.map((adj: Selectable<AppPublicBillAdjustments>) => ({
+            adjustments: result.adjustments.map((adj) => ({
               id: adj.id,
               bill_id: adj.bill_id,
               amount_cents: adj.amount_cents,
@@ -153,27 +138,27 @@ export const FamilyBillingApiGroupLive = HttpApiBuilder.group(
             })),
             credit_applications: result.creditApplications,
           };
-        }, adaptFamilyBillingErrors),
+        }),
       )
       .handle(
         "payments",
         Effect.fnUntraced(function* () {
           const auth = yield* CurrentSession;
           if (auth.user.role === "teacher") {
-            return yield* new HttpError({ status: 403, message: "Forbidden" });
+            return yield* new Forbidden({ message: "Forbidden", reason: "access_denied" });
           }
           const payments = yield* FamilyBilling.use((familyBillingService) =>
             familyBillingService.payments().pipe(withAuthContext(auth.session.id)),
           );
           return payments.map(serializeFamilyPayment);
-        }, adaptFamilyBillingErrors),
+        }),
       )
       .handle(
         "paymentDetail",
         Effect.fnUntraced(function* ({ params }) {
           const auth = yield* CurrentSession;
           if (auth.user.role === "teacher") {
-            return yield* new HttpError({ status: 403, message: "Forbidden" });
+            return yield* new Forbidden({ message: "Forbidden", reason: "access_denied" });
           }
           const result = yield* FamilyBilling.use((familyBillingService) =>
             familyBillingService.paymentDetail(params.id).pipe(withAuthContext(auth.session.id)),
@@ -182,27 +167,27 @@ export const FamilyBillingApiGroupLive = HttpApiBuilder.group(
             ...serializeFamilyPayment(result),
             allocations: result.allocations ?? [],
           };
-        }, adaptFamilyBillingErrors),
+        }),
       )
       .handle(
         "credits",
         Effect.fnUntraced(function* () {
           const auth = yield* CurrentSession;
           if (auth.user.role === "teacher") {
-            return yield* new HttpError({ status: 403, message: "Forbidden" });
+            return yield* new Forbidden({ message: "Forbidden", reason: "access_denied" });
           }
           const credits = yield* FamilyBilling.use((familyBillingService) =>
             familyBillingService.credits().pipe(withAuthContext(auth.session.id)),
           );
           return credits.map(serializeCredit);
-        }, adaptFamilyBillingErrors),
+        }),
       )
       .handle(
         "billPdf",
         Effect.fnUntraced(function* ({ params }) {
           const auth = yield* CurrentSession;
           if (auth.user.role === "teacher") {
-            return yield* new HttpError({ status: 403, message: "Forbidden" });
+            return yield* new Forbidden({ message: "Forbidden", reason: "access_denied" });
           }
           const buffer = yield* FamilyBilling.use((familyBillingService) =>
             familyBillingService.billPdf(params.id).pipe(withAuthContext(auth.session.id)),
@@ -215,14 +200,14 @@ export const FamilyBillingApiGroupLive = HttpApiBuilder.group(
               },
             }),
           );
-        }, adaptPdfErrors),
+        }),
       )
       .handle(
         "paymentReceipt",
         Effect.fnUntraced(function* ({ params }) {
           const auth = yield* CurrentSession;
           if (auth.user.role === "teacher") {
-            return yield* new HttpError({ status: 403, message: "Forbidden" });
+            return yield* new Forbidden({ message: "Forbidden", reason: "access_denied" });
           }
           const buffer = yield* FamilyBilling.use((familyBillingService) =>
             familyBillingService.paymentReceipt(params.id).pipe(withAuthContext(auth.session.id)),
@@ -235,6 +220,6 @@ export const FamilyBillingApiGroupLive = HttpApiBuilder.group(
               },
             }),
           );
-        }, adaptPdfErrors),
+        }),
       ),
 );

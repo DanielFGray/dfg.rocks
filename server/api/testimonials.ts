@@ -1,17 +1,19 @@
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import { Forbidden } from "@danielfgray/stompbox/http";
 import { Effect } from "effect";
-import { withAuthContext } from "../requestDatabase.js";
+import { withAuthContext } from "../visitor.js";
 import { Contract } from "../../shared/httpApi.js";
 import { CurrentSession, type SignedIn } from "../../shared/api/guards.js";
 import { serializeTestimonial } from "../../shared/responseMappers.js";
-import { HttpError } from "../pgErrors.js";
 import { Testimonials } from "../services/testimonials.js";
 import { TestimonialReminder } from "../services/testimonialReminder.js";
-import { adaptSignedInErrors, adaptAdminErrors } from "../httpApiErrors.js";
 
 const assertCanManageTestimonial = Effect.fnUntraced(function* (auth: SignedIn) {
   if (auth.user.role === "admin") {
-    return yield* new HttpError({ status: 403, message: "Admins cannot manage testimonials" });
+    return yield* new Forbidden({
+      message: "Admins cannot manage testimonials",
+      reason: "access_denied",
+    });
   }
 });
 
@@ -28,7 +30,7 @@ export const TestimonialsApiGroupLive = HttpApiBuilder.group(Contract, "testimon
             .pipe(withAuthContext(auth.session.id)),
         );
         return serializeTestimonial(testimonial);
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "deleteTestimonial",
@@ -39,7 +41,7 @@ export const TestimonialsApiGroupLive = HttpApiBuilder.group(Contract, "testimon
           testimonialService.deleteTestimonial(auth.user.id).pipe(withAuthContext(auth.session.id)),
         );
         return { success: true as const };
-      }, adaptSignedInErrors),
+      }),
     ),
 );
 
@@ -56,7 +58,7 @@ export const TestimonialsAdminApiGroupLive = HttpApiBuilder.group(
               testimonialReminderService.getIntervalDays(),
             ),
           };
-        }, adaptAdminErrors),
+        }),
       )
       .handle(
         "saveTestimonialReminderInterval",
@@ -71,7 +73,7 @@ export const TestimonialsAdminApiGroupLive = HttpApiBuilder.group(
             success: true as const,
             interval_days: payload.interval_days,
           };
-        }, adaptAdminErrors),
+        }),
       )
       .handle(
         "updateTestimonialApproval",
@@ -92,6 +94,6 @@ export const TestimonialsAdminApiGroupLive = HttpApiBuilder.group(
             );
           }
           return { success: true as const };
-        }, adaptAdminErrors),
+        }),
       ),
 );

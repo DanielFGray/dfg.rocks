@@ -25,9 +25,11 @@ import {
   type SubscriptionView,
 } from "../../shared/api/subscriptions.js";
 import { planPrices } from "../../shared/pricing.js";
-import { RequestDatabase } from "../requestDatabase.js";
-import { HttpError } from "../pgErrors.js";
+import { visitorDb } from "@danielfgray/stompbox/visitor";
 import { notConfigured } from "./stripeErrors.js";
+import { Conflict, Forbidden, NotFound, ServiceUnavailable } from "@danielfgray/stompbox/http";
+import { BadGateway } from "../../shared/api/errors.js";
+import type { DB } from "../../generated/db.js";
 
 export const stripeApi = "https://api.stripe.com/v1";
 
@@ -36,6 +38,8 @@ export const stripeApi = "https://api.stripe.com/v1";
  * Stripe must use. Pinned so responses and webhook payloads do not follow the account default:
  * the webhook decodes the subscription shape this version defines. Design: docs/design/runtime.md.
  */
+const visitor = visitorDb<DB>();
+
 export const stripeApiVersion = "2026-10-28.endive";
 
 // Stripe's response carries many more fields; only the hosted page's address is used.
@@ -90,9 +94,13 @@ export const StripeSubscription = S.Struct({
   }),
 });
 
-/** A Stripe call for a subscription failed for a reason other than the subscription being gone. */
+/**
+ * A Stripe call for a subscription failed for a reason other than the subscription being gone. It is
+ * a defect, not a typed refusal: the boundary logs it with a trace id and answers 500, which is what
+ * the webhook needs so Stripe retries the event.
+ */
 const subscriptionUnavailable = () =>
-  new HttpError({ status: 500, message: "Stripe subscription could not be retrieved" });
+  Effect.die(new Error("Stripe subscription could not be retrieved"));
 
 // Each call reads only the settings it uses: the portal needs no price.
 const secretKey = Config.Redacted("STRIPE_SECRET_KEY").pipe(Effect.mapError(notConfigured));
@@ -140,9 +148,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
         Effect.map((page) => page.url),
         Effect.catch((error) =>
           Effect.logWarning("Stripe request failed", { path, error: error.message }).pipe(
-            Effect.andThen(
-              Effect.fail(new HttpError({ status: 502, message: "Stripe did not answer" })),
-            ),
+            Effect.andThen(Effect.fail(new BadGateway({ message: "Stripe did not answer" }))),
           ),
         ),
       );
@@ -166,9 +172,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
             message: error.message,
             cause: Cause.pretty(Cause.fail(error)),
           }).pipe(
-            Effect.andThen(
-              Effect.fail(new HttpError({ status: 502, message: "Stripe did not answer" })),
-            ),
+            Effect.andThen(Effect.fail(new BadGateway({ message: "Stripe did not answer" }))),
           ),
         ),
       );
@@ -180,7 +184,10 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
             }).pipe(
               Effect.andThen(
                 Effect.fail(
-                  new HttpError({ status: 503, message: "Subscription prices are not set up" }),
+                  new ServiceUnavailable({
+                    message: "Subscription prices are not set up",
+                    reason: "misconfigured",
+                  }),
                 ),
               ),
             ),
@@ -188,7 +195,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
         });
         if (price.unit_amount === null || price.recurring === null) {
           yield* Effect.logWarning("Stripe price is not a recurring flat amount", { plan });
-          return yield* new HttpError({ status: 502, message: "Stripe price is not usable" });
+          return yield* new BadGateway({ message: "Stripe price is not usable" });
         }
         return {
           plan,
@@ -206,35 +213,43 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
      * visitor transaction, so RLS shows the caller only its own rows.
      */
     const customerOf = Effect.fn("customerOf")(function* (userId: string) {
-      const rows = yield* RequestDatabase.use((db) =>
-        db.execute(
-          db
-            .selectFrom("app_public.subscriptions")
-            .select("stripe_customer_id")
-            .where("payer_id", "=", userId)
-            .orderBy("created_at", "desc")
-            .limit(1),
-        ),
+      const row = yield* visitor.maybe(CustomerRow, (k) =>
+        k
+          .selectFrom("app_public.subscriptions")
+          .select(["stripe_customer_id"])
+          .where("payer_id", "=", userId)
+          .orderBy("created_at", "desc")
+          .limit(1),
       );
-      return Option.fromNullishOr(rows[0]?.stripe_customer_id);
+      return Option.map(row, (customer) => customer.stripe_customer_id);
+    });
+
+    const CustomerRow = S.Struct({
+      stripe_customer_id: S.String,
     });
 
     // The reader's payer relation and checkout eligibility, one row from SQL
     // (app_public.payer_relation and checkout_eligibility). A missing row or a value the schema does
     // not name is a broken invariant, so the request dies instead of answering a guess.
     const relationAndEligibility = Effect.fn("relationAndEligibility")(function* () {
-      const row = yield* RequestDatabase.use((db) =>
-        db.execute(
-          db.selectNoFrom(() => [
+      const row = yield* visitor.one(RelationRow, (k) =>
+        k
+          .selectNoFrom(() => [
             sql<string>`app_public.payer_relation()`.as("payer"),
             sql<string>`app_public.checkout_eligibility()`.as("checkout"),
           ]),
-        ),
-      ).pipe(Effect.head);
-      const payer = yield* S.decodeUnknownEffect(PayerRelation)(row.payer);
-      const checkout = yield* S.decodeUnknownEffect(CheckoutEligibility)(row.checkout);
+      );
+      const payer = yield* S.decodeUnknownEffect(PayerRelation)(row.payer).pipe(Effect.orDie);
+      const checkout = yield* S.decodeUnknownEffect(CheckoutEligibility)(row.checkout).pipe(
+        Effect.orDie,
+      );
       return { payer, checkout };
     }, Effect.orDie);
+
+    const RelationRow = S.Struct({
+      payer: S.String,
+      checkout: S.String,
+    });
 
     /**
      * The reader's own subscription, or the live subscription that covers the reader. A live row
@@ -246,30 +261,39 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
       which: "own" | "covering",
     ) {
       const live = sql<boolean>`app_public.subscription_is_live(status, current_period_end)`;
-      const rows = yield* RequestDatabase.use((db) => {
-        const query = db
+      const row = yield* visitor.maybe(SubscriptionViewRow, (k) => {
+        const query = k
           .selectFrom("app_public.subscriptions")
           .select(["status", "plan", "current_period_end", "cancel_at_period_end", live.as("live")])
           .where("payer_id", which === "own" ? "=" : "<>", userId)
           .orderBy(live, "desc")
           .orderBy("created_at", "desc")
           .limit(1);
-        return db.execute(which === "covering" ? query.where(live) : query);
+        return which === "covering" ? query.where(live) : query;
       });
-      const row = rows[0];
-      if (row === undefined) return Option.none<SubscriptionView>();
-      // The stored plan is the webhook's copy of the price's lookup key. A value that is not a sold
-      // plan (a price this app does not sell, or none) reads as no plan.
-      const plan = S.decodeUnknownOption(S.NullOr(SubscriptionPlan))(row.plan).pipe(
-        Option.getOrNull,
-      );
-      return Option.some({
-        status: row.status,
-        plan,
-        current_period_end: row.current_period_end,
-        cancel_at_period_end: row.cancel_at_period_end,
-        live: row.live,
-      } satisfies SubscriptionView);
+      return Option.match(row, {
+        onNone: () => Option.none<SubscriptionView>(),
+        onSome: (view) => {
+          const plan = S.decodeUnknownOption(S.NullOr(SubscriptionPlan))(view.plan).pipe(
+            Option.getOrNull,
+          );
+          return Option.some({
+            status: view.status,
+            plan,
+            current_period_end: view.current_period_end,
+            cancel_at_period_end: view.cancel_at_period_end,
+            live: view.live,
+          } satisfies SubscriptionView);
+        },
+      });
+    });
+
+    const SubscriptionViewRow = S.Struct({
+      status: S.String,
+      plan: S.NullOr(S.String),
+      current_period_end: S.Date,
+      cancel_at_period_end: S.Boolean,
+      live: S.Boolean,
     });
 
     // The sold prices, from the cache while it is fresh. Refused with 503 while a sold plan has no
@@ -327,22 +351,25 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
           Match.when("allowed", () => Effect.void),
           Match.when("covered", () =>
             Effect.fail(
-              new HttpError({ status: 409, message: "A subscription already covers you" }),
+              new Conflict({
+                message: "A subscription already covers you",
+                reason: "already_exists",
+              }),
             ),
           ),
           Match.when("not_billing_contact", () =>
             Effect.fail(
-              new HttpError({
-                status: 403,
+              new Forbidden({
                 message: "Your family's billing contact subscribes for you",
+                reason: "access_denied",
               }),
             ),
           ),
           Match.when("no_billing_contact", () =>
             Effect.fail(
-              new HttpError({
-                status: 403,
+              new Forbidden({
                 message: "Your family has no billing contact yet, so it cannot subscribe",
+                reason: "access_denied",
               }),
             ),
           ),
@@ -404,9 +431,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
       ownCustomer: Effect.fn("ownCustomer")(function* (userId: string) {
         const customer = yield* customerOf(userId);
         return yield* Effect.fromOption(customer).pipe(
-          Effect.mapError(
-            () => new HttpError({ status: 404, message: "You have no subscription to manage" }),
-          ),
+          Effect.mapError(() => new NotFound({ message: "You have no subscription to manage" })),
         );
       }),
 
@@ -425,7 +450,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
           http.execute,
           Effect.catch(() =>
             Effect.logWarning("Stripe subscription request failed", { subscription: id }).pipe(
-              Effect.andThen(Effect.fail(subscriptionUnavailable())),
+              Effect.andThen(subscriptionUnavailable()),
             ),
           ),
         );
@@ -445,7 +470,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
           Effect.catch(() =>
             Effect.logWarning("Stripe subscription body did not match", {
               subscription: id,
-            }).pipe(Effect.andThen(Effect.fail(subscriptionUnavailable()))),
+            }).pipe(Effect.andThen(subscriptionUnavailable())),
           ),
         );
         return Option.some(subscription);

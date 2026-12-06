@@ -4,22 +4,8 @@ import { Csrf } from "./guards.js";
 import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 import { Schema as S } from "effect";
 import { FamilyInviteRole, User, SuccessResponse } from "../schemas.js";
-import {
-  BadGatewayErrorSchema,
-  BadRequestErrorSchema,
-  ConflictErrorSchema,
-  ForbiddenErrorSchema,
-  InternalServerErrorSchema,
-  NotFoundErrorSchema,
-  ServiceUnavailableErrorSchema,
-  TooManyRequestsErrorSchema,
-} from "../httpApiErrors.js";
 import { ContactFormat, ContactInstrument } from "../contactOptions.js";
-import {
-  FeedbackCategory,
-  feedbackPageUrlMaxLength,
-  feedbackTextMaxLength,
-} from "../feedback.js";
+import { FeedbackCategory, feedbackPageUrlMaxLength, feedbackTextMaxLength } from "../feedback.js";
 import { params } from "./fields.js";
 import { PlansResponse } from "./subscriptions.js";
 
@@ -92,28 +78,15 @@ const AppleCallbackPayload = S.Struct({
   user: S.optional(S.fromJsonString(AppleUserPayload)),
 }).pipe(HttpApiSchema.asMultipart());
 
-export const publicErrors = [
-  BadRequestErrorSchema,
-  ForbiddenErrorSchema,
-  NotFoundErrorSchema,
-  ConflictErrorSchema,
-  TooManyRequestsErrorSchema,
-  InternalServerErrorSchema,
-  BadGatewayErrorSchema,
-  ServiceUnavailableErrorSchema,
-] as const;
-
 export const publicGroup = HttpApiGroup.make("public")
   .add(
     HttpApiEndpoint.post("contact", "/contact", {
-      error: publicErrors,
       payload: ContactPayload,
       success: SuccessResponse,
     }).middleware(Csrf),
   )
   .add(
     HttpApiEndpoint.post("feedback", "/feedback", {
-      error: publicErrors,
       payload: FeedbackPayload,
       success: SuccessResponse,
     }).middleware(Csrf),
@@ -121,34 +94,28 @@ export const publicGroup = HttpApiGroup.make("public")
   // Prices are public: the pricing page lists them before a reader signs in.
   .add(
     HttpApiEndpoint.get("subscriptionPlans", "/subscriptions/plans", {
-      error: publicErrors,
       success: PlansResponse,
     }),
   )
-  .add(HttpApiEndpoint.get("oauthGoogle", "/oauth/google", { error: publicErrors }))
-  .add(
-    HttpApiEndpoint.get("oauthGoogleCallback", "/oauth/google/callback", { error: publicErrors }),
-  )
-  .add(HttpApiEndpoint.get("oauthApple", "/oauth/apple", { error: publicErrors }))
+  .add(HttpApiEndpoint.get("oauthGoogle", "/oauth/google", {}))
+  .add(HttpApiEndpoint.get("oauthGoogleCallback", "/oauth/google/callback", {}))
+  .add(HttpApiEndpoint.get("oauthApple", "/oauth/apple", {}))
   .add(
     HttpApiEndpoint.post("oauthAppleCallback", "/oauth/apple/callback", {
-      error: publicErrors,
       payload: AppleCallbackPayload,
     }),
   )
   // Stripe's signature covers the raw body, so this endpoint declares no payload and reads the body
   // itself. It has no Csrf middleware: Stripe sends no session or CSRF header.
-  .add(HttpApiEndpoint.post("stripeWebhook", "/stripe/webhook", { error: publicErrors }))
+  .add(HttpApiEndpoint.post("stripeWebhook", "/stripe/webhook", {}))
   .add(
     HttpApiEndpoint.post("verifyEmail", "/verify-email", {
-      error: publicErrors,
       payload: TokenPayload,
       success: SuccessResponse,
     }).middleware(Csrf),
   )
   .add(
     HttpApiEndpoint.get("invitation", "/invitation/:id", {
-      error: publicErrors,
       params: params("id"),
       query: InvitationUrlParams,
       success: InvitationResponse,
@@ -156,7 +123,6 @@ export const publicGroup = HttpApiGroup.make("public")
   )
   .add(
     HttpApiEndpoint.post("acceptInvitation", "/invitation/:id/accept", {
-      error: publicErrors,
       params: params("id"),
       payload: AcceptInvitationPayload,
       success: User,

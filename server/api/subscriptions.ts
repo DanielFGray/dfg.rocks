@@ -1,15 +1,10 @@
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { Effect } from "effect";
-import { withAuthContext } from "../requestDatabase.js";
+import { withAuthContext } from "../visitor.js";
 import { Contract } from "../../shared/httpApi.js";
 import { CurrentSession } from "../../shared/api/guards.js";
 import { checkRateLimit } from "../rateLimit.js";
 import { Stripe } from "../services/stripe.js";
-import { adaptHttpApiErrors } from "../httpApiErrors.js";
-
-// Rate-limited endpoints can answer 429, which the signed-in adapter does not allow.
-const adaptSubscriptionErrors = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  adaptHttpApiErrors(effect, [400, 401, 403, 404, 409, 429, 500, 502, 503] as const);
 
 export const SubscriptionsApiGroupLive = HttpApiBuilder.group(
   Contract,
@@ -23,7 +18,7 @@ export const SubscriptionsApiGroupLive = HttpApiBuilder.group(
           return yield* Stripe.use((stripe) =>
             stripe.billingStatus(auth.user.id).pipe(withAuthContext(auth.session.id)),
           );
-        }, adaptSubscriptionErrors),
+        }),
       )
       .handle(
         "startCheckout",
@@ -38,7 +33,7 @@ export const SubscriptionsApiGroupLive = HttpApiBuilder.group(
             stripe.createCheckoutSession(auth.user.id, payload.plan, customer),
           );
           return { url };
-        }, adaptSubscriptionErrors),
+        }),
       )
       .handle(
         "openPortal",
@@ -50,6 +45,6 @@ export const SubscriptionsApiGroupLive = HttpApiBuilder.group(
           );
           const url = yield* Stripe.use((stripe) => stripe.createPortalSession(customer));
           return { url };
-        }, adaptSubscriptionErrors),
+        }),
       ),
 );

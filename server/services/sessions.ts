@@ -1,11 +1,13 @@
-import { HttpError } from "../pgErrors.js";
 import crypto from "crypto";
 import { Effect, Option, Context, Layer } from "effect";
 import * as S from "effect/Schema";
 import { sql } from "kysely";
 import { UserRole } from "../../shared/schemas.js";
-import { PgRootDB } from "../db.js";
+import { OwnerPool } from "../pools.js";
+import { runnerOn } from "@danielfgray/stompbox/db";
+import type { DB } from "../../generated/db.js";
 import type { SignedIn } from "../../shared/api/guards.js";
+import { Forbidden, Unauthorized } from "@danielfgray/stompbox/http";
 
 export const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
 
@@ -88,26 +90,16 @@ class SessionNotFoundError extends S.TaggedError<
   }
 }
 
-type LiveSessionRecord = {
-  session_id: string;
-  cookie_id: string;
-  secret_hash_hex: string;
-  user_id: string;
-  username: string;
-  name: string | null;
-  role: UserRole;
-  expires_at: Date;
-  active_student_id: string | null;
-};
-
 export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", {
   make: Effect.gen(function* () {
-    const db = yield* PgRootDB;
+    // The pool is bound here, so the session methods stay free of OwnerPool in
+    // their context: guards and handlers call them where no pool is provided.
+    const owner = runnerOn<DB, never>(Effect.succeed(yield* OwnerPool));
     const loadLiveSessionByCookieIdEffect = Effect.fnUntraced(function* (cookieId: string) {
-      const rootDb = db;
-      return yield* rootDb
-        .execute(
-          rootDb
+      const row = yield* owner.maybe(
+        LiveSessionColumns,
+        (k) =>
+          k
             .selectFrom("app_private.sessions as s")
             .innerJoin("app_public.users as u", "u.id", "s.user_id")
             .select([
@@ -122,12 +114,8 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
             ])
             .select(sql<string>`encode(${sql.ref("s.secret_hash")}, 'hex')`.as("secret_hash_hex"))
             .where("s.cookie_id", "=", cookieId),
-        )
-        .pipe(
-          Effect.head,
-          Effect.option,
-          Effect.map((row) => Option.getOrNull(row) as LiveSessionRecord | null),
-        );
+      );
+      return Option.getOrNull(row);
     });
     const validateSessionToken = Effect.fnUntraced(function* (token?: string) {
       const parsed = parseSessionToken(token);
@@ -150,8 +138,8 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
       }
 
       if (liveSession.expires_at <= new Date()) {
-        yield* db.execute(
-          db.deleteFrom("app_private.sessions").where("id", "=", liveSession.session_id),
+        yield* owner.exec((k) =>
+          k.deleteFrom("app_private.sessions").where("id", "=", liveSession.session_id),
         );
         return null;
       }
@@ -174,7 +162,7 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
     const requireSession = Effect.fnUntraced(function* (token: string | undefined) {
       const session = yield* validateSessionToken(token);
       if (!session) {
-        return yield* new HttpError({ status: 401, message: "Unauthorized" });
+        return yield* new Unauthorized({ message: "Unauthorized" });
       }
       return session;
     });
@@ -182,7 +170,7 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
     const requireAdminSession = Effect.fnUntraced(function* (token: string | undefined) {
       const session = yield* requireSession(token);
       if (session.user.role !== "admin") {
-        return yield* new HttpError({ status: 403, message: "Forbidden" });
+        return yield* new Forbidden({ message: "Forbidden", reason: "access_denied" });
       }
       return session;
     });
@@ -191,25 +179,28 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
     const requireStaffSession = Effect.fnUntraced(function* (token: string | undefined) {
       const session = yield* requireSession(token);
       if (session.user.role !== "admin" && session.user.role !== "teacher") {
-        return yield* new HttpError({ status: 403, message: "Forbidden" });
+        return yield* new Forbidden({ message: "Forbidden", reason: "access_denied" });
       }
       return session;
     });
 
     return {
       createSession: Effect.fnUntraced(function* (userId: string) {
-        const user = yield* db
-          .execute(db.selectFrom("app_public.users").select(["id"]).where("id", "=", userId))
-          .pipe(Effect.head, Effect.option);
-
-        if (Option.isNone(user)) {
-          return yield* new SessionUserNotFoundError({ userId });
-        }
+        const row = yield* owner.maybe(
+          UserIdColumns,
+          (k) =>
+            k.selectFrom("app_public.users").select(["id"]).where("id", "=", userId),
+        );
+        yield* Option.match(row, {
+          // The caller names a user it just read; a miss is a defect.
+          onNone: () => Effect.die(new SessionUserNotFoundError({ userId })),
+          onSome: Effect.succeed,
+        });
 
         const { cookieId, secret, secretHash, expiresAt } = buildToken();
 
-        yield* db.execute(
-          db.insertInto("app_private.sessions").values({
+        yield* owner.exec((k) =>
+          k.insertInto("app_private.sessions").values({
             user_id: userId,
             cookie_id: cookieId,
             secret_hash: secretHash,
@@ -222,9 +213,10 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
       issueTokenForSession: Effect.fnUntraced(function* (sessionId: string) {
         const { cookieId, secret, secretHash, expiresAt } = buildToken();
 
-        const row = yield* db
-          .execute(
-            db
+        const row = yield* owner.maybe(
+          UserIdColumns,
+          (k) =>
+            k
               .updateTable("app_private.sessions")
               .set({
                 cookie_id: cookieId,
@@ -233,12 +225,12 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
               })
               .where("id", "=", sessionId)
               .returning(["id"]),
-          )
-          .pipe(Effect.head, Effect.option);
-
-        if (Option.isNone(row)) {
-          return yield* new SessionNotFoundError({ sessionId });
-        }
+        );
+        yield* Option.match(row, {
+          // The session this call just created cannot be gone; a miss is a defect.
+          onNone: () => Effect.die(new SessionNotFoundError({ sessionId })),
+          onSome: Effect.succeed,
+        });
 
         return { token: `${cookieId}.${secret}`, expiresAt };
       }),
@@ -251,8 +243,8 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
         sessionId: string,
         studentId: string | null,
       ) {
-        yield* db.execute(
-          db
+        yield* owner.exec((k) =>
+          k
             .updateTable("app_private.sessions")
             .set({ active_student_id: studentId })
             .where("id", "=", sessionId),
@@ -260,14 +252,34 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
       }),
 
       deleteSession: Effect.fnUntraced(function* (cookieId: string) {
-        yield* db.execute(db.deleteFrom("app_private.sessions").where("cookie_id", "=", cookieId));
+        yield* owner.exec((k) =>
+          k.deleteFrom("app_private.sessions").where("cookie_id", "=", cookieId),
+        );
       }),
 
       deleteAllUserSessions: Effect.fnUntraced(function* (userId: string) {
-        yield* db.execute(db.deleteFrom("app_private.sessions").where("user_id", "=", userId));
+        yield* owner.exec((k) =>
+          k.deleteFrom("app_private.sessions").where("user_id", "=", userId),
+        );
       }),
     };
   }),
 }) {
-  static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(PgRootDB.layer));
+  static readonly layer = Layer.effect(this, this.make);
 }
+
+const LiveSessionColumns = S.Struct({
+  session_id: S.String,
+  cookie_id: S.String,
+  secret_hash_hex: S.String,
+  user_id: S.String,
+  username: S.String,
+  name: S.NullOr(S.String),
+  role: UserRole,
+  expires_at: S.Date,
+  active_student_id: S.NullOr(S.String),
+});
+
+const UserIdColumns = S.Struct({
+  id: S.String,
+});

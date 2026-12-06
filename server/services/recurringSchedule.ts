@@ -1,11 +1,11 @@
 import { sql } from "kysely";
+import type { Kysely } from "kysely";
 import { Schema, Effect, Option, Context, Layer } from "effect";
 import type { ColumnType, Generated } from "kysely";
-import type { DB } from "../../generated/db.js";
-import type { PaymentGenerationStatus } from "../../shared/schemas.js";
-import { PgRootDB, type Database } from "../db.js";
-import { RequestDatabase } from "../requestDatabase.js";
-import { HttpError } from "../pgErrors.js";
+import { ownerDb, visitorDb } from "@danielfgray/stompbox/visitor";
+import { BillingModel, LocationType, PaymentGenerationStatus } from "../../shared/schemas.js";
+import { Conflict, NotFound } from "@danielfgray/stompbox/http";
+import { Denied } from "../../shared/api/errors.js";
 
 type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
@@ -36,6 +36,8 @@ type RecurringDB = Omit<DB, "app_public.recurring_schedules" | "app_public.month
   "app_public.recurring_schedules": RecurringSchedulesTable;
   "app_public.monthly_payments": MonthlyPaymentsTable;
 };
+
+import type { DB } from "../../generated/db.js";
 
 export interface SaveRecurringScheduleInput {
   id?: string;
@@ -114,6 +116,16 @@ export function validateRecurringSchedule(input: SaveRecurringScheduleInput): st
   return errors;
 }
 
+/** This file's owner queries (the generation job); row security does not limit the owner. */
+const owner = ownerDb<RecurringDB>();
+
+/**
+ * This file's visitor queries, on the transaction `withAuthContext` provides:
+ * every request method here runs inside one request's transaction, and row
+ * security limits what it reads.
+ */
+const visitor = visitorDb<RecurringDB>();
+
 export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
   "dfg-rocks/recurringSchedule",
   {
@@ -121,22 +133,21 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
       generatePrepaidPeriod: Effect.fn("RecurringSchedule.generatePrepaidPeriod")(function* (
         job: typeof PrepaidPeriod.Type,
       ) {
-        const db = yield* PgRootDB;
         const generate = Effect.gen(function* () {
-          const payment = yield* db
-            .execute(
-              db
+          const payment = yield* owner.maybe(
+            PaymentLock,
+            (k) =>
+              k
                 .selectFrom("app_public.monthly_payments")
                 .select(["id", "generation_status"])
                 .where("student_id", "=", job.studentId)
                 .where("billing_month", "=", job.billingMonth)
                 .forUpdate(),
-            )
-            .pipe(Effect.head, Effect.option);
+          );
           if (Option.isSome(payment) && payment.value.generation_status === "generated") return;
           if (Option.isSome(payment))
-            yield* db.execute(
-              db
+            yield* owner.exec((k) =>
+              k
                 .updateTable("app_public.monthly_payments")
                 .set({
                   generation_status: "processing",
@@ -145,59 +156,62 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
                 })
                 .where("id", "=", payment.value.id),
             );
-          const schedules = yield* db.execute(
-            db
-              .selectFrom("app_public.recurring_schedules as schedule")
-              .innerJoin("app_public.student_rates as rate", "rate.id", "schedule.student_rate_id")
-              .select([
-                "schedule.id",
-                "schedule.day_of_week",
-                "schedule.local_start_time",
-                "schedule.timezone",
-                "schedule.starts_on",
-                "schedule.ends_on",
-                "rate.student_id",
-                "rate.lesson_duration_minutes",
-                "rate.location_type",
-              ])
-              .where("rate.student_id", "=", job.studentId)
-              .where("rate.billing_model", "=", "monthly_prepaid")
-              .where("schedule.active", "=", true)
-              .where(
-                "schedule.starts_on",
-                "<",
-                sql<string>`(${job.billingMonth}::date + interval '1 month')::date`,
-              )
-              .where((eb) =>
-                eb.or([
-                  eb("schedule.ends_on", "is", null),
-                  eb("schedule.ends_on", ">=", job.billingMonth),
-                ]),
-              )
-              .orderBy("schedule.id")
-              .forUpdate(["schedule", "rate"]),
+          const schedules = yield* owner.all(
+            ScheduleForGeneration,
+            (k) =>
+              k
+                .selectFrom("app_public.recurring_schedules as schedule")
+                .innerJoin("app_public.student_rates as rate", "rate.id", "schedule.student_rate_id")
+                .select([
+                  "schedule.id",
+                  "schedule.day_of_week",
+                  "schedule.local_start_time",
+                  "schedule.timezone",
+                  "schedule.starts_on",
+                  "schedule.ends_on",
+                  "rate.student_id",
+                  "rate.lesson_duration_minutes",
+                  "rate.location_type",
+                ])
+                .where("rate.student_id", "=", job.studentId)
+                .where("rate.billing_model", "=", "monthly_prepaid")
+                .where("schedule.active", "=", true)
+                .where(
+                  "schedule.starts_on",
+                  "<",
+                  sql<string>`(${job.billingMonth}::date + interval '1 month')::date`,
+                )
+                .where((eb) =>
+                  eb.or([
+                    eb("schedule.ends_on", "is", null),
+                    eb("schedule.ends_on", ">=", job.billingMonth),
+                  ]),
+                )
+                .orderBy("schedule.id")
+                .forUpdate(["schedule", "rate"]),
           );
           yield* Effect.forEach(
             schedules,
             (schedule) =>
               Effect.gen(function* () {
-                const dates = db
-                  .selectFrom(
-                    sql<{
-                      occurrence_date: string;
-                    }>`generate_series(greatest(${job.billingMonth}::date, ${schedule.starts_on}::date), least((${job.billingMonth}::date + interval '1 month - 1 day')::date, coalesce(${schedule.ends_on}::date, (${job.billingMonth}::date + interval '1 month - 1 day')::date)), interval '1 day')`.as(
-                      "occurrence_date",
-                    ),
-                  )
-                  .select(sql<string>`occurrence_date::date`.as("recurrence_date"))
-                  .where(
-                    sql<number>`extract(isodow from occurrence_date)::smallint`,
-                    "=",
-                    schedule.day_of_week,
-                  );
-                yield* db.execute(
-                  db
-                    .with("occurrences", () => dates)
+                const dates = (k: Kysely<RecurringDB>) =>
+                  k
+                    .selectFrom(
+                      sql<{
+                        occurrence_date: string;
+                      }>`generate_series(greatest(${job.billingMonth}::date, ${schedule.starts_on}::date), least((${job.billingMonth}::date + interval '1 month - 1 day')::date, coalesce(${schedule.ends_on}::date, (${job.billingMonth}::date + interval '1 month - 1 day')::date)), interval '1 day')`.as(
+                        "occurrence_date",
+                      ),
+                    )
+                    .select(sql<string>`occurrence_date::date`.as("recurrence_date"))
+                    .where(
+                      sql<number>`extract(isodow from occurrence_date)::smallint`,
+                      "=",
+                      schedule.day_of_week,
+                    );
+                yield* owner.exec((k) =>
+                  k
+                    .with("occurrences", () => dates(k))
                     .insertInto("app_public.lessons")
                     .columns([
                       "student_id",
@@ -260,8 +274,8 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
             { discard: true },
           );
           if (Option.isSome(payment))
-            yield* db.execute(
-              db
+            yield* owner.exec((k) =>
+              k
                 .updateTable("app_public.monthly_payments")
                 .set({
                   generation_status: "generated",
@@ -271,10 +285,10 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
                 .where("id", "=", payment.value.id),
             );
         });
-        yield* db.withTransaction(generate).pipe(
+        yield* owner.withTransaction(generate).pipe(
           Effect.tapError((error) =>
-            db.execute(
-              db
+            owner.exec((k) =>
+              k
                 .updateTable("app_public.monthly_payments")
                 .set({
                   generation_status: "failed",
@@ -289,18 +303,17 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
       }),
 
       listSchedules: Effect.fn("listRecurringSchedulesForStudent")(function* (studentId: string) {
-        return yield* RequestDatabase.use((baseDb) => {
-          const db = baseDb as unknown as Database<RecurringDB>;
-          return db.execute(
-            db
+        return yield* visitor.all(
+          ScheduleRow,
+          (k) =>
+            k
               .selectFrom("app_public.recurring_schedules as rs")
               .innerJoin("app_public.student_rates as sr", "sr.id", "rs.student_rate_id")
               .select(scheduleColumns)
               .where("sr.student_id", "=", studentId)
               .orderBy("rs.day_of_week")
               .orderBy("rs.local_start_time"),
-          );
-        });
+        );
       }),
 
       saveSchedule: Effect.fn("saveRecurringScheduleForStudent")(function* (values: {
@@ -315,109 +328,100 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
         };
         const validationErrors = validateRecurringSchedule(input);
         if (validationErrors.length > 0) {
-          return yield* new HttpError({ status: 400, message: validationErrors.join("; ") });
+          return yield* new Denied({ message: validationErrors.join("; ") });
         }
-        return yield* RequestDatabase.use(
-          Effect.fnUntraced(function* (baseDb) {
-            const db = baseDb as unknown as Database<RecurringDB>;
-            const rate = yield* db
-              .execute(
-                db
-                  .selectFrom("app_public.student_rates")
-                  .select(["id", "billing_model"])
-                  .where("id", "=", input.studentRateId)
-                  .where("student_id", "=", studentId),
-              )
-              .pipe(Effect.head, Effect.option);
-            const studentRate = Option.getOrNull(rate);
-            if (!studentRate) {
-              return yield* new HttpError({ status: 404, message: "Student rate not found" });
-            }
-            if (studentRate.billing_model !== "monthly_prepaid") {
-              return yield* new HttpError({
-                status: 409,
-                message: "Recurring schedules require a monthly prepaid rate",
-              });
-            }
+        const rate = yield* visitor.maybe(
+          RateColumns,
+          (k) =>
+            k
+              .selectFrom("app_public.student_rates")
+              .select(["id", "billing_model"])
+              .where("id", "=", input.studentRateId)
+              .where("student_id", "=", studentId),
+        );
+        const studentRate = Option.getOrNull(rate);
+        if (!studentRate) {
+          return yield* new NotFound({ message: "Student rate not found" });
+        }
+        if (studentRate.billing_model !== "monthly_prepaid") {
+          return yield* new Conflict({
+            message: "Recurring schedules require a monthly prepaid rate",
+            reason: "related_data",
+          });
+        }
 
-            const values = {
-              student_rate_id: input.studentRateId,
-              day_of_week: input.dayOfWeek,
-              local_start_time: input.localStartTime,
-              timezone: input.timezone,
-              starts_on: input.startsOn,
-              ends_on: input.endsOn,
-              active: input.active,
-            };
-            let scheduleId = input.id;
-            if (scheduleId) {
-              const existing = yield* db
-                .execute(
-                  db
-                    .selectFrom("app_public.recurring_schedules as rs")
-                    .innerJoin("app_public.student_rates as sr", "sr.id", "rs.student_rate_id")
-                    .select("rs.id")
-                    .where("rs.id", "=", scheduleId)
-                    .where("sr.student_id", "=", studentId),
-                )
-                .pipe(Effect.head, Effect.option);
-              if (Option.isNone(existing)) {
-                return yield* new HttpError({
-                  status: 404,
-                  message: "Recurring schedule not found",
-                });
-              }
-              yield* db.execute(
-                db
-                  .updateTable("app_public.recurring_schedules")
-                  .set(values)
-                  .where("id", "=", scheduleId),
-              );
-            } else {
-              const inserted = yield* db
-                .execute(
-                  db.insertInto("app_public.recurring_schedules").values(values).returning("id"),
-                )
-                .pipe(Effect.head);
-              scheduleId = inserted.id;
-            }
-            return yield* db
-              .execute(
-                db
-                  .selectFrom("app_public.recurring_schedules as rs")
-                  .innerJoin("app_public.student_rates as sr", "sr.id", "rs.student_rate_id")
-                  .select(scheduleColumns)
-                  .where("rs.id", "=", scheduleId),
-              )
-              .pipe(Effect.head);
-          }),
+        const scheduleValues = {
+          student_rate_id: input.studentRateId,
+          day_of_week: input.dayOfWeek,
+          local_start_time: input.localStartTime,
+          timezone: input.timezone,
+          starts_on: input.startsOn,
+          ends_on: input.endsOn,
+          active: input.active,
+        };
+        let scheduleId = input.id;
+        if (scheduleId !== undefined) {
+          const id = scheduleId;
+          const existing = yield* visitor.maybe(
+            ScheduleIdColumns,
+            (k) =>
+              k
+                .selectFrom("app_public.recurring_schedules as rs")
+                .innerJoin("app_public.student_rates as sr", "sr.id", "rs.student_rate_id")
+                .select("rs.id")
+                .where("rs.id", "=", id)
+                .where("sr.student_id", "=", studentId),
+          );
+          if (Option.isNone(existing)) {
+            return yield* new NotFound({ message: "Recurring schedule not found" });
+          }
+          yield* visitor.exec((k) =>
+            k
+              .updateTable("app_public.recurring_schedules")
+              .set(scheduleValues)
+              .where("id", "=", id),
+          );
+        } else {
+          const inserted = yield* visitor.one(
+            ScheduleIdColumns,
+            (k) =>
+              k.insertInto("app_public.recurring_schedules").values(scheduleValues).returning("id"),
+          );
+          scheduleId = inserted.id;
+        }
+        return yield* visitor.one(
+          ScheduleRow,
+          (k) =>
+            k
+              .selectFrom("app_public.recurring_schedules as rs")
+              .innerJoin("app_public.student_rates as sr", "sr.id", "rs.student_rate_id")
+              .select(scheduleColumns)
+              .where("rs.id", "=", scheduleId),
         );
       }),
 
       listPayments: Effect.fn("listMonthlyPaymentsForStudent")(function* (studentId: string) {
-        return yield* RequestDatabase.use((baseDb) => {
-          const db = baseDb as unknown as Database<RecurringDB>;
-          return db.execute(
-            db
+        return yield* visitor.all(
+          PaymentRow,
+          (k) =>
+            k
               .selectFrom("app_public.monthly_payments")
               .select(paymentColumns)
               .where("student_id", "=", studentId)
               .orderBy("billing_month", "desc"),
-          );
-        });
+        );
       }),
 
       listMonth: Effect.fn("listMonthlyPaymentStatus")(function* (billingMonth: string) {
         if (!isFirstOfMonth(billingMonth)) {
-          return yield* new HttpError({
-            status: 400,
+          return yield* new Denied({
             message: "month must be the first day of a month (YYYY-MM-01)",
           });
         }
-        const rows = yield* RequestDatabase.use((baseDb) => {
-          const db = baseDb as unknown as Database<RecurringDB>;
-          return db.execute(
-            db
+        const rows = yield* visitor.all(
+          MonthListRow,
+          (k) =>
+            k
               .selectFrom("app_public.users as u")
               .leftJoin("app_public.monthly_payments as mp", (join) =>
                 join.onRef("mp.student_id", "=", "u.id").on("mp.billing_month", "=", billingMonth),
@@ -438,14 +442,13 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
               // A recorded payment keeps its student listed after the schedule ends.
               .where((eb) =>
                 eb.or([
-                  eb("u.id", "in", monthlyPrepaidStudents(db, billingMonth)),
+                  eb("u.id", "in", monthlyPrepaidStudents(k, billingMonth)),
                   eb("mp.id", "is not", null),
                 ]),
               )
               .orderBy("u.name")
               .orderBy("u.username"),
-          );
-        });
+        );
         return rows.map(({ student_id, name, username, ...mp }) => ({
           student_id,
           student_name: name ?? username,
@@ -472,120 +475,105 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
         input: RecordMonthlyPaymentInput,
       ) {
         if (!isFirstOfMonth(input.billingMonth)) {
-          return yield* new HttpError({
-            status: 400,
+          return yield* new Denied({
             message: "billing_month must be the first day of a month (YYYY-MM-01)",
           });
         }
         if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
-          return yield* new HttpError({
-            status: 400,
-            message: "amount_cents must be a positive integer",
-          });
+          return yield* new Denied({ message: "amount_cents must be a positive integer" });
         }
         if (Number.isNaN(input.paidAt.getTime())) {
-          return yield* new HttpError({
-            status: 400,
-            message: "paid_at must be a valid timestamp",
+          return yield* new Denied({ message: "paid_at must be a valid timestamp" });
+        }
+
+        const eligible = yield* visitor.maybe(
+          StudentIdRow,
+          (k) =>
+            monthlyPrepaidStudents(k, input.billingMonth)
+              .where("sr.student_id", "=", input.studentId)
+              .limit(1),
+        );
+        if (Option.isNone(eligible)) {
+          return yield* new Conflict({
+            message:
+              "Student has no active monthly prepaid recurring schedule for this billing month",
+            reason: "related_data",
           });
         }
 
-        return yield* RequestDatabase.use(
-          Effect.fnUntraced(function* (baseDb) {
-            const db = baseDb as unknown as Database<RecurringDB>;
-            const eligible = yield* db
-              .execute(
-                monthlyPrepaidStudents(db, input.billingMonth)
-                  .where("sr.student_id", "=", input.studentId)
-                  .limit(1),
-              )
-              .pipe(Effect.head, Effect.option);
-            if (Option.isNone(eligible)) {
-              return yield* new HttpError({
-                status: 409,
-                message:
-                  "Student has no active monthly prepaid recurring schedule for this billing month",
-              });
-            }
+        const inserted = yield* visitor.maybe(
+          PaymentRow,
+          (k) =>
+            k
+              .insertInto("app_public.monthly_payments")
+              .values({
+                student_id: input.studentId,
+                billing_month: input.billingMonth,
+                amount_cents: input.amountCents,
+                paid_at: input.paidAt,
+                notes: input.notes,
+                generation_status: "pending",
+                generation_error: null,
+                generated_at: null,
+              })
+              .onConflict((oc) => oc.columns(["student_id", "billing_month"]).doNothing())
+              .returning(paymentColumns),
+        );
 
-            const inserted = yield* db
-              .execute(
-                db
-                  .insertInto("app_public.monthly_payments")
-                  .values({
-                    student_id: input.studentId,
-                    billing_month: input.billingMonth,
-                    amount_cents: input.amountCents,
-                    paid_at: input.paidAt,
-                    notes: input.notes,
+        let payment: typeof PaymentRow.Type;
+        let shouldEnqueue = false;
+        if (Option.isSome(inserted)) {
+          payment = inserted.value;
+          shouldEnqueue = true;
+        } else {
+          payment = yield* visitor.one(
+            PaymentRow,
+            (k) =>
+              k
+                .selectFrom("app_public.monthly_payments")
+                .select(paymentColumns)
+                .where("student_id", "=", input.studentId)
+                .where("billing_month", "=", input.billingMonth)
+                .forUpdate(),
+          );
+          if (
+            payment.amount_cents !== input.amountCents ||
+            payment.paid_at.getTime() !== input.paidAt.getTime() ||
+            (payment.notes ?? null) !== input.notes
+          ) {
+            return yield* new Conflict({
+              message: "A payment already exists for this month with different immutable details",
+              reason: "already_exists",
+            });
+          }
+          if (payment.generation_status === "failed") {
+            payment = yield* visitor.one(
+              PaymentRow,
+              (k) =>
+                k
+                  .updateTable("app_public.monthly_payments")
+                  .set({
                     generation_status: "pending",
                     generation_error: null,
                     generated_at: null,
                   })
-                  .onConflict((oc) => oc.columns(["student_id", "billing_month"]).doNothing())
+                  .where("id", "=", payment.id)
                   .returning(paymentColumns),
-              )
-              .pipe(Effect.head, Effect.option);
+            );
+            shouldEnqueue = true;
+          }
+        }
 
-            let payment;
-            let shouldEnqueue = false;
-            if (Option.isSome(inserted)) {
-              payment = inserted.value;
-              shouldEnqueue = true;
-            } else {
-              payment = yield* db
-                .execute(
-                  db
-                    .selectFrom("app_public.monthly_payments")
-                    .select(paymentColumns)
-                    .where("student_id", "=", input.studentId)
-                    .where("billing_month", "=", input.billingMonth)
-                    .forUpdate(),
-                )
-                .pipe(Effect.head);
-              if (
-                payment.amount_cents !== input.amountCents ||
-                payment.paid_at.getTime() !== input.paidAt.getTime() ||
-                (payment.notes ?? null) !== input.notes
-              ) {
-                return yield* new HttpError({
-                  status: 409,
-                  message:
-                    "A payment already exists for this month with different immutable details",
-                });
-              }
-              if (payment.generation_status === "failed") {
-                payment = yield* db
-                  .execute(
-                    db
-                      .updateTable("app_public.monthly_payments")
-                      .set({
-                        generation_status: "pending",
-                        generation_error: null,
-                        generated_at: null,
-                      })
-                      .where("id", "=", payment.id)
-                      .returning(paymentColumns),
-                  )
-                  .pipe(Effect.head);
-                shouldEnqueue = true;
-              }
-            }
-
-            if (shouldEnqueue) {
-              yield* db.execute(
-                db.selectNoFrom((eb) =>
-                  eb
-                    .fn<unknown>("app_public.enqueue_prepaid_lesson_generation", [
-                      eb.val(payment.id),
-                    ])
-                    .as("add_job"),
-                ),
-              );
-            }
-            return payment;
-          }),
-        );
+        if (shouldEnqueue) {
+          yield* visitor.exec((k) =>
+            k.selectNoFrom((eb) =>
+              eb
+                .fn<unknown>("app_public.enqueue_prepaid_lesson_generation", [eb.val(payment.id)])
+                .as("add_job"),
+            ),
+          );
+        }
+        return payment;
       }),
     }),
   },
@@ -599,7 +587,7 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
  * and listing the month both use this rule, so the list never shows a student
  * whose payment the API would refuse.
  */
-function monthlyPrepaidStudents(db: Database<RecurringDB>, billingMonth: string) {
+function monthlyPrepaidStudents(db: Kysely<RecurringDB>, billingMonth: string) {
   const nextMonth = new Date(`${billingMonth}T00:00:00.000Z`);
   nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
   const lastDay = new Date(nextMonth.getTime() - 86_400_000).toISOString().slice(0, 10);
@@ -616,4 +604,72 @@ function monthlyPrepaidStudents(db: Database<RecurringDB>, billingMonth: string)
 export const PrepaidPeriod = Schema.Struct({
   studentId: Schema.NonEmptyString,
   billingMonth: Schema.NonEmptyString,
+});
+
+const PaymentLock = Schema.Struct({
+  id: Schema.String,
+  generation_status: PaymentGenerationStatus,
+});
+
+const ScheduleForGeneration = Schema.Struct({
+  id: Schema.String,
+  day_of_week: Schema.Finite,
+  local_start_time: Schema.String,
+  timezone: Schema.String,
+  starts_on: Schema.String,
+  ends_on: Schema.NullOr(Schema.String),
+  student_id: Schema.String,
+  lesson_duration_minutes: Schema.Finite,
+  location_type: LocationType,
+});
+
+const ScheduleRow = Schema.Struct({
+  id: Schema.String,
+  student_rate_id: Schema.String,
+  student_id: Schema.String,
+  day_of_week: Schema.Finite,
+  local_start_time: Schema.String,
+  timezone: Schema.String,
+  starts_on: Schema.String,
+  ends_on: Schema.NullOr(Schema.String),
+  active: Schema.Boolean,
+});
+
+const RateColumns = Schema.Struct({
+  id: Schema.String,
+  billing_model: BillingModel,
+});
+
+const ScheduleIdColumns = Schema.Struct({
+  id: Schema.String,
+});
+
+const StudentIdRow = Schema.Struct({
+  student_id: Schema.String,
+});
+
+const PaymentRow = Schema.Struct({
+  id: Schema.String,
+  student_id: Schema.String,
+  billing_month: Schema.String,
+  amount_cents: Schema.Finite,
+  paid_at: Schema.Date,
+  notes: Schema.NullOr(Schema.String),
+  generation_status: PaymentGenerationStatus,
+  generation_error: Schema.NullOr(Schema.String),
+  generated_at: Schema.NullOr(Schema.Date),
+});
+
+const MonthListRow = Schema.Struct({
+  student_id: Schema.String,
+  name: Schema.NullOr(Schema.String),
+  username: Schema.String,
+  id: Schema.NullOr(Schema.String),
+  billing_month: Schema.NullOr(Schema.String),
+  amount_cents: Schema.NullOr(Schema.Finite),
+  paid_at: Schema.NullOr(Schema.Date),
+  notes: Schema.NullOr(Schema.String),
+  generation_status: Schema.NullOr(PaymentGenerationStatus),
+  generation_error: Schema.NullOr(Schema.String),
+  generated_at: Schema.NullOr(Schema.Date),
 });

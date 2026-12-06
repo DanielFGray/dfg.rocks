@@ -4,7 +4,6 @@ import { Session } from "./guards.js";
 import { Schema as S } from "effect";
 import { Message, SuccessResponse } from "../schemas.js";
 import { params } from "./fields.js";
-import { signedInErrors } from "../httpApiErrors.js";
 
 const MessageListQuery = S.Struct({
   limit: S.optional(S.FiniteFromString),
@@ -24,21 +23,18 @@ const MarkMessageReadPayload = S.Struct({
 export const messagesGroup = HttpApiGroup.make("messages")
   .add(
     HttpApiEndpoint.get("messages", "/messages", {
-      error: signedInErrors,
       query: MessageListQuery,
       success: S.Array(Message),
     }),
   )
   .add(
     HttpApiEndpoint.post("createMessage", "/messages", {
-      error: signedInErrors,
       payload: CreateMessagePayload,
       success: Message,
     }),
   )
   .add(
     HttpApiEndpoint.patch("markMessageRead", "/messages/:id", {
-      error: signedInErrors,
       params: params("id"),
       payload: MarkMessageReadPayload,
       success: SuccessResponse,

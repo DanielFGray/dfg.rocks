@@ -4,7 +4,6 @@ import { Admin, Csrf, Session } from "./guards.js";
 import { Schema as S } from "effect";
 import { BillingModel, LocationType, StudentRate } from "../schemas.js";
 import { params } from "./fields.js";
-import { adminErrors } from "../httpApiErrors.js";
 
 export const SaveStudentRatePayload = S.Struct({
   student_id: S.String,
@@ -23,14 +22,12 @@ export const StudentRatesQuery = S.Struct({
 export const studentsAdminGroup = HttpApiGroup.make("studentsAdmin")
   .add(
     HttpApiEndpoint.post("saveStudentRate", "/student-rates", {
-      error: adminErrors,
       payload: SaveStudentRatePayload,
       success: StudentRate,
     }),
   )
   .add(
     HttpApiEndpoint.get("studentRates", "/student-rates/:studentId", {
-      error: adminErrors,
       params: params("studentId"),
       query: StudentRatesQuery,
       success: S.Array(StudentRate),

@@ -3,15 +3,14 @@ import { it, expect, describe, beforeAll, afterAll } from "@effect/vitest";
 import * as FileSystem from "effect/FileSystem";
 import { Effect, Layer } from "effect";
 import pg from "pg";
-import { PgAuthDB, PgRootDB } from "../db.js";
+import { databaseLayer } from "../databaseLayer.js";
 import { BillingLedger } from "../services/billingLedger.js";
 import { FamilyBilling } from "../services/familyBilling.js";
-import { withAuthContext } from "../requestDatabase.js";
+import { withAuthContext } from "../visitor.js";
 import { Pdf } from "../services/pdf.js";
 
 const familyBillingTestLayer = Layer.mergeAll(
-  PgRootDB.layer,
-  PgAuthDB.layer,
+  databaseLayer,
   BillingLedger.layer,
   Pdf.layer,
   FamilyBilling.layer.pipe(Layer.provide(Layer.mergeAll(Pdf.layer, BillingLedger.layer))),

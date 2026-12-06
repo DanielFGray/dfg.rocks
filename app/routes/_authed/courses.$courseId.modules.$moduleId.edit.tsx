@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Effect } from "effect";
-import { withAuthContext } from "../../../server/requestDatabase.js";
+import { withAuthContext } from "../../../server/visitor.js";
 import * as Result from "effect/Result";
 import * as S from "effect/Schema";
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
@@ -56,9 +56,7 @@ export const Route = createFileRoute("/_authed/courses/$courseId/modules/$module
   head: () => ({ meta: [{ title: "Edit Module | DFG Portal" }] }),
   loader: ({ params }) => getModuleEditPageData({ data: { courseId: params.courseId } }),
   component: ModuleEditPage,
-  pendingComponent: () => (
-    <div className="pt-20 text-center text-muted">Loading...</div>
-  ),
+  pendingComponent: () => <div className="pt-20 text-center text-muted">Loading...</div>,
 });
 
 function ModuleEditPage() {
@@ -138,9 +136,7 @@ function ModuleEditPage() {
         />
 
         <div>
-          <label className="mb-2 block text-sm font-medium text-primary">
-            Content
-          </label>
+          <label className="mb-2 block text-sm font-medium text-primary">Content</label>
           <ModuleEditor
             content={mod.content ?? null}
             onChange={handleContentChange}

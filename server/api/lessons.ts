@@ -1,15 +1,15 @@
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import { Effect } from "effect";
-import { withAuthContext } from "../requestDatabase.js";
+import { Effect, Option, Schema as S } from "effect";
+import { withAuthContext } from "../visitor.js";
 import { Contract } from "../../shared/httpApi.js";
 import { CurrentSession } from "../../shared/api/guards.js";
 import { serializeLesson, serializeLessonNote } from "../../shared/responseMappers.js";
-import { HttpError } from "../pgErrors.js";
 import { Lessons } from "../services/lessons.js";
 import { GoogleCalendar } from "../services/googleCalendar.js";
 import { resolveEffectiveStudent } from "../services/sessions.js";
 import { LessonPolicy } from "../services/lessonPolicy.js";
-import { adaptSignedInErrors, adaptAdminErrors } from "../httpApiErrors.js";
+import { NotFound } from "@danielfgray/stompbox/http";
+import { Denied } from "../../shared/api/errors.js";
 
 export const LessonsApiGroupLive = HttpApiBuilder.group(Contract, "lessons", (handlers) =>
   handlers
@@ -34,7 +34,7 @@ export const LessonsApiGroupLive = HttpApiBuilder.group(Contract, "lessons", (ha
             .pipe(withAuthContext(auth.session.id)),
         );
         return rows.map((row) => serializeLesson(row));
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "myLessonCancellationPolicy",
@@ -49,7 +49,7 @@ export const LessonsApiGroupLive = HttpApiBuilder.group(Contract, "lessons", (ha
             })
             .pipe(withAuthContext(auth.session.id)),
         );
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "cancelMyLesson",
@@ -66,7 +66,7 @@ export const LessonsApiGroupLive = HttpApiBuilder.group(Contract, "lessons", (ha
             .pipe(withAuthContext(auth.session.id)),
         );
         return serializeLesson(lesson);
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "rescheduleMyLesson",
@@ -83,7 +83,7 @@ export const LessonsApiGroupLive = HttpApiBuilder.group(Contract, "lessons", (ha
             .pipe(withAuthContext(auth.session.id)),
         );
         return serializeLesson(lesson);
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "myLessonNotesList",
@@ -104,15 +104,17 @@ export const LessonsApiGroupLive = HttpApiBuilder.group(Contract, "lessons", (ha
         );
         return rows.map((row) => ({
           ...row,
-          material_ids: row.material_ids ?? null,
+          material_ids: Option.getOrNull(
+            S.decodeUnknownOption(S.NullOr(S.Array(S.String)))(row.material_ids),
+          ),
         }));
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "availableSlots",
       Effect.fnUntraced(function* ({ query }) {
         if (!query.date) {
-          return yield* new HttpError({ status: 400, message: "Missing date" });
+          return yield* new Denied({ message: "Missing date" });
         }
         return yield* GoogleCalendar.use((googleCalendarService) =>
           googleCalendarService.getAvailableSlots({
@@ -121,7 +123,7 @@ export const LessonsApiGroupLive = HttpApiBuilder.group(Contract, "lessons", (ha
             duration: query.duration ?? 60,
           }),
         );
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "bookLesson",
@@ -140,7 +142,7 @@ export const LessonsApiGroupLive = HttpApiBuilder.group(Contract, "lessons", (ha
             .pipe(withAuthContext(auth.session.id)),
         );
         return serializeLesson(lesson);
-      }, adaptSignedInErrors),
+      }),
     ),
 );
 
@@ -162,7 +164,7 @@ export const LessonsAdminApiGroupLive = HttpApiBuilder.group(Contract, "lessonsA
             .pipe(withAuthContext(auth.session.id)),
         );
         return serializeLesson(lesson);
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "updateLesson",
@@ -178,10 +180,10 @@ export const LessonsAdminApiGroupLive = HttpApiBuilder.group(Contract, "lessonsA
             .pipe(withAuthContext(auth.session.id)),
         );
         if (!lesson) {
-          return yield* new HttpError({ status: 404, message: "Lesson not found" });
+          return yield* new NotFound({ message: "Lesson not found" });
         }
         return serializeLesson(lesson);
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "deleteLesson",
@@ -192,10 +194,10 @@ export const LessonsAdminApiGroupLive = HttpApiBuilder.group(Contract, "lessonsA
           lessonService.deleteLesson(params.id).pipe(withAuthContext(auth.session.id)),
         );
         if (!lesson) {
-          return yield* new HttpError({ status: 404, message: "Lesson not found" });
+          return yield* new NotFound({ message: "Lesson not found" });
         }
         return { success: true as const };
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "cancelLesson",
@@ -207,7 +209,7 @@ export const LessonsAdminApiGroupLive = HttpApiBuilder.group(Contract, "lessonsA
             .pipe(withAuthContext(auth.session.id)),
         );
         return serializeLesson(lesson);
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "completeLesson",
@@ -217,7 +219,7 @@ export const LessonsAdminApiGroupLive = HttpApiBuilder.group(Contract, "lessonsA
           lessonService.completeLesson(params.id).pipe(withAuthContext(auth.session.id)),
         );
         return serializeLesson(lesson);
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "lessons",
@@ -236,7 +238,7 @@ export const LessonsAdminApiGroupLive = HttpApiBuilder.group(Contract, "lessonsA
             .pipe(withAuthContext(auth.session.id)),
         );
         return lessons.map(serializeLesson);
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "saveLessonNote",
@@ -255,7 +257,7 @@ export const LessonsAdminApiGroupLive = HttpApiBuilder.group(Contract, "lessonsA
             .pipe(withAuthContext(auth.session.id)),
         );
         return serializeLessonNote(note);
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "lessonNote",
@@ -266,10 +268,10 @@ export const LessonsAdminApiGroupLive = HttpApiBuilder.group(Contract, "lessonsA
           lessonService.getLessonNote(params.id).pipe(withAuthContext(auth.session.id)),
         );
         if (!note) {
-          return yield* new HttpError({ status: 404, message: "Lesson note not found" });
+          return yield* new NotFound({ message: "Lesson note not found" });
         }
         return serializeLessonNote(note);
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "publishLessonNote",
@@ -280,10 +282,10 @@ export const LessonsAdminApiGroupLive = HttpApiBuilder.group(Contract, "lessonsA
           lessonService.publishLessonNote(params.id).pipe(withAuthContext(auth.session.id)),
         );
         if (!note) {
-          return yield* new HttpError({ status: 404, message: "Lesson note not found" });
+          return yield* new NotFound({ message: "Lesson note not found" });
         }
         return serializeLessonNote(note);
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "workingHours",
@@ -291,13 +293,13 @@ export const LessonsAdminApiGroupLive = HttpApiBuilder.group(Contract, "lessonsA
         return yield* GoogleCalendar.use((googleCalendarService) =>
           googleCalendarService.getWorkingHours(),
         );
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "cancellationPolicySettings",
       Effect.fnUntraced(function* () {
         return yield* LessonPolicy.use((lessonPolicyService) => lessonPolicyService.getSettings());
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "saveCancellationPolicySettings",
@@ -305,7 +307,7 @@ export const LessonsAdminApiGroupLive = HttpApiBuilder.group(Contract, "lessonsA
         return yield* LessonPolicy.use((lessonPolicyService) =>
           lessonPolicyService.saveSettings(payload),
         );
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "saveWorkingHours",
@@ -314,6 +316,6 @@ export const LessonsAdminApiGroupLive = HttpApiBuilder.group(Contract, "lessonsA
           googleCalendarService.setWorkingHours(payload),
         );
         return { success: true as const };
-      }, adaptAdminErrors),
+      }),
     ),
 );

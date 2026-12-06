@@ -1,5 +1,5 @@
 import { Effect, Schema as S } from "effect";
-import { withAuthContext } from "../../../server/requestDatabase.js";
+import { withAuthContext } from "../../../server/visitor.js";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
@@ -82,9 +82,7 @@ export const Route = createFileRoute("/_authed/assignments/$materialId")({
   head: () => ({ meta: [{ title: "Assignment | DFG Portal" }] }),
   component: AssignmentDetailPage,
   pendingComponent: () => (
-    <main className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 text-muted md:px-8">
-      Loading...
-    </main>
+    <main className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 text-muted md:px-8">Loading...</main>
   ),
 });
 

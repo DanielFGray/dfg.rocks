@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { withAuthContext } from "../../../server/requestDatabase.js";
+import { withAuthContext } from "../../../server/visitor.js";
 import { useState } from "react";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { requireAdmin } from "../../lib/adminRoute.js";
@@ -11,7 +11,7 @@ import { api } from "../../lib/api.js";
 import type { Submission } from "../../../shared/schemas.js";
 import { runServerEffect } from "../../lib/serverEffect.js";
 import { Practice } from "../../../server/services/practice.js";
-import { HttpError } from "../../../server/pgErrors.js";
+import { Forbidden } from "@danielfgray/stompbox/http";
 import { Button } from "../../components/ui/Button.js";
 import { EmptyState } from "../../components/ui/EmptyState.js";
 import { Main } from "../../components/ui/Container.js";
@@ -26,7 +26,7 @@ const getSubmissionsPageData = createServerFn({ method: "GET" }).handler(() =>
       const token = getCookie("session");
       const session = yield* Sessions.use((sessions) => sessions.requireSession(token));
       if (session.user.role !== "admin") {
-        throw new HttpError({ status: 403, message: "Forbidden" });
+        throw new Forbidden({ message: "Forbidden", reason: "access_denied" });
       }
       return yield* Practice.use((practiceService) =>
         Effect.all({

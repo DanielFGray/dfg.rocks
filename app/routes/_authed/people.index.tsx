@@ -1,6 +1,6 @@
 import { useState, useMemo } from "react";
 import { Effect } from "effect";
-import { withAuthContext } from "../../../server/requestDatabase.js";
+import { withAuthContext } from "../../../server/visitor.js";
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { requireStaff } from "../../lib/adminRoute.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
@@ -194,15 +194,9 @@ function PeoplePage() {
                   >
                     {p.name ?? p.username}
                   </Link>
-                  <span className="ml-3 text-sm text-muted">
-                    @{p.username}
-                  </span>
-                  <span className="ml-3 text-sm text-muted/60">
-                    {p.email}
-                  </span>
-                  <span className="ml-3 text-xs tracking-wide text-muted uppercase">
-                    {p.role}
-                  </span>
+                  <span className="ml-3 text-sm text-muted">@{p.username}</span>
+                  <span className="ml-3 text-sm text-muted/60">{p.email}</span>
+                  <span className="ml-3 text-xs tracking-wide text-muted uppercase">{p.role}</span>
                 </div>
                 <Link
                   to="/people/$id"

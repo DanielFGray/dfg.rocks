@@ -14,7 +14,7 @@ import { Effect, Layer, Option, Schedule, Stream } from "effect";
 import pg from "pg";
 import { runWorkerJob } from "../../worker/test/jobs.js";
 import { Storage } from "../services/storage.js";
-import { withAuthContext } from "../requestDatabase.js";
+import { withAuthContext } from "../visitor.js";
 import type { MonthlyPaymentStatus } from "../../shared/schemas.js";
 
 let testDb: pg.Pool;
@@ -466,7 +466,8 @@ describe("DFG Portal API", () => {
       );
       expect(googleCallback.status).toBe(400);
       expect(yield* resJson(googleCallback)).toEqual({
-        error: "Invalid or expired Google OAuth state",
+        _tag: "Denied",
+        message: "Invalid or expired Google OAuth state",
       });
 
       const appleStart = yield* reqEffect("GET", "/api/oauth/apple?redirect=%2Fdashboard");
@@ -493,7 +494,8 @@ describe("DFG Portal API", () => {
       });
       expect(appleCallback.status).toBe(400);
       expect(yield* resJson(appleCallback)).toEqual({
-        error: "Invalid or expired Apple OAuth state",
+        _tag: "Denied",
+        message: "Invalid or expired Apple OAuth state",
       });
     }),
   );
@@ -577,9 +579,10 @@ describe("DFG Portal API", () => {
         { cookie: adminCookie },
       );
       expect(missingDownload.status).toBe(500);
-      expect(yield* resJson(missingDownload)).toEqual({
-        error: "Internal Server Error",
-      });
+      const missingBody = yield* resJson(missingDownload);
+      expect(missingBody._tag).toBe("InternalError");
+      expect(missingBody.message).toBe("Something went wrong on our side.");
+      expect(typeof missingBody.traceId).toBe("string");
 
       const secondUpload = yield* uploadMaterial(
         "Conflicting Title",
@@ -634,7 +637,7 @@ describe("DFG Portal API", () => {
         cookie: studentCookie,
       });
       expect(download.status).toBe(404);
-      expect(yield* resJson(download)).toEqual({ error: "Material not found" });
+      expect(yield* resJson(download)).toEqual({ _tag: "NotFound", message: "Material not found" });
 
       // The admin gets the same material, so the 404 above comes from the reader's access rule
       // and not from a material that does not exist.
@@ -1596,7 +1599,9 @@ describe("DFG Portal API", () => {
       });
       expect(remove.status).toBe(409);
       expect(yield* resJson(remove)).toEqual({
-        error: "A family needs a parent as its billing contact before it can have students",
+        _tag: "Conflict",
+        message: "A family needs a parent as its billing contact before it can have students",
+        reason: "related_data",
       });
     }),
   );

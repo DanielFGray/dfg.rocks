@@ -13,8 +13,11 @@ import {
 } from "effect";
 import { ConnectionError, SqlError } from "effect/sql/SqlError";
 import { sql } from "kysely";
+import * as S from "effect/Schema";
 import pg from "pg";
-import { PgRootDB } from "../db.js";
+import { OwnerPool } from "../pools.js";
+import { runnerOn } from "@danielfgray/stompbox/db";
+import type { DB } from "../../generated/db.js";
 type QueryKey = readonly string[];
 
 /** A change one signed-in user should see: the client refetches `queryKeys`. */
@@ -65,10 +68,13 @@ function dedupe(values: Iterable<string>): string[] {
   return [...new Set([...values].filter((value) => value.length > 0))];
 }
 
+
 export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", {
   make: Effect.gen(function* () {
+    // The pool is bound here, so the service's methods stay free of
+    // OwnerPool in their context: handlers call them where no pool is provided.
+    const owner = runnerOn<DB, never>(Effect.succeed(yield* OwnerPool));
     const databaseUrl = yield* Config.Redacted("DATABASE_URL");
-    const db = yield* PgRootDB;
     const hub = yield* PubSub.unbounded<RealtimeMessage>();
 
     let staffCache: { ids: string[]; expiresAt: number } | null = null;
@@ -79,11 +85,13 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
         return staffCache.ids;
       }
 
-      const rows = yield* db.execute(
-        db
-          .selectFrom("app_public.users")
-          .select("id")
-          .where((eb) => eb.or([eb("role", "=", "admin"), eb("role", "=", "teacher")])),
+      const rows = yield* owner.all(
+        StaffIdColumns,
+        (k) =>
+          k
+            .selectFrom("app_public.users")
+            .select("id")
+            .where((eb) => eb.or([eb("role", "=", "admin"), eb("role", "=", "teacher")])),
       );
 
       const ids = rows.map((row) => row.id);
@@ -99,17 +107,20 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
       const familyIds =
         userIds.length === 0
           ? []
-          : (yield* db.execute(
-              db
-                .selectFrom("app_public.family_memberships as fm_source")
-                .innerJoin(
-                  "app_public.family_memberships as fm_related",
-                  "fm_related.family_id",
-                  "fm_source.family_id",
-                )
-                .select("fm_related.user_id")
-                .where("fm_source.user_id", "in", userIds),
-            )).map((row) => row.user_id);
+          : (yield* owner.all(
+              UserIdColumns,
+              (k) =>
+                k
+                  .selectFrom("app_public.family_memberships as fm_source")
+                  .innerJoin(
+                    "app_public.family_memberships as fm_related",
+                    "fm_related.family_id",
+                    "fm_source.family_id",
+                  )
+                  .select("fm_related.user_id")
+                  .where("fm_source.user_id", "in", userIds),
+              )
+            ).map((row) => row.user_id);
 
       const staffIds = options.includeStaff ? yield* getStaffIds() : [];
       return dedupe([...userIds, ...familyIds, ...staffIds]);
@@ -119,11 +130,13 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
       expandUserIds([studentId], { includeStaff: true });
 
     const usersForCourse = Effect.fnUntraced(function* (courseId: string) {
-      const rows = yield* db.execute(
-        db
-          .selectFrom("app_public.enrollments")
-          .select("student_id")
-          .where("course_id", "=", courseId),
+      const rows = yield* owner.all(
+        StudentIdColumns,
+        (k) =>
+          k
+            .selectFrom("app_public.enrollments")
+            .select("student_id")
+            .where("course_id", "=", courseId),
       );
 
       return yield* expandUserIds(
@@ -133,13 +146,15 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
     });
 
     const usersForModule = Effect.fnUntraced(function* (moduleId: string) {
-      const rows = yield* db.execute(
-        db
-          .selectFrom("app_public.module_materials as mm")
-          .innerJoin("app_public.modules as m", "m.id", "mm.module_id")
-          .innerJoin("app_public.enrollments as e", "e.course_id", "m.course_id")
-          .select("e.student_id")
-          .where("mm.module_id", "=", moduleId),
+      const rows = yield* owner.all(
+        StudentIdColumns,
+        (k) =>
+          k
+            .selectFrom("app_public.module_materials as mm")
+            .innerJoin("app_public.modules as m", "m.id", "mm.module_id")
+            .innerJoin("app_public.enrollments as e", "e.course_id", "m.course_id")
+            .select("e.student_id")
+            .where("mm.module_id", "=", moduleId),
       );
 
       return yield* expandUserIds(
@@ -149,19 +164,21 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
     });
 
     const usersForMaterial = Effect.fnUntraced(function* (materialId: string) {
-      const rows = yield* db.execute(
-        db
-          .selectFrom("app_public.student_materials")
-          .select("student_id")
-          .where("material_id", "=", materialId)
-          .union(
-            db
-              .selectFrom("app_public.module_materials as mm")
-              .innerJoin("app_public.modules as m", "m.id", "mm.module_id")
-              .innerJoin("app_public.enrollments as e", "e.course_id", "m.course_id")
-              .select("e.student_id")
-              .where("mm.material_id", "=", materialId),
-          ),
+      const rows = yield* owner.all(
+        StudentIdColumns,
+        (k) =>
+          k
+            .selectFrom("app_public.student_materials")
+            .select("student_id")
+            .where("material_id", "=", materialId)
+            .union(
+              k
+                .selectFrom("app_public.module_materials as mm")
+                .innerJoin("app_public.modules as m", "m.id", "mm.module_id")
+                .innerJoin("app_public.enrollments as e", "e.course_id", "m.course_id")
+                .select("e.student_id")
+                .where("mm.material_id", "=", materialId),
+            ),
       );
 
       return yield* expandUserIds(
@@ -171,20 +188,18 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
     });
 
     const usersForLesson = Effect.fnUntraced(function* (lessonId: string) {
-      return yield* yield* db
-        .execute(
-          db.selectFrom("app_public.lessons").select("student_id").where("id", "=", lessonId),
-        )
-        .pipe(
-          Effect.head,
-          Effect.option,
-          Effect.map(
-            Option.match({
-              onNone: getStaffIds,
-              onSome: (value) => studentScopedUserIds(value.student_id),
-            }),
-          ),
-        );
+      const row = yield* owner.maybe(
+        StudentIdColumns,
+        (k) =>
+          k
+            .selectFrom("app_public.lessons")
+            .select("student_id")
+            .where("id", "=", lessonId),
+      );
+      return yield* Option.match(row, {
+        onNone: getStaffIds,
+        onSome: (value) => studentScopedUserIds(value.student_id),
+      });
     });
 
     const resolveUserIds = Effect.fnUntraced(function* (channel: string, subject: string) {
@@ -242,19 +257,25 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
 
     // Events written before this process started were delivered by whoever listened then.
     let highWater =
-      (yield* db.execute(
-        db
-          .selectFrom("app_private.realtime_events")
-          .select((eb) => eb.fn.coalesce(eb.fn.max("id"), eb.lit(0)).as("max")),
-      ))[0]?.max ?? 0;
+      Option.getOrUndefined(
+        yield* owner.maybe(
+          MaxIdColumns,
+          (k) =>
+            k
+              .selectFrom("app_private.realtime_events")
+              .select((eb) => eb.fn.coalesce(eb.fn.max("id"), eb.lit(0)).as("max")),
+        ),
+      )?.max ?? 0;
 
     const drainNewRows = Effect.gen(function* () {
-      const rows = yield* db.execute(
-        db
-          .selectFrom("app_private.realtime_events")
-          .select(["id", "topic", "event", "subject"])
-          .where("id", ">", highWater)
-          .orderBy("id"),
+      const rows = yield* owner.all(
+        EventColumns,
+        (k) =>
+          k
+            .selectFrom("app_private.realtime_events")
+            .select(["id", "topic", "event", "subject"])
+            .where("id", ">", highWater)
+            .orderBy("id"),
       );
       for (const row of rows) {
         yield* processEvent(row);
@@ -297,9 +318,9 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
     );
 
     yield* Effect.forkScoped(
-      db
-        .execute(
-          db
+      owner
+        .exec((k) =>
+          k
             .deleteFrom("app_private.realtime_events")
             .where("created_at", "<", sql<Date>`now() - interval '24 hours'`),
         )
@@ -315,11 +336,22 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
     };
   }),
 }) {
-  static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(PgRootDB.layer));
+  static readonly layer = Layer.effect(this, this.make);
 }
 
 const toSqlError = (message: string) => (cause: unknown) =>
   new SqlError({ reason: new ConnectionError({ cause, message }) });
+
+const StaffIdColumns = S.Struct({ id: S.String });
+const UserIdColumns = S.Struct({ user_id: S.String });
+const StudentIdColumns = S.Struct({ student_id: S.String });
+const MaxIdColumns = S.Struct({ max: S.Finite });
+const EventColumns = S.Struct({
+  id: S.Finite,
+  topic: S.String,
+  event: S.String,
+  subject: S.String,
+});
 
 /**
  * A dedicated LISTEN connection outside the pool. pg reports a dropped

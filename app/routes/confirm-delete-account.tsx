@@ -1,5 +1,5 @@
 import * as S from "effect/Schema";
-import { withAuthContext } from "../../server/requestDatabase.js";
+import { withAuthContext } from "../../server/visitor.js";
 import { createServerFn } from "@tanstack/react-start";
 import { deleteCookie, getCookie } from "@tanstack/react-start/server";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
@@ -7,7 +7,7 @@ import { decodeAuthState, getAuthUser } from "../lib/auth.js";
 import { Card } from "../components/ui/Card.js";
 import { TokenSearch } from "../../shared/schemas.js";
 import { runServerEffect } from "../lib/serverEffect.js";
-import { HttpError } from "../../server/pgErrors.js";
+import { Denied } from "../../shared/api/errors.js";
 import { Sessions } from "../../server/services/sessions.js";
 import { Account } from "../../server/services/account.js";
 
@@ -37,7 +37,7 @@ const confirmDeleteAccountAction = createServerFn({ method: "POST" })
     );
 
     if (!deleted) {
-      throw new HttpError({ status: 400, message: "Invalid or expired deletion token" });
+      throw new Denied({ message: "Invalid or expired deletion token" });
     }
 
     await runServerEffect(
@@ -116,10 +116,7 @@ function ConfirmDeleteAccountPage() {
             <h1 className="text-3xl font-bold tracking-tight">Delete Account</h1>
             <p className="mt-3 text-sm text-muted">
               You&apos;re about to permanently delete the account for{" "}
-              <span className="font-semibold text-primary">
-                {user.email || user.username}
-              </span>
-              .
+              <span className="font-semibold text-primary">{user.email || user.username}</span>.
             </p>
             <p className="mt-2 text-sm text-muted">
               This action removes your access to the student portal and cannot be undone.

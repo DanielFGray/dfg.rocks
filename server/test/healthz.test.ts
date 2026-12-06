@@ -8,30 +8,33 @@ import * as Layer from "effect/Layer";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodePath from "@effect/platform-node/NodePath";
-import type * as SqlClient from "effect/sql/SqlClient";
 import { ConnectionError, SqlError } from "effect/sql/SqlError";
-import { Database, PgAuthDB } from "../db.js";
+import { ApiPool } from "../pools.js";
 import { Worker } from "../../worker/worker.js";
 import * as HttpApi from "effect/http-api/HttpApi";
 import { healthGroup } from "../../shared/api/health.js";
 import { HealthApiGroupLive } from "../api/health.js";
+import { FailureBoundary } from "../../shared/api/failureBoundary.js";
+import { toHttpError } from "../dbErrors.js";
+import { FailureBoundaryLayer } from "@danielfgray/stompbox/http/server";
 
-// Serves /healthz through the real HttpApi layer. The database is a stub client: `Database.execute`
+// Serves /healthz through the real HttpApi layer. The database is a stub API pool: the handler
 // reaches only `unsafe`, so the stub answers that one call. The worker stub reports its running state.
 // The health group alone, under the contract's id, so the handler group built for the contract fits it.
 const healthApi = HttpApi.make("dfg").add(healthGroup);
 
 function healthHandler(unsafe: (...args: never[]) => unknown, workerRunning = true) {
-  const database = new Database({ unsafe } as unknown as SqlClient.SqlClient);
+  const api = { unsafe } as unknown as ApiPool["Service"];
   const worker = { isRunning: Effect.succeed(workerRunning) };
   const layer = HttpApiBuilder.layer(healthApi).pipe(
     Layer.provide(HealthApiGroupLive),
+    Layer.provide(FailureBoundaryLayer.make(FailureBoundary, toHttpError)),
     Layer.provide(
       Layer.mergeAll(NodeFileSystem.layer, NodeHttpPlatform.layer, NodePath.layer, Etag.layer),
     ),
   );
   const { handler } = HttpRouter.toWebHandler(layer, { disableLogger: true });
-  const services = Context.make(PgAuthDB, database).pipe(Context.add(Worker, worker));
+  const services = Context.make(ApiPool, api).pipe(Context.add(Worker, worker));
   return (request: Request) => handler(request, services);
 }
 

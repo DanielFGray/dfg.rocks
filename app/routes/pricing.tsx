@@ -16,7 +16,7 @@ import type {
 } from "../../shared/api/subscriptions.js";
 
 type CheckoutBlock = Exclude<CheckoutEligibility, "allowed">;
-import { ServiceUnavailableError } from "../../shared/httpApiErrors.js";
+import { ServiceUnavailable } from "@danielfgray/stompbox/http";
 import { Main } from "../components/ui/Container.js";
 import { Card } from "../components/ui/Card.js";
 import { Button } from "../components/ui/Button.js";
@@ -47,7 +47,7 @@ function PricingPage() {
         <p className="text-muted">Loading...</p>
       ) : plans.isError ? (
         <p data-testid="subscriptions-unavailable" className="text-muted">
-          {S.is(ServiceUnavailableError)(plans.error)
+          {S.is(ServiceUnavailable)(plans.error)
             ? "Subscriptions are not available yet."
             : "The prices could not be loaded. Try again in a moment."}
         </p>
@@ -90,9 +90,7 @@ function PlanCard({
       <h2 className="text-xl font-semibold tracking-tight">{planName[price.plan]}</h2>
       <p className="mt-2 text-3xl font-bold tracking-tight">
         <span data-testid={`price-${price.plan}`}>{formatPlanAmount(price)}</span>{" "}
-        <span className="text-base font-normal text-muted">
-          per {price.interval}
-        </span>
+        <span className="text-base font-normal text-muted">per {price.interval}</span>
       </p>
       <div className="mt-6">
         {blocked !== null ? (

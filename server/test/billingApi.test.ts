@@ -291,7 +291,7 @@ describe("Admin Billing API", () => {
       { cookie: adminCookie },
     );
     expect(missingRes.status).toBe(404);
-    expect((await resJson(missingRes)).error).toBe("Payer not found");
+    expect((await resJson(missingRes)).message).toBe("Payer not found");
   });
 
   // ==================================================================
@@ -516,7 +516,7 @@ describe("Admin Billing API", () => {
     });
     expect(payRes.status).toBe(400);
     const body = await resJson(payRes);
-    expect(body.error).toContain("future");
+    expect(body.message).toContain("future");
   });
 
   // ==================================================================

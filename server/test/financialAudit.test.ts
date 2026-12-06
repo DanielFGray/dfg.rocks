@@ -1,16 +1,40 @@
 import { it, expect, describe, beforeAll, afterAll } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Effect, Schema, Layer } from "effect";
 import { sql } from "kysely";
 import pg from "pg";
-import { PgAuthDB, PgRootDB } from "../db.js";
-import { BillingLedger } from "../services/billingLedger.js";
-import { withAuthContext } from "../requestDatabase.js";
+import { databaseLayer } from "../databaseLayer.js";
+import { ownerDb } from "@danielfgray/stompbox/visitor";
+import type { DB } from "../../generated/db.js";
 
-const financialAuditServiceLayer = Layer.mergeAll(
-  BillingLedger.layer,
-  PgRootDB.layer,
-  PgAuthDB.layer,
-);
+/** The test's owner queries, on the pool the service layer provides. */
+const owner = ownerDb<DB>();
+
+const AuditRow = Schema.Struct({
+  action: Schema.String,
+  actor_id: Schema.NullOr(Schema.String),
+  old_values: Schema.NullOr(Schema.Unknown),
+  new_values: Schema.NullOr(Schema.Unknown),
+});
+
+const auditRowFor = (recordId: string, tableName: string, action?: string) =>
+  owner.one(
+    AuditRow,
+    (k) => {
+      let q = k
+        .selectFrom("app_public.financial_audit_events")
+        .selectAll()
+        .where("record_id", "=", recordId)
+        .where("table_name", "=", tableName);
+      if (action) q = q.where("action", "=", action);
+      return q;
+    },
+  );
+
+const NextBillNumberRow = Schema.Struct({ n: Schema.Finite });
+import { BillingLedger } from "../services/billingLedger.js";
+import { withAuthContext } from "../visitor.js";
+
+const financialAuditServiceLayer = Layer.mergeAll(BillingLedger.layer, databaseLayer);
 
 let pool: pg.Pool;
 let visitorPool: pg.Pool;
@@ -97,7 +121,6 @@ describe("Financial audit", () => {
     effectIt.effect("creates an audit row on bill insert", () =>
       Effect.gen(function* () {
         const svc = yield* BillingLedger;
-        const db = yield* PgRootDB;
         const bill = yield* svc
           .createBill({
             payerId,
@@ -115,15 +138,7 @@ describe("Financial audit", () => {
             ],
           })
           .pipe(withAuthContext(adminSessionId));
-        const audit = yield* db
-          .execute(
-            db
-              .selectFrom("app_public.financial_audit_events")
-              .selectAll()
-              .where("record_id", "=", bill.id)
-              .where("table_name", "=", "bills"),
-          )
-          .pipe(Effect.head);
+        const audit = yield* auditRowFor(bill.id, "bills");
         expect(audit.action).toBe("insert");
         expect(audit.actor_id).toBe(adminId);
         expect(audit.old_values).toBeNull();
@@ -134,7 +149,6 @@ describe("Financial audit", () => {
     effectIt.effect("creates an audit row on bill update", () =>
       Effect.gen(function* () {
         const svc = yield* BillingLedger;
-        const db = yield* PgRootDB;
         const bill = yield* svc
           .createBill({
             payerId,
@@ -153,16 +167,7 @@ describe("Financial audit", () => {
           })
           .pipe(withAuthContext(adminSessionId));
         yield* svc.issueBill(bill.id).pipe(withAuthContext(adminSessionId));
-        const audit = yield* db
-          .execute(
-            db
-              .selectFrom("app_public.financial_audit_events")
-              .selectAll()
-              .where("record_id", "=", bill.id)
-              .where("table_name", "=", "bills")
-              .where("action", "=", "update"),
-          )
-          .pipe(Effect.head);
+        const audit = yield* auditRowFor(bill.id, "bills", "update");
         expect(audit.actor_id).toBe(adminId);
         expect((audit.old_values as any).status).toBe("draft");
         expect((audit.new_values as any).status).toBe("issued");
@@ -172,7 +177,6 @@ describe("Financial audit", () => {
     effectIt.effect("creates audit rows for payment creation and allocation", () =>
       Effect.gen(function* () {
         const svc = yield* BillingLedger;
-        const db = yield* PgRootDB;
         const bill = yield* svc
           .createBill({
             payerId,
@@ -200,15 +204,7 @@ describe("Financial audit", () => {
             allocations: [{ billId: bill.id, amountCents: 10000 }],
           })
           .pipe(withAuthContext(adminSessionId));
-        const audit = yield* db
-          .execute(
-            db
-              .selectFrom("app_public.financial_audit_events")
-              .selectAll()
-              .where("record_id", "=", payment.id)
-              .where("table_name", "=", "payments"),
-          )
-          .pipe(Effect.head);
+        const audit = yield* auditRowFor(payment.id, "payments");
         expect(audit.action).toBe("insert");
         expect(audit.actor_id).toBe(adminId);
       }),
@@ -332,11 +328,11 @@ describe("Financial audit", () => {
       effectIt.effect("bill number is consumed when createBill aborts", () =>
         Effect.gen(function* () {
           const svc = yield* BillingLedger;
-          const db = yield* PgRootDB;
           const nextNumber = () =>
-            db
-              .execute(db.selectNoFrom(sql<number>`app_public.next_bill_number()`.as("n")))
-              .pipe(Effect.head);
+            owner.one(
+              NextBillNumberRow,
+              (k) => k.selectNoFrom(sql<number>`app_public.next_bill_number()`.as("n")),
+            );
           const before = yield* nextNumber();
           const result = yield* Effect.exit(
             svc

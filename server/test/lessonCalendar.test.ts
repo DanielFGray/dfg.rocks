@@ -1,8 +1,12 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer, Ref, Schema } from "effect";
+import { BadGateway } from "../../shared/api/errors.js";
 import { sql } from "kysely";
-import { Database, PgAuthDB, PgRootDB } from "../db.js";
-import { withAuthContext } from "../requestDatabase.js";
+import type { DB } from "../../generated/db.js";
+import { ownerDb } from "@danielfgray/stompbox/visitor";
+import { OwnerPool } from "../pools.js";
+import { databaseLayer } from "../databaseLayer.js";
+import { withAuthContext } from "../visitor.js";
 import { GoogleCalendar } from "../services/googleCalendar.js";
 import { LessonPolicy } from "../services/lessonPolicy.js";
 import { Lessons } from "../services/lessons.js";
@@ -10,7 +14,6 @@ import { CalendarSync, CalendarSyncJob } from "../../worker/calendar/calendarSyn
 import { effectTask } from "@danielfgray/stompbox/worker";
 import { jobRun, JobTestError } from "../../worker/test/jobs.js";
 
-import { HttpError } from "../pgErrors.js";
 import * as HttpClient from "effect/http/HttpClient";
 
 const forbidden = () => Effect.die(new Error("Google must not run in a lesson transaction"));
@@ -32,7 +35,18 @@ const forbiddenGoogle: GoogleCalendar["Service"] = {
   createAuthorizationRequest: forbidden,
 };
 
-const database = Layer.mergeAll(PgRootDB.layer, PgAuthDB.layer);
+/** The test's owner queries, on the pool the database layer provides. */
+const owner = ownerDb<DB>();
+
+const IdRow = Schema.Struct({ id: Schema.String });
+const ScheduledAtRow = Schema.Struct({ scheduled_at: Schema.Date });
+const LessonStateRow = Schema.Struct({
+  id: Schema.String,
+  scheduled_at: Schema.Date,
+  status: Schema.String,
+});
+
+const database = databaseLayer;
 const services = Layer.mergeAll(
   Lessons.layer,
   LessonPolicy.layer,
@@ -106,9 +120,10 @@ it.layer(services)("lesson calendar queue", (test) => {
   test.effect("an insert queues its payload in the row transaction", () =>
     Effect.gen(function* () {
       const fixture = yield* makeFixture;
-      const lesson = yield* fixture.db
-        .execute(
-          fixture.db
+      const lesson = yield* owner.one(
+        IdRow,
+        (k) =>
+          k
             .insertInto("app_public.lessons")
             .values({
               student_id: fixture.studentId,
@@ -117,8 +132,7 @@ it.layer(services)("lesson calendar queue", (test) => {
               location_type: "online",
             })
             .returning("id"),
-        )
-        .pipe(Effect.head);
+      );
       expect(yield* queuedJobs(lesson.id)).toEqual([{ lessonId: lesson.id, gcalEventId: null }]);
     }).pipe(Effect.scoped),
   );
@@ -131,22 +145,22 @@ it.layer(services)("lesson calendar queue", (test) => {
         const expected = [
           { lessonId: fixture.lesson.id, gcalEventId: fixture.lesson.gcal_event_id },
         ];
-        yield* fixture.db.execute(
-          fixture.db
+        yield* owner.exec((k) =>
+          k
             .updateTable("app_public.lessons")
             .set({ scheduled_at: fixture.nextTime })
             .where("id", "=", fixture.lesson.id),
         );
         expect(yield* queuedJobs(fixture.lesson.id)).toEqual(expected);
-        yield* fixture.db.execute(
-          fixture.db
+        yield* owner.exec((k) =>
+          k
             .updateTable("app_public.lessons")
             .set({ status: "cancelled" })
             .where("id", "=", fixture.lesson.id),
         );
         expect(yield* queuedJobs(fixture.lesson.id)).toEqual(expected);
-        yield* fixture.db.execute(
-          fixture.db.deleteFrom("app_public.lessons").where("id", "=", fixture.lesson.id),
+        yield* owner.exec((k) =>
+          k.deleteFrom("app_public.lessons").where("id", "=", fixture.lesson.id),
         );
         expect(yield* queuedJobs(fixture.lesson.id)).toEqual(expected);
       }).pipe(Effect.scoped),
@@ -155,8 +169,8 @@ it.layer(services)("lesson calendar queue", (test) => {
   test.effect("changing only the calendar event ID does not queue a job", () =>
     Effect.gen(function* () {
       const fixture = yield* makeFixture;
-      yield* fixture.db.execute(
-        fixture.db
+      yield* owner.exec((k) =>
+        k
           .updateTable("app_public.lessons")
           .set({ gcal_event_id: null })
           .where("id", "=", fixture.lesson.id),
@@ -178,14 +192,14 @@ it.layer(services)("lesson calendar queue", (test) => {
         );
       expect(failure).toBe("rollback");
       expect(yield* queuedJobs(fixture.lesson.id)).toEqual([]);
-      const row = yield* fixture.db
-        .execute(
-          fixture.db
+      const row = yield* owner.one(
+        ScheduledAtRow,
+        (k) =>
+          k
             .selectFrom("app_public.lessons")
             .select("scheduled_at")
             .where("id", "=", fixture.lesson.id),
-        )
-        .pipe(Effect.head);
+      );
       expect(row.scheduled_at.getTime()).toBe(fixture.nextTime.getTime() - 86400000);
     }).pipe(Effect.scoped),
   );
@@ -196,22 +210,22 @@ it.layer(services)("lesson calendar queue", (test) => {
         const fixture = yield* makeFixture;
         const recorded = yield* recordingCalendar;
         if (scenario === "create")
-          yield* fixture.db.execute(
-            fixture.db
+          yield* owner.exec((k) =>
+            k
               .updateTable("app_public.lessons")
               .set({ gcal_event_id: null })
               .where("id", "=", fixture.lesson.id),
           );
         if (scenario === "cancel")
-          yield* fixture.db.execute(
-            fixture.db
+          yield* owner.exec((k) =>
+            k
               .updateTable("app_public.lessons")
               .set({ status: "cancelled" })
               .where("id", "=", fixture.lesson.id),
           );
         if (scenario === "missing")
-          yield* fixture.db.execute(
-            fixture.db.deleteFrom("app_public.lessons").where("id", "=", fixture.lesson.id),
+          yield* owner.exec((k) =>
+            k.deleteFrom("app_public.lessons").where("id", "=", fixture.lesson.id),
           );
         yield* removeJob(fixture.lesson.id);
         const calendar =
@@ -242,11 +256,13 @@ it.layer(services)("lesson calendar queue", (test) => {
                 ? [{ method: "update", id: fixture.lesson.gcal_event_id, event: details }]
                 : [{ method: "delete", id: fixture.lesson.gcal_event_id }],
         );
-        const row = yield* fixture.db.execute(
-          fixture.db
-            .selectFrom("app_public.lessons")
-            .select("gcal_event_id")
-            .where("id", "=", fixture.lesson.id),
+        const row = yield* owner.all(
+          Schema.Struct({ gcal_event_id: Schema.NullOr(Schema.String) }),
+          (k) =>
+            k
+              .selectFrom("app_public.lessons")
+              .select("gcal_event_id")
+              .where("id", "=", fixture.lesson.id),
         );
         expect(row).toEqual(
           scenario === "missing"
@@ -270,7 +286,7 @@ it.layer(services)("lesson calendar queue", (test) => {
   test.effect("worker failures stay failed for retry", () =>
     Effect.gen(function* () {
       const fixture = yield* makeFixture;
-      const error = new HttpError({ status: 503, message: "Google unavailable" });
+      const error = new BadGateway({ message: "Google unavailable" });
       const calendar = {
         ...forbiddenGoogle,
         isConnected: () => Effect.succeed(true),
@@ -287,9 +303,10 @@ it.layer(services)("lesson calendar queue", (test) => {
   test.effect("the poll applies Google's changes and then stores the token", () =>
     Effect.gen(function* () {
       const fixture = yield* makeFixture;
-      const second = yield* fixture.db
-        .execute(
-          fixture.db
+      const second = yield* owner.one(
+        Schema.Struct({ id: Schema.String, gcal_event_id: Schema.NullOr(Schema.String) }),
+        (k) =>
+          k
             .insertInto("app_public.lessons")
             .values({
               student_id: fixture.studentId,
@@ -299,8 +316,7 @@ it.layer(services)("lesson calendar queue", (test) => {
               gcal_event_id: "evt-second",
             })
             .returning(["id", "gcal_event_id"]),
-        )
-        .pipe(Effect.head);
+      );
       const saved = yield* Ref.make<ReadonlyArray<string>>([]);
       yield* runPoll(
         {
@@ -314,17 +330,17 @@ it.layer(services)("lesson calendar queue", (test) => {
           nextSyncToken: "t-new",
         },
         saved,
-        fixture.db,
+        fixture.pool,
       );
       const rows = new Map(
-        (yield* fixture.db
-          .execute(
-            fixture.db
+        (yield* owner.all(
+          LessonStateRow,
+          (k) =>
+            k
               .selectFrom("app_public.lessons")
               .select(["id", "scheduled_at", "status"])
               .where("student_id", "=", fixture.studentId),
-          )
-          .pipe(Effect.map((all) => [...all]))).map((row) => [row.id, row]),
+        )).map((row) => [row.id, row]),
       );
       expect(rows.get(fixture.lesson.id)).toMatchObject({
         scheduled_at: fixture.nextTime,
@@ -351,17 +367,17 @@ it.layer(services)("lesson calendar queue", (test) => {
           nextSyncToken: "t-new",
         },
         saved,
-        failingLessonUpdates(fixture.db),
+        failingLessonUpdates(fixture.pool),
       );
       expect(yield* Ref.get(saved)).toEqual([]);
-      const row = yield* fixture.db
-        .execute(
-          fixture.db
+      const row = yield* owner.one(
+        ScheduledAtRow,
+        (k) =>
+          k
             .selectFrom("app_public.lessons")
             .select("scheduled_at")
             .where("id", "=", fixture.lesson.id),
-        )
-        .pipe(Effect.head);
+      );
       expect(row.scheduled_at.getTime()).toBe(fixture.nextTime.getTime() - 86400000);
       expect(yield* pollSuccessors()).toHaveLength(1);
     }).pipe(Effect.scoped),
@@ -373,8 +389,8 @@ it.layer(services)("lesson calendar queue", (test) => {
       Effect.gen(function* () {
         const fixture = yield* makeFixture;
         const recorded = yield* recordingCalendar;
-        yield* fixture.db.execute(
-          fixture.db.deleteFrom("app_public.lessons").where("id", "=", fixture.lesson.id),
+        yield* owner.exec((k) =>
+          k.deleteFrom("app_public.lessons").where("id", "=", fixture.lesson.id),
         );
         yield* runCalendarJob({ lessonId: fixture.lesson.id, gcalEventId: null }).pipe(
           Effect.provideService(GoogleCalendar, recorded.calendar),
@@ -423,10 +439,11 @@ const recordingCalendar = Effect.gen(function* () {
 });
 
 const queuedJobs = Effect.fnUntraced(function* (lessonId: string) {
-  const db = yield* PgRootDB;
-  const rows = yield* db.execute(
-    db
-      .selectFrom(
+  const rows = yield* owner.all(
+    Schema.Struct({ payload: Schema.String }),
+    (k) =>
+      k
+        .selectFrom(
         sql<{
           key: string;
           task_identifier: string;
@@ -446,46 +463,44 @@ const queuedJobs = Effect.fnUntraced(function* (lessonId: string) {
 
 const createUser = (role: "admin" | "student") =>
   Effect.acquireRelease(
-    PgRootDB.use((db) =>
-      db
-        .execute(
-          db
-            .insertInto("app_public.users")
-            .values({
-              username: sql<string>`'calendar_' || ${role} || '_' || gen_random_uuid()::text`,
-              name: "Calendar Student",
-              role,
-            })
-            .returning("id"),
-        )
-        .pipe(Effect.head),
+    owner.one(
+      Schema.Struct({ id: Schema.String }),
+      (k) =>
+        k
+          .insertInto("app_public.users")
+          .values({
+            username: sql<string>`'calendar_' || ${role} || '_' || gen_random_uuid()::text`,
+            name: "Calendar Student",
+            role,
+          })
+          .returning("id"),
     ),
     (user) =>
-      PgRootDB.use((db) =>
-        db.execute(db.deleteFrom("app_public.users").where("id", "=", user.id)),
-      ).pipe(Effect.orDie),
+      owner
+        .exec((k) => k.deleteFrom("app_public.users").where("id", "=", user.id))
+        .pipe(Effect.orDie),
   );
 
 const removeJob = (lessonId: string) =>
-  PgRootDB.use((db) =>
-    db.execute(
-      db.selectNoFrom(
-        sql<string>`(graphile_worker.remove_job(${`lessons__sync_calendar_event:${lessonId}`})).id::text`.as(
-          "id",
-        ),
+  owner.exec((k) =>
+    k.selectNoFrom(
+      sql<string>`(graphile_worker.remove_job(${`lessons__sync_calendar_event:${lessonId}`})).id::text`.as(
+        "id",
       ),
     ),
   );
 
 const makeFixture = Effect.gen(function* () {
-  const db = yield* PgRootDB;
+  const pool = yield* OwnerPool;
   const admin = yield* createUser("admin");
   const student = yield* createUser("student");
-  const session = yield* db
-    .execute(db.insertInto("app_private.sessions").values({ user_id: admin.id }).returning("id"))
-    .pipe(Effect.head);
-  yield* db.execute(
-    db.insertInto("app_public.student_rates").values({
+  const session = yield* owner.one(
+    Schema.Struct({ id: Schema.String }),
+    (k) =>
+      k.insertInto("app_private.sessions").values({ user_id: admin.id }).returning("id"),
+  );
+  yield* owner.exec((k) =>
+    k.insertInto("app_public.student_rates").values({
       student_id: student.id,
       rate_cents: 5000,
       lesson_duration_minutes: 60,
@@ -494,9 +509,10 @@ const makeFixture = Effect.gen(function* () {
     }),
   );
   const time = new Date(Date.now() + 365 * 86400000);
-  const lesson = yield* db
-    .execute(
-      db
+  const lesson = yield* owner.one(
+    Schema.Struct({ id: Schema.String, gcal_event_id: Schema.NullOr(Schema.String) }),
+    (k) =>
+      k
         .insertInto("app_public.lessons")
         .values({
           id: "123e4567-e89b-12d3-a456-426614174000",
@@ -507,20 +523,23 @@ const makeFixture = Effect.gen(function* () {
           gcal_event_id: sql<string>`'calendar_event_' || gen_random_uuid()::text`,
         })
         .returning(["id", "gcal_event_id"]),
-    )
-    .pipe(Effect.head);
+  );
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
-      const lessons = yield* db.execute(
-        db.selectFrom("app_public.lessons").select("id").where("student_id", "=", student.id),
+      const lessons = yield* owner.all(
+        Schema.Struct({ id: Schema.String }),
+        (k) =>
+          k.selectFrom("app_public.lessons").select("id").where("student_id", "=", student.id),
       );
-      yield* db.execute(db.deleteFrom("app_public.lessons").where("student_id", "=", student.id));
+      yield* owner.exec((k) =>
+        k.deleteFrom("app_public.lessons").where("student_id", "=", student.id),
+      );
       for (const id of new Set([lesson.id, ...lessons.map((row) => row.id)])) yield* removeJob(id);
     }).pipe(Effect.orDie),
   );
   yield* removeJob(lesson.id);
   return {
-    db,
+    pool,
     adminId: admin.id,
     studentId: student.id,
     sessionId: session.id,
@@ -533,7 +552,7 @@ const makeFixture = Effect.gen(function* () {
 const runCalendarJob = (input: unknown) =>
   Effect.gen(function* () {
     const calendar = yield* CalendarSync;
-    const context = yield* Effect.context();
+    const context = yield* Effect.context<OwnerPool>();
     yield* Effect.tryPromise({
       try: () =>
         effectTask(context)(CalendarSyncJob, calendar.sync)(
@@ -551,33 +570,33 @@ const runPoll = (
     nextSyncToken: string;
   },
   saved: Ref.Ref<ReadonlyArray<string>>,
-  db: Database,
+  pool: OwnerPool["Service"],
 ) =>
   CalendarSync.make.pipe(
     Effect.flatMap((calendarSync) => calendarSync.poll()),
     Effect.provide(
       Layer.mergeAll(
-        Layer.succeed(
-          GoogleCalendar,
-          {
-            ...forbiddenGoogle,
-            isConnected: () => Effect.succeed(true),
-            syncChanges: () => Effect.succeed(changes),
-            saveSyncToken: (token: string) => Ref.update(saved, (all) => [...all, token]),
-          } as unknown as GoogleCalendar["Service"],
-        ),
-        Layer.succeed(PgRootDB, db as unknown as PgRootDB["Service"]),
+        Layer.succeed(GoogleCalendar, {
+          ...forbiddenGoogle,
+          isConnected: () => Effect.succeed(true),
+          syncChanges: () => Effect.succeed(changes),
+          saveSyncToken: (token: string) => Ref.update(saved, (all) => [...all, token]),
+        } as unknown as GoogleCalendar["Service"]),
+        Layer.succeed(OwnerPool, pool),
       ),
     ),
   );
 
 /** The queued `gcal__sync` successor jobs. */
 const pollSuccessors = Effect.fnUntraced(function* () {
-  const db = yield* PgRootDB;
-  return yield* db.execute(
-    db
-      .selectFrom(
-        sql<{ run_at: Date }>`(select j.run_at from graphile_worker._private_jobs j join graphile_worker._private_tasks t on t.id = j.task_id where t.identifier = 'gcal__sync')`.as(
+  return yield* owner.all(
+    Schema.Struct({ run_at: Schema.Date }),
+    (k) =>
+      k
+        .selectFrom(
+        sql<{
+          run_at: Date;
+        }>`(select j.run_at from graphile_worker._private_jobs j join graphile_worker._private_tasks t on t.id = j.task_id where t.identifier = 'gcal__sync')`.as(
           "successors",
         ),
       )
@@ -585,14 +604,18 @@ const pollSuccessors = Effect.fnUntraced(function* () {
   );
 });
 
-/** A database whose lesson writes fail, so the poll's Google changes cannot apply. */
-const failingLessonUpdates = (db: Database): Database => {
-  const failing = new Database(
-    (db as unknown as { client: ConstructorParameters<typeof Database>[0] }).client,
-  );
-  failing.execute = ((query: Parameters<Database["execute"]>[0]) =>
-    query.compile().sql.startsWith('update "app_public"."lessons"')
+/**
+ * A pool whose lesson writes fail, so the poll's Google changes cannot apply.
+ * The runner's statements go through the pool's `unsafe`, so intercepting it
+ * fails exactly the statements the old query-double intercepted.
+ */
+const failingLessonUpdates = (pool: OwnerPool["Service"]): OwnerPool["Service"] => {
+  const failing = Object.create(pool) as {
+    -readonly [K in keyof OwnerPool["Service"]]: OwnerPool["Service"][K];
+  };
+  failing.unsafe = ((sql: string, params?: ReadonlyArray<unknown>) =>
+    sql.startsWith('update "app_public"."lessons"')
       ? Effect.die(new Error("lesson update failed"))
-      : db.execute(query)) as Database["execute"];
-  return failing;
+      : pool.unsafe(sql, params)) as OwnerPool["Service"]["unsafe"];
+  return failing as OwnerPool["Service"];
 };

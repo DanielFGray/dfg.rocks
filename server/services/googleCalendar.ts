@@ -9,11 +9,14 @@ import { Config, Duration, Effect, Option, Context, Layer, Redacted } from "effe
 import * as S from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpBody from "effect/http/HttpBody";
-import { PgRootDB } from "../db.js";
-import { HttpError } from "../pgErrors.js";
-import type { AvailableSlots } from "../../shared/api/lessons.js";
+import { OwnerPool } from "../pools.js";
+import { runnerOn } from "@danielfgray/stompbox/db";
+import type { DB } from "../../generated/db.js";
+import { AvailableSlots } from "../../shared/api/lessons.js";
 import { type TimeSlot, WorkingHours } from "../../shared/schemas.js";
 import { defaultWorkingHours } from "../../shared/workingHours.js";
+import { ServiceUnavailable } from "@danielfgray/stompbox/http";
+import { BadGateway, Denied } from "../../shared/api/errors.js";
 
 // Types
 interface GcalEventTime {
@@ -93,7 +96,11 @@ const calendarCredentials = Effect.gen(function* () {
   };
 }).pipe(
   Effect.mapError(
-    () => new HttpError({ status: 503, message: "Google Calendar OAuth is not configured" }),
+    () =>
+      new ServiceUnavailable({
+        message: "Google Calendar OAuth is not configured",
+        reason: "misconfigured",
+      }),
   ),
 );
 const getRedirectUri = (rootUrl: string) => `${rootUrl}/api/admin/gcal/callback`;
@@ -109,41 +116,39 @@ const getGoogleCalendarClient = Effect.fnUntraced(function* (rootUrl: string) {
   return new Google(clientId, Redacted.value(clientSecret), getRedirectUri(rootUrl));
 });
 
-function mapGoogleCalendarAuthError(error: unknown): HttpError {
-  if (error instanceof HttpError) {
-    return error;
-  }
+function mapGoogleCalendarAuthError(error: unknown): Denied | BadGateway {
+  // The Google OAuth endpoints can only refuse the request (a protocol error) or
+  // fail to reach Google; both are the provider's fault, not a stored error.
   if (error instanceof OAuth2RequestError) {
-    return new HttpError({
-      status: 400,
-      message: `Google Calendar OAuth request failed (${error.code})`,
-    });
+    return new Denied({ message: `Google Calendar OAuth request failed (${error.code})` });
   }
   if (error instanceof ArcticFetchError) {
-    return new HttpError({ status: 502, message: "Google Calendar OAuth request failed" });
+    return new BadGateway({ message: "Google Calendar OAuth request failed" });
   }
-  return new HttpError({ status: 502, message: "Google Calendar OAuth failed" });
+  return new BadGateway({ message: "Google Calendar OAuth failed" });
 }
 
 // === admin_settings helpers (Effect-native) ===
 /** Google Calendar integration and stored calendar settings. */
+
 export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks/googleCalendar", {
   make: Effect.gen(function* () {
-    const rootDb = yield* PgRootDB;
+    // The pool is bound here, so the service's methods stay free of
+    // OwnerPool in their context: handlers call them where no pool is provided.
+    const owner = runnerOn<DB, never>(Effect.succeed(yield* OwnerPool));
     const client = yield* HttpClient.HttpClient;
 
     const getSettingEffect = Effect.fnUntraced(function* (key: string) {
-      const row = yield* rootDb
-        .execute(
-          rootDb.selectFrom("app_private.admin_settings").select("value").where("key", "=", key),
-        )
-        .pipe(Effect.head, Effect.option);
+      const row = yield* owner.maybe(
+        SettingValue,
+        (k) => k.selectFrom("app_private.admin_settings").select("value").where("key", "=", key),
+      );
       return Option.getOrNull(row)?.value ?? null;
     });
 
     const setSettingEffect = Effect.fnUntraced(function* (key: string, value: unknown) {
-      yield* rootDb.execute(
-        rootDb
+      yield* owner.exec((k) =>
+        k
           .insertInto("app_private.admin_settings")
           .values({ key, value: JSON.stringify(value) })
           .onConflict((oc) => oc.column("key").doUpdateSet({ value: JSON.stringify(value) })),
@@ -155,11 +160,13 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
       const stored = yield* getSettingEffect("working_hours");
       return stored === null
         ? defaultWorkingHours
-        : yield* S.decodeUnknownEffect(WorkingHours)(stored);
+        : yield* S.decodeUnknownEffect(WorkingHours)(stored).pipe(Effect.orDie);
     });
 
     const deleteSettingEffect = Effect.fnUntraced(function* (key: string) {
-      yield* rootDb.execute(rootDb.deleteFrom("app_private.admin_settings").where("key", "=", key));
+      yield* owner.exec((k) =>
+        k.deleteFrom("app_private.admin_settings").where("key", "=", key),
+      );
     });
 
     const readSyncTokenEffect = Effect.fnUntraced(function* () {
@@ -171,7 +178,7 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
     const getRefreshTokenEffect = Effect.fnUntraced(function* () {
       const v = yield* getSettingEffect("gcal_refresh_token");
       if (typeof v === "string") return v;
-      return yield* new HttpError({ status: 400, message: "Google Calendar is not connected" });
+      return yield* new Denied({ message: "Google Calendar is not connected" });
     });
 
     const getCalendarIdEffect = Effect.fnUntraced(function* () {
@@ -202,23 +209,21 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
           body: HttpBody.text(body.toString(), "application/x-www-form-urlencoded"),
         })
-        .pipe(Effect.catch(() => new HttpError({ status: 502, message: "Token refresh failed" })));
+        .pipe(Effect.catch(() => new BadGateway({ message: "Token refresh failed" })));
       if (res.status !== 200) {
         const text = yield* res.text.pipe(Effect.orElseSucceed(() => ""));
-        return yield* new HttpError({
+        yield* Effect.logWarning("Google Calendar refused the token refresh", {
           status: res.status,
-          message: `Token refresh failed: ${text}`,
+          body: text,
         });
+        return yield* new BadGateway({ message: "Token refresh failed", upstreamStatus: res.status });
       }
       const json = yield* res.json.pipe(
-        Effect.catch(
-          () => new HttpError({ status: 502, message: "Token refresh response was invalid" }),
-        ),
+        Effect.catch(() => new BadGateway({ message: "Token refresh response was invalid" })),
       );
       const payload = yield* S.decodeUnknownEffect(RefreshTokenResponseSchema)(json).pipe(
         Effect.catchTags({
-          SchemaError: () =>
-            new HttpError({ status: 502, message: "Token refresh response was invalid" }),
+          SchemaError: () => new BadGateway({ message: "Token refresh response was invalid" }),
         }),
       );
       yield* setSettingEffect("gcal_access_token", payload.access_token);
@@ -258,15 +263,18 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
             : method === "DELETE"
               ? client.del(url, { headers })
               : client.get(url, { headers })
-      ).pipe(
-        Effect.catch(
-          () => new HttpError({ status: 502, message: "Google Calendar request failed" }),
-        ),
-      );
+      ).pipe(Effect.catch(() => new BadGateway({ message: "Google Calendar request failed" })));
 
       if (res.status < 200 || res.status >= 300) {
         const text = yield* res.text.pipe(Effect.orElseSucceed(() => ""));
-        return yield* new HttpError({ status: res.status, message: text });
+        yield* Effect.logWarning("Google Calendar refused a request", {
+          status: res.status,
+          body: text,
+        });
+        return yield* new BadGateway({
+          message: "Google Calendar request failed",
+          upstreamStatus: res.status,
+        });
       }
       return res;
     });
@@ -337,10 +345,9 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
       return slots;
     }
 
-    const calId = yield* getCalendarIdEffect();
-
     // === Core implementations (Effect-native) ===
     const listEventsEffect = Effect.fnUntraced(function* (timeMin: string, timeMax: string) {
+      const calid = yield* getCalendarIdEffect();
       const all: GcalEvent[] = [];
       let pageToken: string | undefined;
       while (true) {
@@ -353,24 +360,17 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
         });
         if (pageToken) params.set("pageToken", pageToken);
         const res = yield* gcalFetchEffect(
-          `/calendars/${encodeURIComponent(calId)}/events?${params.toString()}`,
+          `/calendars/${encodeURIComponent(calid)}/events?${params.toString()}`,
         );
         const json = yield* res.json.pipe(
           Effect.catch(
-            () =>
-              new HttpError({
-                status: 502,
-                message: "Google Calendar events response was invalid",
-              }),
+            () => new BadGateway({ message: "Google Calendar events response was invalid" }),
           ),
         );
         const decoded = yield* S.decodeUnknownEffect(GcalEventListSchema)(json).pipe(
           Effect.catchTags({
             SchemaError: () =>
-              new HttpError({
-                status: 502,
-                message: "Google Calendar events response was invalid",
-              }),
+              new BadGateway({ message: "Google Calendar events response was invalid" }),
           }),
         );
         if (decoded.items) all.push(...decoded.items);
@@ -389,6 +389,7 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
      * `nextSyncToken` only after applying the returned changes.
      */
     const syncAllPages = Effect.fnUntraced(function* (query: URLSearchParams) {
+      const calid = yield* getCalendarIdEffect();
       const events: GcalChange[] = [];
       let nextSyncToken: string | undefined;
       let pageToken: string | undefined;
@@ -396,24 +397,17 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
         const params = new URLSearchParams(query);
         if (pageToken) params.set("pageToken", pageToken);
         const res = yield* gcalFetchEffect(
-          `/calendars/${encodeURIComponent(calId)}/events?${params.toString()}`,
+          `/calendars/${encodeURIComponent(calid)}/events?${params.toString()}`,
         );
         const json = yield* res.json.pipe(
           Effect.catch(
-            () =>
-              new HttpError({
-                status: 502,
-                message: "Google Calendar sync response was invalid",
-              }),
+            () => new BadGateway({ message: "Google Calendar sync response was invalid" }),
           ),
         );
         const page = yield* S.decodeUnknownEffect(GcalChangesSchema)(json).pipe(
           Effect.catchTags({
             SchemaError: () =>
-              new HttpError({
-                status: 502,
-                message: "Google Calendar sync response was invalid",
-              }),
+              new BadGateway({ message: "Google Calendar sync response was invalid" }),
           }),
         );
         events.push(...(page.items ?? []));
@@ -423,8 +417,7 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
       // Google ends every complete sync with a token; stopping earlier and
       // storing nothing is safer than advancing to an empty one.
       if (!nextSyncToken) {
-        return yield* new HttpError({
-          status: 502,
+        return yield* new BadGateway({
           message: "Google Calendar sync ended without a sync token",
         });
       }
@@ -433,19 +426,21 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
 
     return {
       getGoogleCalendarStatus: Effect.fn("getGoogleCalendarStatus")(function* () {
-        const rows = yield* rootDb.execute(
-          rootDb
-            .selectFrom("app_private.admin_settings")
-            .select(["key", "value"])
-            .where("key", "in", ["gcal_refresh_token", "gcal_calendar_id"]),
+        const rows = yield* owner.all(
+          SettingColumns,
+          (k) =>
+            k
+              .selectFrom("app_private.admin_settings")
+              .select(["key", "value"])
+              .where("key", "in", ["gcal_refresh_token", "gcal_calendar_id"]),
         );
         const token = rows.find((r) => r.key === "gcal_refresh_token");
         const calendar = rows.find((r) => r.key === "gcal_calendar_id");
         return { connected: !!token, calendar_id: calendar?.value ?? null };
       }),
       disconnectGoogleCalendar: Effect.fn("disconnectGoogleCalendar")(function* () {
-        yield* rootDb.execute(
-          rootDb
+        yield* owner.exec((k) =>
+          k
             .deleteFrom("app_private.admin_settings")
             .where("key", "in", [
               "gcal_refresh_token",
@@ -473,8 +468,7 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
             ? existingRefreshToken
             : undefined;
         if (!refreshToken) {
-          return yield* new HttpError({
-            status: 400,
+          return yield* new Denied({
             message: "No refresh token received. Re-authorize with prompt=consent.",
           });
         }
@@ -514,6 +508,7 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
         start: string;
         end: string;
       }) {
+        const calid = yield* getCalendarIdEffect();
         const body = {
           id: params.id,
           summary: params.summary,
@@ -521,46 +516,45 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
           start: { dateTime: params.start },
           end: { dateTime: params.end },
         };
-        const res = yield* gcalFetchEffect(`/calendars/${encodeURIComponent(calId)}/events`, {
+        const res = yield* gcalFetchEffect(`/calendars/${encodeURIComponent(calid)}/events`, {
           method: "POST",
           body,
         }).pipe(
-          Effect.catchTag("HttpError", (error) =>
-            error.status === 409
+          Effect.catchTag("BadGateway", (error) =>
+            error.upstreamStatus === 409
               ? gcalFetchEffect(
-                  `/calendars/${encodeURIComponent(calId)}/events/${encodeURIComponent(params.id)}`,
+                  `/calendars/${encodeURIComponent(calid)}/events/${encodeURIComponent(params.id)}`,
                 )
               : Effect.fail(error),
           ),
         );
         const json = yield* res.json.pipe(
           Effect.catch(
-            () =>
-              new HttpError({ status: 502, message: "Google Calendar event response was invalid" }),
+            () => new BadGateway({ message: "Google Calendar event response was invalid" }),
           ),
         );
         const event = yield* S.decodeUnknownEffect(GcalEventSchema)(json).pipe(
           Effect.catchTags({
             SchemaError: () =>
-              new HttpError({ status: 502, message: "Google Calendar event response was invalid" }),
+              new BadGateway({ message: "Google Calendar event response was invalid" }),
           }),
         );
         if (event.id !== params.id) {
-          return yield* new HttpError({
-            status: 502,
-            message: "Google returned an unexpected event ID",
-          });
+          return yield* new BadGateway({ message: "Google returned an unexpected event ID" });
         }
         return event.id;
       }),
 
       deleteEvent: Effect.fnUntraced(function* (eventId: string) {
+        const calid = yield* getCalendarIdEffect();
         yield* gcalFetchEffect(
-          `/calendars/${encodeURIComponent(calId)}/events/${encodeURIComponent(eventId)}`,
+          `/calendars/${encodeURIComponent(calid)}/events/${encodeURIComponent(eventId)}`,
           { method: "DELETE" },
         ).pipe(
-          Effect.catchTag("HttpError", (error) =>
-            error.status === 404 || error.status === 410 ? Effect.void : Effect.fail(error),
+          Effect.catchTag("BadGateway", (error) =>
+            error.upstreamStatus === 404 || error.upstreamStatus === 410
+              ? Effect.void
+              : Effect.fail(error),
           ),
         );
       }),
@@ -574,13 +568,14 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
           end?: string;
         },
       ) {
+        const calid = yield* getCalendarIdEffect();
         const body: Record<string, unknown> = {};
         if (params.summary !== undefined) body.summary = params.summary;
         if (params.description !== undefined) body.description = params.description;
         if (params.start !== undefined) body.start = { dateTime: params.start };
         if (params.end !== undefined) body.end = { dateTime: params.end };
         yield* gcalFetchEffect(
-          `/calendars/${encodeURIComponent(calId)}/events/${encodeURIComponent(eventId)}`,
+          `/calendars/${encodeURIComponent(calid)}/events/${encodeURIComponent(eventId)}`,
           { method: "PATCH", body },
         );
       }),
@@ -623,8 +618,8 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
         const syncToken = yield* readSyncTokenEffect();
         if (syncToken) {
           const incremental = yield* syncAllPages(new URLSearchParams({ syncToken })).pipe(
-            Effect.catchTag("HttpError", (error) =>
-              error.status === 410 ? Effect.succeed(null) : Effect.fail(error),
+            Effect.catchTag("BadGateway", (error) =>
+              error.upstreamStatus === 410 ? Effect.succeed(null) : Effect.fail(error),
             ),
           );
           if (incremental) return incremental;
@@ -665,7 +660,7 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
     };
   }),
 }) {
-  static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(PgRootDB.layer));
+  static readonly layer = Layer.effect(this, this.make);
 
   // Sync helpers — no I/O needed
   static getAuthCookieName(): string {
@@ -689,7 +684,7 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
   }
 
   static getAuthCookieOptions = Effect.fnUntraced(function* (rootUrl: string) {
-    const isProduction = (yield* Config.String("NODE_ENV")) === "production";
+    const isProduction = (yield* Config.String("NODE_ENV").pipe(Effect.orDie)) === "production";
     const root = new URL(rootUrl);
     return {
       httpOnly: true,
@@ -700,3 +695,13 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
     };
   });
 }
+
+// Row schemas for admin_settings rows read by GoogleCalendar.
+const SettingValue = S.Struct({
+  value: S.Unknown,
+});
+
+const SettingColumns = S.Struct({
+  key: S.String,
+  value: S.Unknown,
+});

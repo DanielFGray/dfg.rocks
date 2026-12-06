@@ -1,3 +1,4 @@
+import { RateLimitError } from "../../shared/api/errors.js";
 import { it, expect, describe } from "@effect/vitest";
 import { Effect, Exit, Fiber, Layer } from "effect";
 import {
@@ -6,12 +7,7 @@ import {
   RateLimitStoreError,
 } from "effect/persistence/RateLimiter";
 import { TestClock } from "effect/testing";
-import {
-  checkRateLimit,
-  clientIdentifierFromHeaders,
-  RateLimitError,
-  RateLimit,
-} from "../rateLimit.js";
+import { checkRateLimit, clientIdentifierFromHeaders, RateLimit } from "../rateLimit.js";
 import { RateLimiterMemory, rateLimiterWithStore, storeTimeout } from "../services/rateLimiter.js";
 
 const headers = { "x-real-ip": "203.0.113.7" };

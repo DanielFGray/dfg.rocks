@@ -1,11 +1,10 @@
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { Effect } from "effect";
-import { withAuthContext } from "../requestDatabase.js";
+import { withAuthContext } from "../visitor.js";
 import { Contract } from "../../shared/httpApi.js";
 import { CurrentSession } from "../../shared/api/guards.js";
 import { Messages } from "../services/messages.js";
 import { resolveEffectiveStudent } from "../services/sessions.js";
-import { adaptSignedInErrors } from "../httpApiErrors.js";
 
 export const MessagesApiGroupLive = HttpApiBuilder.group(Contract, "messages", (handlers) =>
   handlers
@@ -28,7 +27,7 @@ export const MessagesApiGroupLive = HttpApiBuilder.group(Contract, "messages", (
             .pipe(withAuthContext(auth.session.id)),
         );
         return rows;
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "createMessage",
@@ -45,7 +44,7 @@ export const MessagesApiGroupLive = HttpApiBuilder.group(Contract, "messages", (
             .pipe(withAuthContext(auth.session.id)),
         );
         return row;
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "markMessageRead",
@@ -55,6 +54,6 @@ export const MessagesApiGroupLive = HttpApiBuilder.group(Contract, "messages", (
           messageService.markMessageRead(params.id).pipe(withAuthContext(auth.session.id)),
         );
         return { success: true as const };
-      }, adaptSignedInErrors),
+      }),
     ),
 );

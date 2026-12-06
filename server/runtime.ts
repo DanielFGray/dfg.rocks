@@ -7,6 +7,9 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodePath from "@effect/platform-node/NodePath";
 import { Contract } from "../shared/httpApi.js";
+import { FailureBoundary } from "../shared/api/failureBoundary.js";
+import { toHttpError } from "./dbErrors.js";
+import { FailureBoundaryLayer } from "@danielfgray/stompbox/http/server";
 import { AuthApiGroupLive } from "./api/auth.js";
 import { CoursesApiGroupLive, CoursesAdminApiGroupLive } from "./api/courses.js";
 import { MaterialsApiGroupLive, MaterialsAdminApiGroupLive } from "./api/materials.js";
@@ -33,7 +36,7 @@ import { FamilyBillingApiGroupLive } from "./api/familyBilling.js";
 import { SubscriptionsApiGroupLive } from "./api/subscriptions.js";
 import { HealthApiGroupLive } from "./api/health.js";
 import { PublicApiGroupLive } from "./api/public.js";
-import { PgAuthDB, PgRootDB } from "./db.js";
+import { databaseLayer } from "./databaseLayer.js";
 import { ValkeyReady } from "./dependencies.js";
 import { Lessons } from "./services/lessons.js";
 import { Auth } from "./services/auth.js";
@@ -71,13 +74,11 @@ import { People } from "./services/people.js";
 
 const infrastructureLayer = Layer.mergeAll(
   NodeHttpPlatform.layer,
-  NodeFileSystem.layer,
   NodePath.layer,
   Etag.layer,
   FetchHttpClient.layer,
-  PgRootDB.layer,
-  PgAuthDB.layer,
-);
+  databaseLayer,
+).pipe(Layer.provideMerge(NodeFileSystem.layer));
 
 // By default Bun's client stops after a few reconnect attempts and stays
 // closed when Valkey returns, and it holds commands while it reconnects.
@@ -193,6 +194,7 @@ const GroupHandlersLive = Layer.mergeAll(
 const ApiLive = HttpApiBuilder.layer(Contract).pipe(
   Layer.provide(GroupHandlersLive),
   Layer.provide(GuardsLive),
+  Layer.provide(FailureBoundaryLayer.make(FailureBoundary, toHttpError)),
 );
 
 /** The testing routes are imported only outside production, so the production bundle never loads them. */

@@ -4,7 +4,6 @@ import { Admin, Csrf, Session } from "./guards.js";
 import { Schema as S } from "effect";
 import { Testimonial, SuccessResponse } from "../schemas.js";
 import { params } from "./fields.js";
-import { signedInErrors, adminErrors } from "../httpApiErrors.js";
 
 export const ReminderIntervalResponse = S.Struct({
   success: S.Literal(true),
@@ -30,14 +29,12 @@ const UpdateTestimonialApprovalPayload = S.Struct({
 export const testimonialsGroup = HttpApiGroup.make("testimonials")
   .add(
     HttpApiEndpoint.put("upsertTestimonial", "/testimonials", {
-      error: signedInErrors,
       payload: TestimonialPayload,
       success: Testimonial,
     }),
   )
   .add(
     HttpApiEndpoint.delete("deleteTestimonial", "/testimonials", {
-      error: signedInErrors,
       success: SuccessResponse,
     }),
   )
@@ -47,20 +44,17 @@ export const testimonialsGroup = HttpApiGroup.make("testimonials")
 export const testimonialsAdminGroup = HttpApiGroup.make("testimonialsAdmin")
   .add(
     HttpApiEndpoint.get("testimonialReminderInterval", "/testimonial-reminder-interval", {
-      error: adminErrors,
       success: TestimonialReminderIntervalResponse,
     }),
   )
   .add(
     HttpApiEndpoint.post("saveTestimonialReminderInterval", "/testimonial-reminder-interval", {
-      error: adminErrors,
       payload: SaveReminderIntervalPayload,
       success: ReminderIntervalResponse,
     }),
   )
   .add(
     HttpApiEndpoint.patch("updateTestimonialApproval", "/testimonials/:id", {
-      error: adminErrors,
       params: params("id"),
       payload: UpdateTestimonialApprovalPayload,
       success: SuccessResponse,

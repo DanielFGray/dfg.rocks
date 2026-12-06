@@ -1,5 +1,5 @@
 import { Effect, Option } from "effect";
-import { withAuthContext } from "../../server/requestDatabase.js";
+import { withAuthContext } from "../../server/visitor.js";
 import * as S from "effect/Schema";
 import { useState } from "react";
 import {
@@ -79,7 +79,7 @@ const getCourseDetailData = createServerFn({ method: "GET" })
               ).pipe(
                 Effect.asSome,
                 Effect.catchIf(
-                  (error) => error._tag === "HttpError" && error.status === 404,
+                  (error) => error._tag === "NotFound",
                   () => Effect.succeedNone,
                 ),
               );

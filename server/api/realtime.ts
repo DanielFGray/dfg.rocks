@@ -5,7 +5,6 @@ import { Contract } from "../../shared/httpApi.js";
 import { CurrentSession } from "../../shared/api/guards.js";
 import { Realtime } from "../services/realtime.js";
 import { resolveEffectiveStudent } from "../services/sessions.js";
-import { adaptSignedInErrors } from "../httpApiErrors.js";
 
 export const RealtimeApiGroupLive = HttpApiBuilder.group(Contract, "realtime", (handlers) =>
   handlers.handle(
@@ -42,6 +41,6 @@ export const RealtimeApiGroupLive = HttpApiBuilder.group(Contract, "realtime", (
           },
         }),
       );
-    }, adaptSignedInErrors),
+    }),
   ),
 );

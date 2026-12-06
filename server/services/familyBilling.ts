@@ -1,8 +1,113 @@
-import { Effect, Option, Context, Layer } from "effect";
-import { RequestDatabase } from "../requestDatabase.js";
-import { HttpError } from "../pgErrors.js";
+import { Effect, Context, Layer, Schema } from "effect";
+import { sql } from "kysely";
+import { visitorDb } from "@danielfgray/stompbox/visitor";
+import type { DB } from "../../generated/db.js";
 import { Pdf } from "./pdf.js";
-import { BillingLedger, getPayer } from "./billingLedger.js";
+import { BillingLedger } from "./billingLedger.js";
+import { NotFound } from "@danielfgray/stompbox/http";
+
+/**
+ * This file's queries, typed by the generated tables and run on the visitor
+ * transaction that `withAuthContext` provides: every method here runs inside
+ * one request's transaction, and row security limits what it reads.
+ */
+const visitor = visitorDb<DB>();
+
+export const BillRow = Schema.Struct({
+  id: Schema.String,
+  payer_id: Schema.String,
+  bill_number: Schema.Finite,
+  status: Schema.Literals(["cancelled", "draft", "issued", "paid", "void"]),
+  billing_period_start: Schema.String,
+  billing_period_end: Schema.String,
+  due_date: Schema.NullOr(Schema.String),
+  subtotal_cents: Schema.Finite,
+  discount_cents: Schema.Finite,
+  tax_cents: Schema.Finite,
+  total_cents: Schema.Finite,
+  notes: Schema.NullOr(Schema.String),
+  created_at: Schema.Date,
+  updated_at: Schema.Date,
+  issued_at: Schema.NullOr(Schema.Date),
+  paid_at: Schema.NullOr(Schema.Date),
+  cancelled_at: Schema.NullOr(Schema.Date),
+  voided_at: Schema.NullOr(Schema.Date),
+});
+
+export const PaymentRow = Schema.Struct({
+  id: Schema.String,
+  payer_id: Schema.String,
+  payment_number: Schema.Finite,
+  amount_cents: Schema.Finite,
+  method: Schema.Literals(["bank_transfer", "card", "cash", "check", "other"]),
+  reference: Schema.NullOr(Schema.String),
+  received_at: Schema.Date,
+  notes: Schema.NullOr(Schema.String),
+  created_at: Schema.Date,
+  updated_at: Schema.Date,
+});
+
+export const CreditRow = Schema.Struct({
+  id: Schema.String,
+  payer_id: Schema.String,
+  student_id: Schema.NullOr(Schema.String),
+  amount_cents: Schema.Finite,
+  reason: Schema.String,
+  created_by: Schema.String,
+  source_payment_id: Schema.NullOr(Schema.String),
+  expires_at: Schema.NullOr(Schema.Date),
+  consumed_at: Schema.NullOr(Schema.Date),
+  created_at: Schema.Date,
+});
+
+const PayerRow = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+});
+
+export const BillLineItemRow = Schema.Struct({
+  id: Schema.String,
+  bill_id: Schema.String,
+  student_id: Schema.String,
+  line_type: Schema.Literals(["adjustment", "credit", "fee", "lesson", "single_booking"]),
+  description: Schema.String,
+  quantity: Schema.Finite,
+  unit_price_cents: Schema.Finite,
+  amount_cents: Schema.Finite,
+  lesson_id: Schema.NullOr(Schema.String),
+  created_at: Schema.Date,
+});
+
+export const BillAdjustmentRow = Schema.Struct({
+  id: Schema.String,
+  bill_id: Schema.String,
+  amount_cents: Schema.Finite,
+  reason: Schema.String,
+  created_by: Schema.String,
+  created_at: Schema.Date,
+});
+
+export const CreditApplicationRow = Schema.Struct({
+  id: Schema.String,
+  credit_id: Schema.String,
+  bill_id: Schema.String,
+  amount_cents: Schema.Finite,
+  created_at: Schema.Date,
+});
+
+export const PaymentAllocationRow = Schema.Struct({
+  id: Schema.String,
+  payment_id: Schema.String,
+  bill_id: Schema.String,
+  bill_number: Schema.Finite,
+  amount_cents: Schema.Finite,
+  created_at: Schema.Date,
+});
+
+const ReceiptAllocationRow = Schema.Struct({
+  bill_number: Schema.Finite,
+  amount_cents: Schema.Finite,
+});
 
 /**
  * The member-facing billing views. Every query runs under the caller's RLS,
@@ -16,18 +121,16 @@ export class FamilyBilling extends Context.Service<FamilyBilling>()("dfg-rocks/f
 
     return {
       overview: Effect.fn("overview")(function* () {
-        const bills = yield* RequestDatabase.use((db) =>
-          db.execute(db.selectFrom("app_public.bills").selectAll().orderBy("created_at", "desc")),
+        const bills = yield* visitor.all(BillRow, (k) =>
+          k.selectFrom("app_public.bills").selectAll().orderBy("created_at", "desc"),
         );
 
-        const payments = yield* RequestDatabase.use((db) =>
-          db.execute(
-            db.selectFrom("app_public.payments").selectAll().orderBy("received_at", "desc"),
-          ),
+        const payments = yield* visitor.all(PaymentRow, (k) =>
+          k.selectFrom("app_public.payments").selectAll().orderBy("received_at", "desc"),
         );
 
-        const credits = yield* RequestDatabase.use((db) =>
-          db.execute(db.selectFrom("app_public.credits").selectAll().orderBy("created_at", "desc")),
+        const credits = yield* visitor.all(CreditRow, (k) =>
+          k.selectFrom("app_public.credits").selectAll().orderBy("created_at", "desc"),
         );
 
         // Balances add up across payers, so the overview sums each visible ledger.
@@ -73,136 +176,128 @@ export class FamilyBilling extends Context.Service<FamilyBilling>()("dfg-rocks/f
       }),
 
       bills: Effect.fn("bills")(function* () {
-        return yield* RequestDatabase.use((db) =>
-          db.execute(db.selectFrom("app_public.bills").selectAll().orderBy("created_at", "desc")),
+        return yield* visitor.all(BillRow, (k) =>
+          k.selectFrom("app_public.bills").selectAll().orderBy("created_at", "desc"),
         );
       }),
 
       billDetail: Effect.fn("billDetail")(function* (billId: string) {
-        const bill = yield* RequestDatabase.use((db) =>
-          db
-            .execute(db.selectFrom("app_public.bills").selectAll().where("id", "=", billId))
-            .pipe(Effect.head, Effect.option),
+        const bill = yield* visitor.maybe(BillRow, (k) =>
+          k.selectFrom("app_public.bills").selectAll().where("id", "=", billId),
         );
-        if (Option.isNone(bill)) {
-          return yield* new HttpError({ status: 404, message: "Bill not found" });
-        }
-
-        const lineItems = yield* RequestDatabase.use((db) =>
-          db.execute(
-            db
-              .selectFrom("app_public.bill_line_items")
-              .selectAll()
-              .where("bill_id", "=", billId)
-              .orderBy("created_at"),
-          ),
+        const found = yield* Effect.fromOption(bill, () =>
+          new NotFound({ message: "Bill not found" }),
         );
 
-        const adjustments = yield* RequestDatabase.use((db) =>
-          db.execute(
-            db
-              .selectFrom("app_public.bill_adjustments")
-              .selectAll()
-              .where("bill_id", "=", billId)
-              .orderBy("created_at"),
-          ),
+        const lineItems = yield* visitor.all(BillLineItemRow, (k) =>
+          k
+            .selectFrom("app_public.bill_line_items")
+            .selectAll()
+            .where("bill_id", "=", billId)
+            .orderBy("created_at"),
         );
 
-        const creditApplications = yield* RequestDatabase.use((db) =>
-          db.execute(
-            db
-              .selectFrom("app_public.credit_applications")
-              .selectAll()
-              .where("bill_id", "=", billId)
-              .orderBy("created_at"),
-          ),
+        const adjustments = yield* visitor.all(BillAdjustmentRow, (k) =>
+          k
+            .selectFrom("app_public.bill_adjustments")
+            .selectAll()
+            .where("bill_id", "=", billId)
+            .orderBy("created_at"),
         );
 
-        return { ...bill.value, lineItems, adjustments, creditApplications };
+        const creditApplications = yield* visitor.all(CreditApplicationRow, (k) =>
+          k
+            .selectFrom("app_public.credit_applications")
+            .selectAll()
+            .where("bill_id", "=", billId)
+            .orderBy("created_at"),
+        );
+
+        return { ...found, lineItems, adjustments, creditApplications };
       }),
 
       payments: Effect.fn("payments")(function* () {
-        return yield* RequestDatabase.use((db) =>
-          db.execute(
-            db.selectFrom("app_public.payments").selectAll().orderBy("received_at", "desc"),
-          ),
+        return yield* visitor.all(PaymentRow, (k) =>
+          k.selectFrom("app_public.payments").selectAll().orderBy("received_at", "desc"),
         );
       }),
 
       paymentDetail: Effect.fn("paymentDetail")(function* (paymentId: string) {
-        const payment = yield* RequestDatabase.use((db) =>
-          db
-            .execute(db.selectFrom("app_public.payments").selectAll().where("id", "=", paymentId))
-            .pipe(Effect.head, Effect.option),
+        const payment = yield* visitor.maybe(PaymentRow, (k) =>
+          k.selectFrom("app_public.payments").selectAll().where("id", "=", paymentId),
         );
-        if (Option.isNone(payment)) {
-          return yield* new HttpError({ status: 404, message: "Payment not found" });
-        }
-        const allocations = yield* RequestDatabase.use((db) =>
-          db.execute(
-            db
-              .selectFrom("app_public.payment_allocations as pa")
-              .innerJoin("app_public.bills as b", "b.id", "pa.bill_id")
-              .select([
-                "pa.id",
-                "pa.payment_id",
-                "pa.bill_id",
-                "b.bill_number",
-                "pa.amount_cents",
-                "pa.created_at",
-              ])
-              .where("pa.payment_id", "=", paymentId)
-              .orderBy("pa.created_at"),
-          ),
+        const found = yield* Effect.fromOption(payment, () =>
+          new NotFound({ message: "Payment not found" }),
+        );
+        const allocations = yield* visitor.all(PaymentAllocationRow, (k) =>
+          k
+            .selectFrom("app_public.payment_allocations as pa")
+            .innerJoin("app_public.bills as b", "b.id", "pa.bill_id")
+            .select([
+              "pa.id",
+              "pa.payment_id",
+              "pa.bill_id",
+              "b.bill_number",
+              "pa.amount_cents",
+              "pa.created_at",
+            ])
+            .where("pa.payment_id", "=", paymentId)
+            .orderBy("pa.created_at"),
         );
 
         return {
-          ...payment.value,
+          ...found,
           allocations,
         };
       }),
 
       credits: Effect.fn("credits")(function* () {
-        return yield* RequestDatabase.use((db) =>
-          db.execute(db.selectFrom("app_public.credits").selectAll().orderBy("created_at", "desc")),
+        return yield* visitor.all(CreditRow, (k) =>
+          k.selectFrom("app_public.credits").selectAll().orderBy("created_at", "desc"),
         );
       }),
 
       billPdf: Effect.fn("billPdf")(function* (billId: string) {
-        const bill = yield* RequestDatabase.use((db) =>
-          db
-            .execute(db.selectFrom("app_public.bills").selectAll().where("id", "=", billId))
-            .pipe(Effect.head, Effect.option),
+        const bill = yield* visitor.maybe(BillRow, (k) =>
+          k.selectFrom("app_public.bills").selectAll().where("id", "=", billId),
         );
-        if (Option.isNone(bill)) {
-          return yield* new HttpError({ status: 404, message: "Bill not found" });
-        }
-        const payer = yield* RequestDatabase.use((db) => getPayer(db, bill.value.payer_id));
-
-        const lineItems = yield* RequestDatabase.use((db) =>
-          db.execute(
-            db
-              .selectFrom("app_public.bill_line_items")
-              .selectAll()
-              .where("bill_id", "=", billId)
-              .orderBy("created_at"),
+        const found = yield* Effect.fromOption(bill, () =>
+          new NotFound({ message: "Bill not found" }),
+        );
+        const payer = yield* Effect.fromOption(
+          yield* visitor.maybe(
+            PayerRow,
+            (k) =>
+              k
+                .selectFrom("app_public.users")
+                .select(["id", sql<string>`coalesce(name, username)`.as("name")])
+                .where("id", "=", found.payer_id),
           ),
+          () => new NotFound({ message: "Payer not found" }),
+        );
+
+        const lineItems = yield* visitor.all(BillLineItemRow, (k) =>
+          k
+            .selectFrom("app_public.bill_line_items")
+            .selectAll()
+            .where("bill_id", "=", billId)
+            .orderBy("created_at"),
         );
 
         const buffer = yield* pdf.generateBillPdf({
           payerName: payer.name,
-          billNumber: bill.value.bill_number,
-          status: bill.value.status,
-          billingPeriodStart: bill.value.billing_period_start,
-          billingPeriodEnd: bill.value.billing_period_end,
-          dueDate: bill.value.due_date,
-          issuedAt: bill.value.issued_at
-            ? new Date(bill.value.issued_at).toISOString().slice(0, 10)
+          billNumber: found.bill_number,
+          status: found.status,
+          billingPeriodStart: found.billing_period_start,
+          billingPeriodEnd: found.billing_period_end,
+          dueDate: found.due_date,
+          issuedAt: found.issued_at
+            ? found.issued_at.toISOString().slice(0, 10)
             : null,
-          paidAt: bill.value.paid_at
-            ? new Date(bill.value.paid_at).toISOString().slice(0, 10)
+          paidAt: found.paid_at
+            ? found.paid_at.toISOString().slice(0, 10)
             : null,
-          createdAt: new Date(bill.value.created_at).toISOString().slice(0, 10),
+          createdAt: found.created_at.toISOString().slice(0, 10),
           lineItems: lineItems.map((li) => ({
             description: li.description,
             lineType: li.line_type,
@@ -210,43 +305,49 @@ export class FamilyBilling extends Context.Service<FamilyBilling>()("dfg-rocks/f
             unitPriceCents: li.unit_price_cents,
             amountCents: li.amount_cents,
           })),
-          subtotalCents: bill.value.subtotal_cents,
-          discountCents: bill.value.discount_cents,
-          taxCents: bill.value.tax_cents,
-          totalCents: bill.value.total_cents,
+          subtotalCents: found.subtotal_cents,
+          discountCents: found.discount_cents,
+          taxCents: found.tax_cents,
+          totalCents: found.total_cents,
         });
 
         return buffer;
       }),
 
       paymentReceipt: Effect.fn("paymentReceipt")(function* (paymentId: string) {
-        const payment = yield* RequestDatabase.use((db) =>
-          db
-            .execute(db.selectFrom("app_public.payments").selectAll().where("id", "=", paymentId))
-            .pipe(Effect.head, Effect.option),
+        const payment = yield* visitor.maybe(PaymentRow, (k) =>
+          k.selectFrom("app_public.payments").selectAll().where("id", "=", paymentId),
         );
-        if (Option.isNone(payment)) {
-          return yield* new HttpError({ status: 404, message: "Payment not found" });
-        }
-        const payer = yield* RequestDatabase.use((db) => getPayer(db, payment.value.payer_id));
-
-        const allocations = yield* RequestDatabase.use((db) =>
-          db.execute(
-            db
-              .selectFrom("app_public.payment_allocations as pa")
-              .innerJoin("app_public.bills as b", "b.id", "pa.bill_id")
-              .select(["b.bill_number", "pa.amount_cents"])
-              .where("pa.payment_id", "=", paymentId),
+        const found = yield* Effect.fromOption(payment, () =>
+          new NotFound({ message: "Payment not found" }),
+        );
+        const payer = yield* Effect.fromOption(
+          yield* visitor.maybe(
+            PayerRow,
+            (k) =>
+              k
+                .selectFrom("app_public.users")
+                .select(["id", sql<string>`coalesce(name, username)`.as("name")])
+                .where("id", "=", found.payer_id),
           ),
+          () => new NotFound({ message: "Payer not found" }),
+        );
+
+        const allocations = yield* visitor.all(ReceiptAllocationRow, (k) =>
+          k
+            .selectFrom("app_public.payment_allocations as pa")
+            .innerJoin("app_public.bills as b", "b.id", "pa.bill_id")
+            .select(["b.bill_number", "pa.amount_cents"])
+            .where("pa.payment_id", "=", paymentId),
         );
 
         const buffer = yield* pdf.generateReceiptPdf({
           payerName: payer.name,
-          paymentNumber: payment.value.payment_number,
-          amountCents: payment.value.amount_cents,
-          method: payment.value.method,
-          reference: payment.value.reference ?? null,
-          receivedAt: new Date(payment.value.received_at).toISOString().slice(0, 10),
+          paymentNumber: found.payment_number,
+          amountCents: found.amount_cents,
+          method: found.method,
+          reference: found.reference ?? null,
+          receivedAt: found.received_at.toISOString().slice(0, 10),
           allocations: allocations.map((a) => ({
             billNumber: a.bill_number,
             amountCents: a.amount_cents,

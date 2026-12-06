@@ -1,12 +1,11 @@
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { Effect } from "effect";
-import { withAuthContext } from "../requestDatabase.js";
+import { withAuthContext } from "../visitor.js";
 import { Contract } from "../../shared/httpApi.js";
 import { CurrentSession } from "../../shared/api/guards.js";
-import { HttpError } from "../pgErrors.js";
 import { Practice } from "../services/practice.js";
 import { resolveEffectiveStudent } from "../services/sessions.js";
-import { adaptSignedInErrors, adaptAdminErrors } from "../httpApiErrors.js";
+import { NotFound } from "@danielfgray/stompbox/http";
 
 export const PracticeApiGroupLive = HttpApiBuilder.group(Contract, "practice", (handlers) =>
   handlers
@@ -22,7 +21,7 @@ export const PracticeApiGroupLive = HttpApiBuilder.group(Contract, "practice", (
             .pipe(withAuthContext(auth.session.id)),
         );
         return rows;
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "createPracticeLog",
@@ -40,7 +39,7 @@ export const PracticeApiGroupLive = HttpApiBuilder.group(Contract, "practice", (
             .pipe(withAuthContext(auth.session.id)),
         );
         return row;
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "ratePracticeLog",
@@ -53,7 +52,7 @@ export const PracticeApiGroupLive = HttpApiBuilder.group(Contract, "practice", (
             .pipe(withAuthContext(auth.session.id)),
         );
         return row;
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "practiceTakes",
@@ -67,7 +66,7 @@ export const PracticeApiGroupLive = HttpApiBuilder.group(Contract, "practice", (
             .practiceTakes(query.material_id, studentId)
             .pipe(withAuthContext(auth.session.id)),
         );
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "createPracticeTake",
@@ -88,7 +87,7 @@ export const PracticeApiGroupLive = HttpApiBuilder.group(Contract, "practice", (
             })
             .pipe(withAuthContext(auth.session.id)),
         );
-      }, adaptSignedInErrors),
+      }),
     ),
 );
 
@@ -107,7 +106,7 @@ export const PracticeAdminApiGroupLive = HttpApiBuilder.group(
               .pipe(withAuthContext(auth.session.id)),
           );
           return rows;
-        }, adaptAdminErrors),
+        }),
       )
       .handle(
         "updateSubmission",
@@ -119,10 +118,10 @@ export const PracticeAdminApiGroupLive = HttpApiBuilder.group(
               .pipe(withAuthContext(auth.session.id)),
           );
           if (!row) {
-            return yield* new HttpError({ status: 404, message: "Submission not found" });
+            return yield* new NotFound({ message: "Submission not found" });
           }
           return { success: true as const };
-        }, adaptAdminErrors),
+        }),
       )
       .handle(
         "updateSubmissionSpam",
@@ -134,9 +133,9 @@ export const PracticeAdminApiGroupLive = HttpApiBuilder.group(
               .pipe(withAuthContext(auth.session.id)),
           );
           if (!row) {
-            return yield* new HttpError({ status: 404, message: "Submission not found" });
+            return yield* new NotFound({ message: "Submission not found" });
           }
           return { success: true as const };
-        }, adaptAdminErrors),
+        }),
       ),
 );

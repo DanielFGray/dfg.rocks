@@ -1,7 +1,7 @@
 import { useState, useRef } from "react";
 import { useMove, useSeparator, mergeProps } from "react-aria";
 import { Effect } from "effect";
-import { withAuthContext } from "../../../server/requestDatabase.js";
+import { withAuthContext } from "../../../server/visitor.js";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
@@ -61,9 +61,7 @@ export const Route = createFileRoute("/_authed/messages")({
   loader: () => getMessagesPageData(),
   component: MessagesPage,
   pendingComponent: () => (
-    <main className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 text-muted md:px-8">
-      Loading...
-    </main>
+    <main className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 text-muted md:px-8">Loading...</main>
   ),
 });
 
@@ -214,9 +212,7 @@ function MessagesPage() {
       <main data-testid="messages" className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 md:px-8">
         <h1 className="mb-8 text-3xl font-bold tracking-tight">Messages</h1>
         <div className="rounded-xl border border-overlay/6 bg-card p-5">
-          <p className="mb-4 text-sm text-muted">
-            Send a message to your teacher.
-          </p>
+          <p className="mb-4 text-sm text-muted">Send a message to your teacher.</p>
           <div className="flex flex-col gap-3">
             <textarea
               data-testid="compose-input"

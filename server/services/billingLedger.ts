@@ -1,10 +1,23 @@
 import { Clock, Effect, Option, Context, Layer, Schema } from "effect";
 import { sql } from "kysely";
-import { PgRootDB, type Database } from "../db.js";
-import { RequestDatabase } from "../requestDatabase.js";
-import { catchPgErrors, HttpError } from "../pgErrors.js";
+import type { DB } from "../../generated/db.js";
 import { allocatePayment } from "./billingCalculation.js";
 import { isFirstOfMonth } from "./recurringSchedule.js";
+import { ownerDb, visitorDb } from "@danielfgray/stompbox/visitor";
+import {
+  BillNotFoundError,
+  CreditNotFoundError,
+  CrossPayerError,
+  InvalidStateError,
+  PaymentNotFoundError,
+  RefundExceedsPaymentError,
+  ValidationError,
+} from "../../shared/api/errors.js";
+import { NotFound } from "@danielfgray/stompbox/http";
+import { Denied } from "../../shared/api/errors.js";
+
+const owner = ownerDb<DB>();
+const visitor = visitorDb<DB>();
 
 export interface CreateBillInput {
   payerId: string;
@@ -104,61 +117,13 @@ export interface TaxExemptionInput {
   effectiveUntil?: string | null;
 }
 
-export class BillNotFoundError extends HttpError {
-  static new() {
-    return new BillNotFoundError({ status: 404, message: "Bill not found" });
-  }
-}
-
-export class PaymentNotFoundError extends HttpError {
-  static new() {
-    return new PaymentNotFoundError({ status: 404, message: "Payment not found" });
-  }
-}
-
-export class CreditNotFoundError extends HttpError {
-  static new() {
-    return new CreditNotFoundError({ status: 404, message: "Credit not found" });
-  }
-}
-
-export class InvalidStateError extends HttpError {
-  static new(message: string) {
-    return new InvalidStateError({ status: 409, message: message });
-  }
-}
-
-export class CrossPayerError extends HttpError {
-  static new() {
-    return new CrossPayerError({ status: 409, message: "Cannot allocate across different payers" });
-  }
-}
-
-export class RefundExceedsPaymentError extends HttpError {
-  static new() {
-    return new RefundExceedsPaymentError({
-      status: 409,
-      message: "Refund exceeds unrefunded payment portion",
-    });
-  }
-}
-
-export class ValidationError extends HttpError {
-  static new(message: string) {
-    return new ValidationError({ status: 400, message: message });
-  }
-}
-
 export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/billingLedger", {
-  make: Effect.gen(function* () {
-    yield* Effect.void;
-    return {
+  make: Effect.succeed({
       /**
        * Runs daily for the current America/Chicago month. The database function skips a month
        * that it already billed, so each daily run is safe.
        */
       issueMonthly: Effect.fn("BillingLedger.issueMonthly")(function* () {
-        const db = yield* PgRootDB;
         const now = new Date(yield* Clock.currentTimeMillis);
         const parts = new Intl.DateTimeFormat("en-CA", {
           timeZone: "America/Chicago",
@@ -167,14 +132,16 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         }).formatToParts(now);
         const month = parts.find((part) => part.type === "month")?.value;
         const year = parts.find((part) => part.type === "year")?.value;
-        const rows = yield* db.execute(
-          db.selectNoFrom(
+        const rows = yield* owner.all(MonthlyRawResultRow, (k) =>
+          k.selectNoFrom(
             sql`app_public.issue_monthly_bills_for_month(${year + "-" + month + "-01"}::date)`.as(
               "result",
             ),
           ),
         );
-        const result = yield* Schema.decodeUnknownEffect(MonthlyBillingResult)(rows[0]?.result);
+        const result = yield* Schema.decodeUnknownEffect(MonthlyBillingResult)(
+          rows[0]?.result,
+        ).pipe(Effect.orDie);
         yield* Effect.logInfo("Monthly billing completed", result);
         if (result.errors > 0) yield* Effect.logWarning("Monthly billing reported errors", result);
         return result;
@@ -186,243 +153,196 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         const totalCents = subtotalCents - discountCents + taxCents;
 
         if (totalCents < 0) {
-          return yield* InvalidStateError.new("Bill total cannot be negative");
+          return yield* new InvalidStateError({ message: "Bill total cannot be negative" });
         }
 
-        const bill = yield* RequestDatabase.use(
-          Effect.fnUntraced(function* (db: Database) {
-            const billNumber = yield* db
-              .execute(
-                db
-                  .selectFrom(
-                    db
-                      .selectNoFrom(() => sql<number>`app_public.next_bill_number()`.as("n"))
-                      .as("t"),
-                  )
-                  .select(sql<number>`t.n`.as("n")),
-              )
-              .pipe(
-                Effect.head,
-                Effect.map((r) => r.n),
-              );
+        const billNumberRow = yield* visitor.one(
+          Schema.Struct({ n: Schema.Finite }),
+          (k) =>
+            k
+              .selectFrom(k.selectNoFrom(() => sql<number>`app_public.next_bill_number()`.as("n")).as("t"))
+              .select(sql<number>`t.n`.as("n")),
+        );
+        const billNumber = billNumberRow.n;
 
-            const b = yield* db
-              .execute(
-                db
-                  .insertInto("app_public.bills")
-                  .values({
-                    payer_id: input.payerId,
-                    bill_number: billNumber,
-                    billing_period_start: input.billingPeriodStart,
-                    billing_period_end: input.billingPeriodEnd,
-                    due_date: input.dueDate ?? null,
-                    subtotal_cents: subtotalCents,
-                    discount_cents: discountCents,
-                    tax_cents: taxCents,
-                    total_cents: totalCents,
-                    notes: input.notes ?? null,
-                  })
-                  .returning([
-                    "id",
-                    "payer_id",
-                    "bill_number",
-                    "status",
-                    "billing_period_start",
-                    "billing_period_end",
-                    "due_date",
-                    "subtotal_cents",
-                    "discount_cents",
-                    "tax_cents",
-                    "total_cents",
-                    "discount_details",
-                    "tax_details",
-                    "notes",
-                    "created_at",
-                    "updated_at",
-                    "issued_at",
-                    "paid_at",
-                    "cancelled_at",
-                    "voided_at",
-                  ]),
-              )
-              .pipe(Effect.head, catchPgErrors);
-
-            if (input.lineItems.length > 0) {
-              yield* db
-                .execute(
-                  db.insertInto("app_public.bill_line_items").values(
-                    input.lineItems.map((li) => ({
-                      bill_id: b.id,
-                      student_id: li.studentId,
-                      line_type: li.lineType,
-                      description: li.description,
-                      quantity: li.quantity,
-                      unit_price_cents: li.unitPriceCents,
-                      amount_cents: li.amountCents,
-                      lesson_id: li.lessonId ?? null,
-                    })),
-                  ),
-                )
-                .pipe(catchPgErrors);
-            }
-
-            return b;
-          }),
+        const b = yield* visitor.one(
+          CreateBillResult,
+          (k) =>
+            k
+              .insertInto("app_public.bills")
+              .values({
+                payer_id: input.payerId,
+                bill_number: billNumber,
+                billing_period_start: input.billingPeriodStart,
+                billing_period_end: input.billingPeriodEnd,
+                due_date: input.dueDate ?? null,
+                subtotal_cents: subtotalCents,
+                discount_cents: discountCents,
+                tax_cents: taxCents,
+                total_cents: totalCents,
+                notes: input.notes ?? null,
+              })
+              .returning([
+                "id",
+                "payer_id",
+                "bill_number",
+                "status",
+                "billing_period_start",
+                "billing_period_end",
+                "due_date",
+                "subtotal_cents",
+                "discount_cents",
+                "tax_cents",
+                "total_cents",
+                "discount_details",
+                "tax_details",
+                "notes",
+                "created_at",
+                "updated_at",
+                "issued_at",
+                "paid_at",
+                "cancelled_at",
+                "voided_at",
+              ]),
         );
 
-        return bill;
+        if (input.lineItems.length > 0) {
+          yield* visitor.exec((k) =>
+            k.insertInto("app_public.bill_line_items").values(
+              input.lineItems.map((li) => ({
+                bill_id: b.id,
+                student_id: li.studentId,
+                line_type: li.lineType,
+                description: li.description,
+                quantity: li.quantity,
+                unit_price_cents: li.unitPriceCents,
+                amount_cents: li.amountCents,
+                lesson_id: li.lessonId ?? null,
+              })),
+            ),
+          );
+        }
+
+        return b;
       }),
 
       issueBill: Effect.fn("issueBill")(function* (billId: string) {
-        const result = yield* RequestDatabase.use(
-          Effect.fnUntraced(function* (db: Database) {
-            const issued = yield* db
-              .execute(
-                db
-                  .updateTable("app_public.bills")
-                  .set({ status: "issued", issued_at: sql`now()` })
-                  .where("id", "=", billId)
-                  .where("status", "=", "draft")
-                  .returningAll(),
-              )
-              .pipe(Effect.head, Effect.option);
-
-            if (Option.isSome(issued)) {
-              return issued.value;
-            }
-
-            const existing = yield* db
-              .execute(
-                db
-                  .selectFrom("app_public.bills")
-                  .select((eb) => [
-                    "status",
-                    eb.fn("app_public.current_user_id").as("current_user_id"),
-                    eb.fn("app_public.current_user_role").as("current_user_role"),
-                  ])
-                  .where("id", "=", billId),
-              )
-              .pipe(Effect.head, Effect.option);
-            if (Option.isNone(existing)) {
-              return yield* BillNotFoundError.new();
-            }
-            return yield* InvalidStateError.new(
-              `Cannot issue bill in status: ${existing.value.status}`,
-            );
-          }),
+        const issued = yield* visitor.maybe(
+          BillColumns,
+          (k) =>
+            k
+              .updateTable("app_public.bills")
+              .set({ status: "issued", issued_at: sql`now()` })
+              .where("id", "=", billId)
+              .where("status", "=", "draft")
+              .returningAll(),
         );
 
-        return result;
+        if (Option.isSome(issued)) {
+          return issued.value;
+        }
+
+        const existing = yield* visitor.maybe(
+          Schema.Struct({ status: Schema.String }),
+          (k) =>
+            k
+              .selectFrom("app_public.bills")
+              .select((eb) => [
+                "status",
+                eb.fn("app_public.current_user_id").as("current_user_id"),
+                eb.fn("app_public.current_user_role").as("current_user_role"),
+              ])
+              .where("id", "=", billId),
+        );
+        if (Option.isNone(existing)) {
+          return yield* new BillNotFoundError({ message: "Bill not found" });
+        }
+        return yield* new InvalidStateError({
+          message: `Cannot issue bill in status: ${existing.value.status}`,
+        });
       }),
 
       getBill: Effect.fn("getBill")(function* (billId: string) {
-        const bill = yield* RequestDatabase.use((db: Database) =>
-          db
-            .execute(db.selectFrom("app_public.bills").selectAll().where("id", "=", billId))
-            .pipe(Effect.head, Effect.option),
-        );
-        if (Option.isNone(bill)) {
+        const [billResult, lineItemsResult, adjustmentsResult, creditApplicationsResult] = yield* Effect.all([
+          visitor.all(BillColumns, (k) =>
+            k.selectFrom("app_public.bills").selectAll().where("id", "=", billId),
+          ),
+          visitor.all(BillLineItemColumns, (k) =>
+            k.selectFrom("app_public.bill_line_items").selectAll().where("bill_id", "=", billId).orderBy("created_at"),
+          ),
+          visitor.all(BillAdjustmentRow, (k) =>
+            k.selectFrom("app_public.bill_adjustments").selectAll().where("bill_id", "=", billId).orderBy("created_at"),
+          ),
+          visitor.all(CreditApplicationRow, (k) =>
+            k.selectFrom("app_public.credit_applications").selectAll().where("bill_id", "=", billId).orderBy("created_at"),
+          ),
+        ]);
+
+        if (billResult.length === 0) {
           return null;
         }
 
-        const lineItems = yield* RequestDatabase.use((db: Database) =>
-          db.execute(
-            db
-              .selectFrom("app_public.bill_line_items")
-              .selectAll()
-              .where("bill_id", "=", billId)
-              .orderBy("created_at"),
-          ),
-        );
-
-        const adjustments = yield* RequestDatabase.use((db: Database) =>
-          db.execute(
-            db
-              .selectFrom("app_public.bill_adjustments")
-              .selectAll()
-              .where("bill_id", "=", billId)
-              .orderBy("created_at"),
-          ),
-        );
-
-        const creditApplications = yield* RequestDatabase.use((db: Database) =>
-          db.execute(
-            db
-              .selectFrom("app_public.credit_applications")
-              .selectAll()
-              .where("bill_id", "=", billId)
-              .orderBy("created_at"),
-          ),
-        );
-
-        return { ...bill.value, lineItems, adjustments, creditApplications };
+        return {
+          ...billResult[0],
+          lineItems: lineItemsResult,
+          adjustments: adjustmentsResult,
+          creditApplications: creditApplicationsResult,
+};
       }),
 
       billLineItems: Effect.fn("billLineItems")(function* (billId: string) {
-        const items = yield* RequestDatabase.use((db: Database) =>
-          db.execute(
-            db
-              .selectFrom("app_public.bill_line_items")
-              .selectAll()
-              .where("bill_id", "=", billId)
-              .orderBy("created_at"),
-          ),
+        const items = yield* visitor.all(BillLineItemColumns, (k) =>
+          k.selectFrom("app_public.bill_line_items").selectAll().where("bill_id", "=", billId).orderBy("created_at"),
         );
         return items;
       }),
 
       listPayerBills: Effect.fn("listPayerBills")(function* (payerId: string) {
-        const bills = yield* RequestDatabase.use((db: Database) =>
-          db.execute(
-            db
-              .selectFrom("app_public.bills")
-              .selectAll()
-              .where("payer_id", "=", payerId)
-              .orderBy("created_at", "desc"),
-          ),
+        return yield* visitor.all(BillColumns, (k) =>
+          k
+            .selectFrom("app_public.bills")
+            .selectAll()
+            .where("payer_id", "=", payerId)
+            .orderBy("created_at", "desc"),
         );
-        return bills;
       }),
 
       // Single-booking bills for lessons in the month, newest lesson last. Cancelled
       // and voided bills are left out: nobody owes them.
       listLessonBills: Effect.fn("listLessonBills")(function* (billingMonth: string) {
         if (!isFirstOfMonth(billingMonth)) {
-          return yield* new HttpError({
-            status: 400,
+          return yield* new Denied({
             message: "month must be the first day of a month (YYYY-MM-01)",
           });
         }
-        const rows = yield* RequestDatabase.use((db: Database) =>
-          db.execute(
-            db
-              .selectFrom("app_public.bills as b")
-              .innerJoin("app_public.bill_line_items as bli", "bli.bill_id", "b.id")
-              .innerJoin("app_public.lessons as l", "l.id", "bli.lesson_id")
-              .innerJoin("app_public.users as s", "s.id", "l.student_id")
-              .innerJoin("app_public.users as p", "p.id", "b.payer_id")
-              .select([
-                "b.id as bill_id",
-                "b.bill_number",
-                "b.status",
-                "b.total_cents",
-                "b.payer_id",
-                sql<string>`coalesce(p.name, p.username::text)`.as("payer_name"),
-                "l.id as lesson_id",
-                "l.scheduled_at",
-                "s.id as student_id",
-                sql<string>`coalesce(s.name, s.username::text)`.as("student_name"),
-                ...billBalanceColumns,
-              ])
-              .where("b.status", "in", ["issued", "paid"])
-              .where("b.billing_period_start", ">=", sql<string>`${billingMonth}::date`)
-              .where(
-                "b.billing_period_start",
-                "<",
-                sql<string>`(${billingMonth}::date + interval '1 month')::date`,
-              )
-              .orderBy("l.scheduled_at", "asc"),
-          ),
+        const rows = yield* visitor.all(LessonBillColumns, (k) =>
+          k
+            .selectFrom("app_public.bills as b")
+            .innerJoin("app_public.bill_line_items as bli", "bli.bill_id", "b.id")
+            .innerJoin("app_public.lessons as l", "l.id", "bli.lesson_id")
+            .innerJoin("app_public.users as s", "s.id", "l.student_id")
+            .innerJoin("app_public.users as p", "p.id", "b.payer_id")
+            .select([
+              "b.id as bill_id",
+              "b.bill_number",
+              "b.status",
+              "b.total_cents",
+              "b.payer_id",
+              sql<string>`coalesce(p.name, p.username::text)`.as("payer_name"),
+              "l.id as lesson_id",
+              "l.scheduled_at",
+              "s.id as student_id",
+              sql<string>`coalesce(s.name, s.username::text)`.as("student_name"),
+              ...billBalanceColumns,
+            ])
+            .where("b.status", "in", ["issued", "paid"])
+            .where("b.billing_period_start", ">=", sql<string>`${billingMonth}::date`)
+            .where(
+              "b.billing_period_start",
+              "<",
+              sql<string>`(${billingMonth}::date + interval '1 month')::date`,
+            )
+            .orderBy("l.scheduled_at", "asc"),
         );
         return rows.map(({ adjustments, credits, payments, ...row }) => ({
           ...row,
@@ -434,353 +354,133 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
       }),
 
       voidBill: Effect.fn("voidBill")(function* (input: VoidBillInput) {
-        const result = yield* RequestDatabase.use(
-          Effect.fnUntraced(function* (db: Database) {
-            const bill = yield* db
-              .execute(
-                db
-                  .selectFrom("app_public.bills")
-                  .select(["id", "status", "payer_id"])
-                  .where("id", "=", input.billId),
-              )
-              .pipe(Effect.head, Effect.option);
-            if (Option.isNone(bill)) {
-              return yield* BillNotFoundError.new();
-            }
-            if (bill.value.status === "draft") {
-              return yield* InvalidStateError.new("Cannot void a draft bill; cancel it instead");
-            }
-            if (bill.value.status === "void") {
-              return yield* InvalidStateError.new("Bill is already voided");
-            }
-            if (bill.value.status === "cancelled") {
-              return yield* InvalidStateError.new("Bill is already cancelled");
-            }
-
-            return yield* db
-              .execute(
-                db
-                  .updateTable("app_public.bills")
-                  .set({
-                    status: "void",
-                    voided_at: sql`now()`,
-                    notes: sql<string>`case when notes is null or notes = '' then ${input.reason} else notes || E'\\nVoid reason: ' || ${input.reason} end`,
-                  })
-                  .where("id", "=", input.billId)
-                  .returningAll(),
-              )
-              .pipe(Effect.head, catchPgErrors);
-          }),
+        const bill = yield* visitor.maybe(
+          Schema.Struct({ id: Schema.String, status: Schema.String, payer_id: Schema.String }),
+          (k) =>
+            k
+              .selectFrom("app_public.bills")
+              .select(["id", "status", "payer_id"])
+              .where("id", "=", input.billId),
         );
-        return result;
+        if (Option.isNone(bill)) {
+          return yield* new BillNotFoundError({ message: "Bill not found" });
+        }
+        if (bill.value.status === "draft") {
+          return yield* new InvalidStateError({
+            message: "Cannot void a draft bill; cancel it instead",
+          });
+        }
+        if (bill.value.status === "void") {
+          return yield* new InvalidStateError({ message: "Bill is already voided" });
+        }
+        if (bill.value.status === "cancelled") {
+          return yield* new InvalidStateError({ message: "Bill is already cancelled" });
+        }
+
+        return yield* visitor.one(
+          BillColumns,
+          (k) =>
+            k
+              .updateTable("app_public.bills")
+              .set({
+                status: "void",
+                voided_at: sql`now()`,
+                notes: sql<string>`case when notes is null or notes = '' then ${input.reason} else notes || E'\\nVoid reason: ' || ${input.reason} end`,
+              })
+              .where("id", "=", input.billId)
+              .returningAll(),
+        );
       }),
 
       cancelBill: Effect.fn("cancelBill")(function* (billId: string) {
-        const result = yield* RequestDatabase.use(
-          Effect.fnUntraced(function* (db: Database) {
-            const cancelled = yield* db
-              .execute(
-                db
-                  .updateTable("app_public.bills")
-                  .set({ status: "cancelled", cancelled_at: sql`now()` })
-                  .where("id", "=", billId)
-                  .where("status", "=", "draft")
-                  .returningAll(),
-              )
-              .pipe(Effect.head, Effect.option);
-
-            if (Option.isSome(cancelled)) {
-              return cancelled.value;
-            }
-
-            const existing = yield* db
-              .execute(db.selectFrom("app_public.bills").select("status").where("id", "=", billId))
-              .pipe(Effect.head, Effect.option);
-            if (Option.isNone(existing)) {
-              return yield* BillNotFoundError.new();
-            }
-            return yield* InvalidStateError.new(
-              `Cannot cancel bill in status: ${existing.value.status}`,
-            );
-          }),
+        const cancelled = yield* visitor.maybe(
+          BillColumns,
+          (k) =>
+            k
+              .updateTable("app_public.bills")
+              .set({ status: "cancelled", cancelled_at: sql`now()` })
+              .where("id", "=", billId)
+              .where("status", "=", "draft")
+              .returningAll(),
         );
-        return result;
+
+        if (Option.isSome(cancelled)) {
+          return cancelled.value;
+        }
+
+        const existing = yield* visitor.maybe(
+          Schema.Struct({ status: Schema.String }),
+          (k) => k.selectFrom("app_public.bills").select("status").where("id", "=", billId),
+        );
+        if (Option.isNone(existing)) {
+          return yield* new BillNotFoundError({ message: "Bill not found" });
+        }
+        return yield* new InvalidStateError({
+          message: `Cannot cancel bill in status: ${existing.value.status}`,
+        });
       }),
 
       recordPayment: Effect.fn("recordPayment")(function* (input: RecordPaymentInput) {
         if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
-          return yield* ValidationError.new("Payment amount must be a positive number of cents");
+          return yield* new ValidationError({
+            message: "Payment amount must be a positive number of cents",
+          });
         }
         if (input.receivedAt && input.receivedAt > new Date()) {
-          return yield* ValidationError.new("Payment date cannot be in the future");
+          return yield* new ValidationError({ message: "Payment date cannot be in the future" });
         }
 
         const totalAllocated = input.allocations.reduce((sum, a) => sum + a.amountCents, 0);
         if (input.allocations.some((a) => !Number.isInteger(a.amountCents) || a.amountCents <= 0)) {
-          return yield* ValidationError.new("Allocation amounts must be positive numbers of cents");
+          return yield* new ValidationError({
+            message: "Allocation amounts must be positive numbers of cents",
+          });
         }
         if (input.allocations.length > 0 && totalAllocated > input.amountCents) {
-          return yield* InvalidStateError.new(
-            `Allocation total (${totalAllocated}) cannot exceed payment amount (${input.amountCents})`,
-          );
+          return yield* new InvalidStateError({
+            message: `Allocation total (${totalAllocated}) cannot exceed payment amount (${input.amountCents})`,
+          });
         }
 
-        const payment = yield* RequestDatabase.use(
-          Effect.fnUntraced(function* (db: Database) {
-            const bills = yield* db.execute(
-              db
+          const bills = yield* visitor.all(
+            PayerOpenBillRow,
+            (k) =>
+              k
                 .selectFrom("app_public.bills as b")
                 .select(["b.id", "b.total_cents", "b.due_date", "b.status", ...billBalanceColumns])
                 .where("b.payer_id", "=", input.payerId)
                 .where("b.status", "in", ["issued", "paid"])
                 .orderBy("b.due_date", "asc")
                 .orderBy("b.created_at", "asc"),
+          );
+
+          // Explicit allocations may name any bill, so check each one here with
+          // typed errors before the allocator, which assumes the payer's open bills.
+          const requestedByBill = new Map<string, number>();
+          for (const a of input.allocations) {
+            requestedByBill.set(a.billId, (requestedByBill.get(a.billId) ?? 0) + a.amountCents);
+          }
+          for (const [billId, requested] of requestedByBill) {
+            const bill = yield* visitor.maybe(
+              BillCheckColumns,
+              (k) =>
+                k
+                  .selectFrom("app_public.bills as b")
+                  .select(["b.payer_id", "b.status", "b.total_cents", ...billBalanceColumns])
+                  .where("id", "=", billId),
             );
-
-            // Explicit allocations may name any bill, so check each one here with
-            // typed errors before the allocator, which assumes the payer's open bills.
-            const requestedByBill = new Map<string, number>();
-            for (const a of input.allocations) {
-              requestedByBill.set(a.billId, (requestedByBill.get(a.billId) ?? 0) + a.amountCents);
-            }
-            for (const [billId, requested] of requestedByBill) {
-              const bill = yield* db
-                .execute(
-                  db
-                    .selectFrom("app_public.bills as b")
-                    .select(["b.payer_id", "b.status", "b.total_cents", ...billBalanceColumns])
-                    .where("id", "=", billId),
-                )
-                .pipe(Effect.head, Effect.option);
-              if (Option.isNone(bill)) {
-                return yield* BillNotFoundError.new();
-              }
-              if (bill.value.payer_id !== input.payerId) {
-                return yield* CrossPayerError.new();
-              }
-              if (bill.value.status !== "issued" && bill.value.status !== "paid") {
-                return yield* InvalidStateError.new(
-                  "Payments can only be allocated to issued bills",
-                );
-              }
-              const outstanding = Math.max(
-                0,
-                bill.value.total_cents +
-                  Number(bill.value.adjustments) -
-                  Number(bill.value.credits) -
-                  Number(bill.value.payments),
-              );
-              if (requested > outstanding) {
-                return yield* InvalidStateError.new(
-                  `Allocation exceeds bill outstanding balance (${outstanding})`,
-                );
-              }
-            }
-
-            const allocations = allocatePayment({
-              paymentAmountCents: input.amountCents,
-              explicitAllocations: input.allocations.map((allocation) => ({
-                billId: allocation.billId,
-                amountCents: allocation.amountCents,
-              })),
-              bills: bills.map((bill) => ({
-                id: bill.id,
-                totalCents: bill.total_cents,
-                adjustmentsCents: Number(bill.adjustments),
-                creditsAppliedCents: Number(bill.credits),
-                paidCents: Number(bill.payments),
-                dueDate: bill.due_date,
-                status: bill.status,
-              })),
-            });
-
-            const paymentNumber = yield* db
-              .execute(
-                db
-                  .selectFrom(
-                    db
-                      .selectNoFrom(() => sql<number>`app_public.next_payment_number()`.as("n"))
-                      .as("t"),
-                  )
-                  .select(sql<number>`t.n`.as("n")),
-              )
-              .pipe(
-                Effect.head,
-                Effect.map((r) => r.n),
-              );
-
-            const p = yield* db
-              .execute(
-                db
-                  .insertInto("app_public.payments")
-                  .values({
-                    payer_id: input.payerId,
-                    payment_number: paymentNumber,
-                    amount_cents: input.amountCents,
-                    method: input.method,
-                    reference: input.reference ?? null,
-                    received_at: input.receivedAt ?? new Date(),
-                    notes: input.notes ?? null,
-                  })
-                  .returningAll(),
-              )
-              .pipe(Effect.head, catchPgErrors);
-
-            if (allocations.length > 0) {
-              yield* db
-                .execute(
-                  db.insertInto("app_public.payment_allocations").values(
-                    allocations.map((a) => ({
-                      payment_id: p.id,
-                      bill_id: a.billId,
-                      amount_cents: a.amountCents,
-                    })),
-                  ),
-                )
-                .pipe(catchPgErrors);
-            }
-
-            const allocatedCents = allocations.reduce(
-              (sum, allocation) => sum + allocation.amountCents,
-              0,
-            );
-            const excessCents = input.amountCents - allocatedCents;
-            if (excessCents > 0) {
-              yield* db
-                .execute(
-                  db.insertInto("app_public.credits").values({
-                    payer_id: input.payerId,
-                    student_id: null,
-                    amount_cents: excessCents,
-                    reason: `Excess payment credit from payment ${p.payment_number}`,
-                    created_by: sql<string>`app_public.current_user_id()`,
-                    source_payment_id: p.id,
-                    expires_at: null,
-                    consumed_at: null,
-                  }),
-                )
-                .pipe(catchPgErrors);
-            }
-
-            for (const billId of requestedByBill.keys()) {
-              const balance = yield* db
-                .execute(
-                  db
-                    .selectFrom("app_public.bills as b")
-                    .select(["b.total_cents", "b.status", ...billBalanceColumns])
-                    .where("b.id", "=", billId),
-                )
-                .pipe(Effect.head);
-              const outstanding =
-                balance.total_cents +
-                Number(balance.adjustments) -
-                Number(balance.credits) -
-                Number(balance.payments);
-              if (outstanding <= 0 && balance.status === "issued") {
-                yield* db
-                  .execute(
-                    db
-                      .updateTable("app_public.bills")
-                      .set({ status: "paid", paid_at: sql`now()` })
-                      .where("id", "=", billId)
-                      .returning("id"),
-                  )
-                  .pipe(Effect.head);
-              }
-            }
-
-            return p;
-          }),
-        );
-
-        return payment;
-      }),
-
-      listPayerPayments: Effect.fn("listPayerPayments")(function* (payerId: string) {
-        const payments = yield* RequestDatabase.use((db: Database) =>
-          db.execute(
-            db
-              .selectFrom("app_public.payments")
-              .selectAll()
-              .where("payer_id", "=", payerId)
-              .orderBy("received_at", "desc"),
-          ),
-        );
-        return payments;
-      }),
-
-      applyCredit: Effect.fn("applyCredit")(function* (input: ApplyCreditInput) {
-        const app = yield* RequestDatabase.use(
-          Effect.fnUntraced(function* (db: Database) {
-            if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
-              return yield* ValidationError.new(
-                "Credit application must be a positive number of cents",
-              );
-            }
-            const bill = yield* db
-              .execute(
-                db
-                  .selectFrom("app_public.bills")
-                  .select([
-                    "payer_id",
-                    "status",
-                    "total_cents",
-                    sql<number>`coalesce((select sum(amount_cents) from app_public.bill_adjustments where bill_id = app_public.bills.id), 0)`.as(
-                      "adjustments",
-                    ),
-                    sql<number>`coalesce((select sum(amount_cents) from app_public.credit_applications where bill_id = app_public.bills.id), 0)`.as(
-                      "credits",
-                    ),
-                    sql<number>`coalesce((select sum(amount_cents) from app_public.payment_allocations where bill_id = app_public.bills.id), 0)`.as(
-                      "payments",
-                    ),
-                  ])
-                  .where("id", "=", input.billId),
-              )
-              .pipe(Effect.head, Effect.option);
             if (Option.isNone(bill)) {
-              return yield* BillNotFoundError.new();
+              return yield* new BillNotFoundError({ message: "Bill not found" });
+            }
+            if (bill.value.payer_id !== input.payerId) {
+              return yield* new CrossPayerError({
+                message: "Cannot allocate across different payers",
+              });
             }
             if (bill.value.status !== "issued" && bill.value.status !== "paid") {
-              return yield* InvalidStateError.new("Credits can only be applied to issued bills");
-            }
-
-            const credit = yield* db
-              .execute(
-                db
-                  .selectFrom("app_public.credits")
-                  .selectAll()
-                  .where("id", "=", input.creditId)
-                  .forUpdate(),
-              )
-              .pipe(Effect.head, Effect.option);
-            if (Option.isNone(credit)) {
-              return yield* CreditNotFoundError.new();
-            }
-            if (credit.value.consumed_at !== null) {
-              return yield* InvalidStateError.new("Credit has already been fully consumed");
-            }
-            if (credit.value.payer_id !== bill.value.payer_id) {
-              return yield* CrossPayerError.new();
-            }
-
-            const alreadyApplied = yield* db
-              .execute(
-                db
-                  .selectFrom("app_public.credit_applications")
-                  .select(sql<number>`COALESCE(SUM(amount_cents), 0)`.as("total_applied"))
-                  .where("credit_id", "=", input.creditId),
-              )
-              .pipe(
-                Effect.head,
-                Effect.map((r) => Number(r.total_applied)),
-              );
-
-            const remaining = credit.value.amount_cents - alreadyApplied;
-            if (input.amountCents > remaining) {
-              return yield* InvalidStateError.new(
-                `Credit remaining (${remaining}) is less than requested application (${input.amountCents})`,
-              );
+              return yield* new InvalidStateError({
+                message: "Payments can only be allocated to issued bills",
+              });
             }
             const outstanding = Math.max(
               0,
@@ -789,298 +489,441 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                 Number(bill.value.credits) -
                 Number(bill.value.payments),
             );
-            if (input.amountCents > outstanding) {
-              return yield* InvalidStateError.new(
-                `Credit application exceeds bill outstanding balance (${outstanding})`,
+            if (requested > outstanding) {
+              return yield* new InvalidStateError({
+                message: `Allocation exceeds bill outstanding balance (${outstanding})`,
+              });
+            }
+          }
+
+          const allocations = allocatePayment({
+            paymentAmountCents: input.amountCents,
+            explicitAllocations: input.allocations.map((allocation) => ({
+              billId: allocation.billId,
+              amountCents: allocation.amountCents,
+            })),
+            bills: bills.map((bill) => ({
+              id: bill.id,
+              totalCents: bill.total_cents,
+              adjustmentsCents: Number(bill.adjustments),
+              creditsAppliedCents: Number(bill.credits),
+              paidCents: Number(bill.payments),
+              dueDate: bill.due_date,
+              status: bill.status,
+            })),
+          });
+
+          const paymentNumber = yield* visitor.one(
+            PaymentNumberRow,
+            (k) =>
+              k
+                .selectFrom(k.selectNoFrom(() => sql<number>`app_public.next_payment_number()`.as("n")).as("t"))
+                .select(sql<number>`t.n`.as("n")),
+          );
+
+          const p = yield* visitor.one(
+            PaymentColumns,
+            (k) =>
+              k
+                .insertInto("app_public.payments")
+                .values({
+                  payer_id: input.payerId,
+                  payment_number: paymentNumber.n,
+                  amount_cents: input.amountCents,
+                  method: input.method,
+                  reference: input.reference ?? null,
+                  received_at: input.receivedAt ?? new Date(),
+                  notes: input.notes ?? null,
+                })
+                .returningAll(),
+          );
+
+          if (allocations.length > 0) {
+            yield* visitor.exec((k) =>
+              k.insertInto("app_public.payment_allocations").values(
+                allocations.map((a) => ({
+                  payment_id: p.id,
+                  bill_id: a.billId,
+                  amount_cents: a.amountCents,
+                })),
+              ),
+            );
+          }
+
+          const allocatedCents = allocations.reduce(
+            (sum, allocation) => sum + allocation.amountCents,
+            0,
+          );
+          const excessCents = input.amountCents - allocatedCents;
+          if (excessCents > 0) {
+            yield* visitor.exec((k) =>
+              k.insertInto("app_public.credits").values({
+                payer_id: input.payerId,
+                student_id: null,
+                amount_cents: excessCents,
+                reason: `Excess payment credit from payment ${p.payment_number}`,
+                created_by: sql<string>`app_public.current_user_id()`,
+                source_payment_id: p.id,
+                expires_at: null,
+                consumed_at: null,
+              }),
+            );
+          }
+
+          for (const billId of requestedByBill.keys()) {
+            const balance = yield* visitor.one(
+              BillOutstandingColumns,
+              (k) =>
+                k
+                  .selectFrom("app_public.bills as b")
+                  .select(["b.total_cents", "b.status", ...billBalanceColumns])
+                  .where("b.id", "=", billId),
+            );
+            const outstanding =
+              balance.total_cents +
+              Number(balance.adjustments) -
+              Number(balance.credits) -
+              Number(balance.payments);
+            if (outstanding <= 0 && balance.status === "issued") {
+              yield* visitor.exec((k) =>
+                k
+                  .updateTable("app_public.bills")
+                  .set({ status: "paid", paid_at: sql`now()` })
+                  .where("id", "=", billId)
+                  .returning("id"),
               );
             }
+          }
 
-            const application = yield* db
-              .execute(
-                db
-                  .insertInto("app_public.credit_applications")
-                  .values({
-                    credit_id: input.creditId,
-                    bill_id: input.billId,
-                    amount_cents: input.amountCents,
-                  })
-                  .returningAll(),
-              )
-              .pipe(Effect.head, catchPgErrors);
-            if (outstanding - input.amountCents <= 0 && bill.value.status === "issued") {
-              yield* db
-                .execute(
-                  db
-                    .updateTable("app_public.bills")
-                    .set({ status: "paid", paid_at: sql`now()` })
-                    .where("id", "=", input.billId)
-                    .returning("id"),
-                )
-                .pipe(Effect.head);
-            }
-            return application;
-          }),
+          return p;
+      }),
+
+      listPayerPayments: Effect.fn("listPayerPayments")(function* (payerId: string) {
+        return yield* visitor.all(PaymentColumns, (k) =>
+          k
+            .selectFrom("app_public.payments")
+            .selectAll()
+            .where("payer_id", "=", payerId)
+            .orderBy("received_at", "desc"),
         );
+      }),
 
-        return app;
+      applyCredit: Effect.fn("applyCredit")(function* (input: ApplyCreditInput) {
+          if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
+            return yield* new ValidationError({
+              message: "Credit application must be a positive number of cents",
+            });
+          }
+          const bill = yield* visitor.maybe(
+            BillCheckColumns,
+            (k) =>
+              k
+                .selectFrom("app_public.bills")
+                .select([
+                  "payer_id",
+                  "status",
+                  "total_cents",
+                  sql<number>`coalesce((select sum(amount_cents) from app_public.bill_adjustments where bill_id = app_public.bills.id), 0)`.as(
+                    "adjustments",
+                  ),
+                  sql<number>`coalesce((select sum(amount_cents) from app_public.credit_applications where bill_id = app_public.bills.id), 0)`.as(
+                    "credits",
+                  ),
+                  sql<number>`coalesce((select sum(amount_cents) from app_public.payment_allocations where bill_id = app_public.bills.id), 0)`.as(
+                    "payments",
+                  ),
+                ])
+                .where("id", "=", input.billId),
+          );
+          if (Option.isNone(bill)) {
+            return yield* new BillNotFoundError({ message: "Bill not found" });
+          }
+          if (bill.value.status !== "issued" && bill.value.status !== "paid") {
+            return yield* new InvalidStateError({
+              message: "Credits can only be applied to issued bills",
+            });
+          }
+
+          const credit = yield* visitor.maybe(
+            CreditColumns,
+            (k) =>
+              k
+                .selectFrom("app_public.credits")
+                .selectAll()
+                .where("id", "=", input.creditId)
+                .forUpdate(),
+          );
+          if (Option.isNone(credit)) {
+            return yield* new CreditNotFoundError({ message: "Credit not found" });
+          }
+          if (credit.value.consumed_at !== null) {
+            return yield* new InvalidStateError({
+              message: "Credit has already been fully consumed",
+            });
+          }
+          if (credit.value.payer_id !== bill.value.payer_id) {
+            return yield* new CrossPayerError({
+              message: "Cannot allocate across different payers",
+            });
+          }
+
+          const alreadyAppliedRow = yield* visitor.one(AppliedSumRow, (k) =>
+            k
+              .selectFrom("app_public.credit_applications")
+              .select(sql<number>`COALESCE(SUM(amount_cents), 0)`.as("total_applied"))
+              .where("credit_id", "=", input.creditId),
+          );
+          const alreadyApplied = Number(alreadyAppliedRow.total_applied);
+
+          const remaining = credit.value.amount_cents - alreadyApplied;
+          if (input.amountCents > remaining) {
+            return yield* new InvalidStateError({
+              message: `Credit remaining (${remaining}) is less than requested application (${input.amountCents})`,
+            });
+          }
+          const outstanding = Math.max(
+            0,
+            bill.value.total_cents +
+              Number(bill.value.adjustments) -
+              Number(bill.value.credits) -
+              Number(bill.value.payments),
+          );
+          if (input.amountCents > outstanding) {
+            return yield* new InvalidStateError({
+              message: `Credit application exceeds bill outstanding balance (${outstanding})`,
+            });
+          }
+
+          const application = yield* visitor.one(
+            CreditApplicationRow,
+            (k) =>
+              k
+                .insertInto("app_public.credit_applications")
+                .values({
+                  credit_id: input.creditId,
+                  bill_id: input.billId,
+                  amount_cents: input.amountCents,
+                })
+                .returningAll(),
+          );
+          if (outstanding - input.amountCents <= 0 && bill.value.status === "issued") {
+            yield* visitor.exec((k) =>
+              k
+                .updateTable("app_public.bills")
+                .set({ status: "paid", paid_at: sql`now()` })
+                .where("id", "=", input.billId)
+                .returning("id"),
+            );
+          }
+          return application;
       }),
 
       createAdjustment: Effect.fn("createAdjustment")(function* (input: CreateAdjustmentInput) {
         if (!Number.isInteger(input.amountCents) || input.amountCents === 0) {
-          return yield* ValidationError.new("Adjustment must be a non-zero number of cents");
+          return yield* new ValidationError({
+            message: "Adjustment must be a non-zero number of cents",
+          });
         }
         if (!input.reason || input.reason.trim().length === 0) {
-          return yield* ValidationError.new("Reason is required for an adjustment");
+          return yield* new ValidationError({ message: "Reason is required for an adjustment" });
         }
-        const adj = yield* RequestDatabase.use(
-          Effect.fnUntraced(function* (db: Database) {
-            const bill = yield* db
-              .execute(
-                db
-                  .selectFrom("app_public.bills")
-                  .select(["id", "status"])
-                  .where("id", "=", input.billId),
-              )
-              .pipe(Effect.head, Effect.option);
-            if (Option.isNone(bill)) {
-              return yield* BillNotFoundError.new();
-            }
-            if (bill.value.status === "draft") {
-              return yield* InvalidStateError.new(
-                "Cannot adjust a draft bill; add line items instead",
-              );
-            }
-            if (bill.value.status === "void" || bill.value.status === "cancelled") {
-              return yield* InvalidStateError.new("Cannot adjust a cancelled or voided bill");
-            }
+          const bill = yield* visitor.maybe(
+            Schema.Struct({ id: Schema.String, status: Schema.String }),
+            (k) =>
+              k
+                .selectFrom("app_public.bills")
+                .select(["id", "status"])
+                .where("id", "=", input.billId),
+          );
+          if (Option.isNone(bill)) {
+            return yield* new BillNotFoundError({ message: "Bill not found" });
+          }
+          if (bill.value.status === "draft") {
+            return yield* new InvalidStateError({
+              message: "Cannot adjust a draft bill; add line items instead",
+            });
+          }
+          if (bill.value.status === "void" || bill.value.status === "cancelled") {
+            return yield* new InvalidStateError({
+              message: "Cannot adjust a cancelled or voided bill",
+            });
+          }
 
-            const userId = yield* db
-              .execute(
-                db
-                  .selectFrom(
-                    db
-                      .selectNoFrom(() => sql<string>`app_public.current_user_id()`.as("uid"))
-                      .as("t"),
-                  )
-                  .select(sql<string>`t.uid`.as("user_id")),
-              )
-              .pipe(
-                Effect.head,
-                Effect.map((r) => r.user_id),
-              );
+          const userId = yield* visitor.one(
+            UserIdRow,
+            (k) =>
+              k
+                .selectFrom(k.selectNoFrom(() => sql<string>`app_public.current_user_id()`.as("uid")).as("t"))
+                .select(sql<string>`t.uid`.as("user_id")),
+          );
 
-            return yield* db
-              .execute(
-                db
-                  .insertInto("app_public.bill_adjustments")
-                  .values({
-                    bill_id: input.billId,
-                    amount_cents: input.amountCents,
-                    reason: input.reason,
-                    created_by: userId,
-                  })
-                  .returningAll(),
-              )
-              .pipe(Effect.head, catchPgErrors);
-          }),
-        );
-
-        return adj;
+          return yield* visitor.one(
+            BillAdjustmentRow,
+            (k) =>
+              k
+                .insertInto("app_public.bill_adjustments")
+                .values({
+                  bill_id: input.billId,
+                  amount_cents: input.amountCents,
+                  reason: input.reason,
+                  created_by: userId.user_id,
+                })
+                .returningAll(),
+          );
       }),
 
       processRefund: Effect.fn("processRefund")(function* (input: ProcessRefundInput) {
-        if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
-          return yield* ValidationError.new("Refund amount must be a positive number of cents");
-        }
-        if (!input.reason || input.reason.trim().length === 0) {
-          return yield* ValidationError.new("Reason is required for a refund");
-        }
-        const refund = yield* RequestDatabase.use(
-          Effect.fnUntraced(function* (db: Database) {
-            const payment = yield* db
-              .execute(
-                db.selectFrom("app_public.payments").selectAll().where("id", "=", input.paymentId),
-              )
-              .pipe(Effect.head, Effect.option);
-            if (Option.isNone(payment)) {
-              return yield* PaymentNotFoundError.new();
-            }
 
-            const totalRefunded = yield* db
-              .execute(
-                db
-                  .selectFrom("app_public.refunds")
-                  .select(sql<number>`COALESCE(SUM(amount_cents), 0)`.as("total_refunded"))
-                  .where("payment_id", "=", input.paymentId)
-                  .where("reversed_at", "is", null),
-              )
-              .pipe(
-                Effect.head,
-                Effect.map((r) => Number(r.total_refunded)),
-              );
+          const payment = yield* visitor.maybe(
+            PaymentColumns,
+            (k) =>
+              k.selectFrom("app_public.payments").selectAll().where("id", "=", input.paymentId),
+          );
+          if (Option.isNone(payment)) {
+            return yield* new PaymentNotFoundError({ message: "Payment not found" });
+          }
 
-            const remaining = payment.value.amount_cents - totalRefunded;
-            if (input.amountCents > remaining) {
-              return yield* RefundExceedsPaymentError.new();
-            }
+          const totalRefunded = yield* visitor.one(
+            RefundSumRow,
+            (k) =>
+              k
+                .selectFrom("app_public.refunds")
+                .select(sql<number>`COALESCE(SUM(amount_cents), 0)`.as("total_refunded"))
+                .where("payment_id", "=", input.paymentId)
+                .where("reversed_at", "is", null),
+          );
 
-            const userId = yield* db
-              .execute(
-                db
-                  .selectFrom(
-                    db
-                      .selectNoFrom(() => sql<string>`app_public.current_user_id()`.as("uid"))
-                      .as("t"),
-                  )
-                  .select(sql<string>`t.uid`.as("user_id")),
-              )
-              .pipe(
-                Effect.head,
-                Effect.map((r) => r.user_id),
-              );
+          const remaining = payment.value.amount_cents - totalRefunded.total_refunded;
+          if (input.amountCents > remaining) {
+            return yield* new RefundExceedsPaymentError({
+              message: "Refund exceeds unrefunded payment portion",
+            });
+          }
 
-            return yield* db
-              .execute(
-                db
-                  .insertInto("app_public.refunds")
-                  .values({
-                    payment_id: input.paymentId,
-                    amount_cents: input.amountCents,
-                    reason: input.reason,
-                    created_by: userId,
-                    refunded_at: sql`now()`,
-                    notes: input.notes ?? null,
-                  })
-                  .returningAll(),
-              )
-              .pipe(Effect.head, catchPgErrors);
-          }),
-        );
+          const userId = yield* visitor.one(
+            UserIdRow,
+            (k) =>
+              k
+                .selectFrom(k.selectNoFrom(() => sql<string>`app_public.current_user_id()`.as("uid")).as("t"))
+                .select(sql<string>`t.uid`.as("user_id")),
+          );
 
-        return refund;
+          return yield* visitor.one(
+            RefundColumns,
+            (k) =>
+              k
+                .insertInto("app_public.refunds")
+                .values({
+                  payment_id: input.paymentId,
+                  amount_cents: input.amountCents,
+                  reason: input.reason,
+                  created_by: userId.user_id,
+                  refunded_at: sql`now()`,
+                  notes: input.notes ?? null,
+                })
+                .returningAll(),
+          );
       }),
 
       listPayerCredits: Effect.fn("listPayerCredits")(function* (payerId: string) {
-        const credits = yield* RequestDatabase.use((db: Database) =>
-          db.execute(
-            db
-              .selectFrom("app_public.credits")
-              .selectAll()
-              .where("payer_id", "=", payerId)
-              .orderBy("created_at", "desc"),
-          ),
+        return yield* visitor.all(CreditColumns, (k) =>
+          k
+            .selectFrom("app_public.credits")
+            .selectAll()
+            .where("payer_id", "=", payerId)
+            .orderBy("created_at", "desc"),
         );
-        return credits;
       }),
 
       issueCredit: Effect.fn("issueCredit")(function* (input: IssueCreditInput) {
         if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
-          return yield* ValidationError.new("Credit amount must be a positive number of cents");
+          return yield* new ValidationError({
+            message: "Credit amount must be a positive number of cents",
+          });
         }
         if (!input.reason || input.reason.trim().length === 0) {
-          return yield* ValidationError.new("Reason is required when issuing a credit");
+          return yield* new ValidationError({
+            message: "Reason is required when issuing a credit",
+          });
         }
 
-        const credit = yield* RequestDatabase.use(
-          Effect.fnUntraced(function* (db: Database) {
-            const userId = yield* db
-              .execute(
-                db
-                  .selectFrom(
-                    db
-                      .selectNoFrom(() => sql<string>`app_public.current_user_id()`.as("uid"))
-                      .as("t"),
-                  )
-                  .select(sql<string>`t.uid`.as("user_id")),
+        const userId = yield* visitor.one(
+          UserIdRow,
+          (k) =>
+            k
+              .selectFrom(
+                k.selectNoFrom(() => sql<string>`app_public.current_user_id()`.as("uid")).as("t"),
               )
-              .pipe(
-                Effect.head,
-                Effect.map((r) => r.user_id),
-              );
-
-            return yield* db
-              .execute(
-                db
-                  .insertInto("app_public.credits")
-                  .values({
-                    payer_id: input.payerId,
-                    student_id: input.studentId ?? null,
-                    amount_cents: input.amountCents,
-                    reason: input.reason,
-                    created_by: userId,
-                    expires_at: input.expiresAt ?? null,
-                  })
-                  .returningAll(),
-              )
-              .pipe(Effect.head, catchPgErrors);
-          }),
+              .select(sql<string>`t.uid`.as("user_id")),
         );
 
-        return credit;
+        return yield* visitor.one(
+          CreditColumns,
+          (k) =>
+            k
+              .insertInto("app_public.credits")
+              .values({
+                payer_id: input.payerId,
+                student_id: input.studentId ?? null,
+                amount_cents: input.amountCents,
+                reason: input.reason,
+                created_by: userId.user_id,
+                expires_at: input.expiresAt ?? null,
+              })
+              .returningAll(),
+        );
       }),
 
       getPayerBalance: Effect.fn("getPayerBalance")(function* (payerId: string) {
-        const bills = yield* RequestDatabase.use((db: Database) =>
-          db.execute(
-            db
-              .selectFrom("app_public.bills")
-              .select(["id", "status", "total_cents", "due_date"])
-              .where("payer_id", "=", payerId),
-          ),
+        const bills = yield* visitor.all(PayerBillSummaryRow, (k) =>
+          k
+            .selectFrom("app_public.bills")
+            .select(["id", "status", "total_cents", "due_date"])
+            .where("payer_id", "=", payerId),
         );
 
         const billIds = bills.map((b) => b.id);
         const adjustments = billIds.length
-          ? yield* RequestDatabase.use((db: Database) =>
-              db.execute(
-                db
-                  .selectFrom("app_public.bill_adjustments")
-                  .select(["bill_id", "amount_cents"])
-                  .where("bill_id", "in", billIds),
-              ),
+          ? yield* visitor.all(AdjustmentAmountRow, (k) =>
+              k
+                .selectFrom("app_public.bill_adjustments")
+                .select(["bill_id", "amount_cents"])
+                .where("bill_id", "in", billIds),
             )
           : [];
         const creditApplications = billIds.length
-          ? yield* RequestDatabase.use((db: Database) =>
-              db.execute(
-                db
-                  .selectFrom("app_public.credit_applications")
-                  .select(["bill_id", "amount_cents"])
-                  .where("bill_id", "in", billIds),
-              ),
+          ? yield* visitor.all(CreditApplicationAmountRow, (k) =>
+              k
+                .selectFrom("app_public.credit_applications")
+                .select(["bill_id", "amount_cents"])
+                .where("bill_id", "in", billIds),
             )
           : [];
 
-        const payments = yield* RequestDatabase.use((db: Database) =>
-          db.execute(
-            db
-              .selectFrom("app_public.payments")
-              .select(["id", "amount_cents"])
-              .where("payer_id", "=", payerId),
-          ),
+        const payments = yield* visitor.all(PaymentAmountRow, (k) =>
+          k
+            .selectFrom("app_public.payments")
+            .select(["id", "amount_cents"])
+            .where("payer_id", "=", payerId),
         );
 
         const paymentIds = payments.map((p) => p.id);
 
         const allocations = paymentIds.length
-          ? yield* RequestDatabase.use((db: Database) =>
-              db.execute(
-                db
-                  .selectFrom("app_public.payment_allocations")
-                  .select(["payment_id", "bill_id", "amount_cents"])
-                  .where("payment_id", "in", paymentIds),
-              ),
+          ? yield* visitor.all(AllocationRow, (k) =>
+              k
+                .selectFrom("app_public.payment_allocations")
+                .select(["payment_id", "bill_id", "amount_cents"])
+                .where("payment_id", "in", paymentIds),
             )
           : [];
         const refunds = paymentIds.length
-          ? yield* RequestDatabase.use((db: Database) =>
-              db.execute(
-                db
-                  .selectFrom("app_public.refunds")
-                  .select(["payment_id", "amount_cents"])
-                  .where("payment_id", "in", paymentIds)
-                  .where("reversed_at", "is", null),
-              ),
+          ? yield* visitor.all(RefundRow, (k) =>
+              k
+                .selectFrom("app_public.refunds")
+                .select(["payment_id", "amount_cents"])
+                .where("payment_id", "in", paymentIds)
+                .where("reversed_at", "is", null),
             )
           : [];
         const refundedByPayment = new Map<string, number>();
@@ -1165,16 +1008,14 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
             0,
           );
 
-        const credits = yield* RequestDatabase.use((db: Database) =>
-          db.execute(
-            db
-              .selectFrom("app_public.credits as c")
-              .leftJoin("app_public.credit_applications as ca", "ca.credit_id", "c.id")
-              .select(["c.id", "c.amount_cents", "c.expires_at", "c.source_payment_id"])
-              .select(sql<number>`coalesce(sum(ca.amount_cents), 0)`.as("applied_cents"))
-              .where("c.payer_id", "=", payerId)
-              .groupBy(["c.id", "c.amount_cents", "c.expires_at"]),
-          ),
+        const credits = yield* visitor.all(CreditWithAppliedRow, (k) =>
+          k
+            .selectFrom("app_public.credits as c")
+            .leftJoin("app_public.credit_applications as ca", "ca.credit_id", "c.id")
+            .select(["c.id", "c.amount_cents", "c.expires_at", "c.source_payment_id"])
+            .select(sql<number>`coalesce(sum(ca.amount_cents), 0)`.as("applied_cents"))
+            .where("c.payer_id", "=", payerId)
+            .groupBy(["c.id", "c.amount_cents", "c.expires_at"]),
         );
         const unexpiredCredits = credits.reduce(
           (sum, c) =>
@@ -1216,48 +1057,41 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           input.discountType === "percentage" &&
           (input.discountValue < 1 || input.discountValue > 100)
         ) {
-          return yield* ValidationError.new("Percentage discount must be between 1 and 100");
+          return yield* new ValidationError({
+            message: "Percentage discount must be between 1 and 100",
+          });
         }
         if (input.discountType === "fixed" && input.discountValue <= 0) {
-          return yield* ValidationError.new("Fixed discount amount must be positive");
+          return yield* new ValidationError({ message: "Fixed discount amount must be positive" });
         }
 
-        const discount = yield* RequestDatabase.use(
-          Effect.fnUntraced(function* (db: Database) {
-            const userId = yield* db
-              .execute(
-                db
-                  .selectFrom(
-                    db
-                      .selectNoFrom(() => sql<string>`app_public.current_user_id()`.as("uid"))
-                      .as("t"),
-                  )
-                  .select(sql<string>`t.uid`.as("user_id")),
-              )
-              .pipe(
-                Effect.head,
-                Effect.map((r) => r.user_id),
-              );
+        const discount = yield* Effect.gen(function* () {
+          const userId = yield* visitor.one(
+            UserIdRow,
+            (k) =>
+              k
+                .selectFrom(k.selectNoFrom(() => sql<string>`app_public.current_user_id()`.as("uid")).as("t"))
+                .select(sql<string>`t.uid`.as("user_id")),
+          );
 
-            return yield* db
-              .execute(
-                db
-                  .insertInto("app_public.discounts")
-                  .values({
-                    payer_id: input.payerId,
-                    label: input.label,
-                    discount_type: input.discountType,
-                    discount_value: input.discountValue,
-                    applies_to: input.appliesTo,
-                    effective_from: input.effectiveFrom,
-                    effective_until: input.effectiveUntil ?? null,
-                    created_by: userId,
-                  })
-                  .returningAll(),
-              )
-              .pipe(Effect.head, catchPgErrors);
-          }),
-        );
+          return yield* visitor.one(
+            DiscountColumns,
+            (k) =>
+              k
+                .insertInto("app_public.discounts")
+                .values({
+                  payer_id: input.payerId,
+                  label: input.label,
+                  discount_type: input.discountType,
+                  discount_value: input.discountValue,
+                  applies_to: input.appliesTo,
+                  effective_from: input.effectiveFrom,
+                  effective_until: input.effectiveUntil ?? null,
+                  created_by: userId.user_id,
+                })
+                .returningAll(),
+          );
+        });
         return discount;
       }),
 
@@ -1270,14 +1104,16 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           input.discountValue !== undefined &&
           (input.discountValue < 1 || input.discountValue > 100)
         ) {
-          return yield* ValidationError.new("Percentage discount must be between 1 and 100");
+          return yield* new ValidationError({
+            message: "Percentage discount must be between 1 and 100",
+          });
         }
         if (
           input.discountType === "fixed" &&
           input.discountValue !== undefined &&
           input.discountValue <= 0
         ) {
-          return yield* ValidationError.new("Fixed discount amount must be positive");
+          return yield* new ValidationError({ message: "Fixed discount amount must be positive" });
         }
 
         const updates: Record<string, unknown> = {};
@@ -1289,33 +1125,26 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         if (input.effectiveUntil !== undefined) updates.effective_until = input.effectiveUntil;
         if (input.isActive !== undefined) updates.is_active = input.isActive;
 
-        const discount = yield* RequestDatabase.use(
-          Effect.fnUntraced(function* (db: Database) {
-            return yield* db
-              .execute(
-                db
-                  .updateTable("app_public.discounts")
-                  .set(updates)
-                  .where("id", "=", discountId)
-                  .returningAll(),
-              )
-              .pipe(Effect.head, catchPgErrors);
-          }),
+        const discount = yield* visitor.one(
+          DiscountColumns,
+          (k) =>
+            k
+              .updateTable("app_public.discounts")
+              .set(updates)
+              .where("id", "=", discountId)
+              .returningAll(),
         );
         return discount;
       }),
 
       listPayerDiscounts: Effect.fn("listPayerDiscounts")(function* (payerId: string) {
-        const discounts = yield* RequestDatabase.use((db: Database) =>
-          db.execute(
-            db
-              .selectFrom("app_public.discounts")
-              .selectAll()
-              .where("payer_id", "=", payerId)
-              .orderBy("effective_from", "desc"),
-          ),
+        return yield* visitor.all(DiscountColumns, (k) =>
+          k
+            .selectFrom("app_public.discounts")
+            .selectAll()
+            .where("payer_id", "=", payerId)
+            .orderBy("effective_from", "desc"),
         );
-        return discounts;
       }),
 
       createTaxRate: Effect.fn("createTaxRate")(function* (input: TaxRateInput) {
@@ -1325,45 +1154,35 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           input.ratePercent < 0 ||
           input.ratePercent > 30
         ) {
-          return yield* ValidationError.new("Tax rate must be between 0 and 30 percent");
+          return yield* new ValidationError({
+            message: "Tax rate must be between 0 and 30 percent",
+          });
         }
 
-        const rate = yield* RequestDatabase.use(
-          Effect.fnUntraced(function* (db: Database) {
-            const userId = yield* db
-              .execute(
-                db
-                  .selectFrom(
-                    db
-                      .selectNoFrom(() => sql<string>`app_public.current_user_id()`.as("uid"))
-                      .as("t"),
-                  )
-                  .select(sql<string>`t.uid`.as("user_id")),
-              )
-              .pipe(
-                Effect.head,
-                Effect.map((r) => r.user_id),
-              );
+          const userId = yield* visitor.one(
+            UserIdRow,
+            (k) =>
+              k
+                .selectFrom(k.selectNoFrom(() => sql<string>`app_public.current_user_id()`.as("uid")).as("t"))
+                .select(sql<string>`t.uid`.as("user_id")),
+          );
 
-            return yield* db
-              .execute(
-                db
-                  .insertInto("app_public.tax_rates")
-                  .values({
-                    label: input.label,
-                    jurisdiction: input.jurisdiction,
-                    rate_percent: input.ratePercent,
-                    applies_to: input.appliesTo,
-                    effective_from: input.effectiveFrom,
-                    effective_until: input.effectiveUntil ?? null,
-                    created_by: userId,
-                  })
-                  .returningAll(),
-              )
-              .pipe(Effect.head, catchPgErrors);
-          }),
-        );
-        return rate;
+          return yield* visitor.one(
+            TaxRateColumns,
+            (k) =>
+              k
+                .insertInto("app_public.tax_rates")
+                .values({
+                  label: input.label,
+                  jurisdiction: input.jurisdiction,
+                  rate_percent: input.ratePercent,
+                  applies_to: input.appliesTo,
+                  effective_from: input.effectiveFrom,
+                  effective_until: input.effectiveUntil ?? null,
+                  created_by: userId.user_id,
+                })
+                .returningAll(),
+          );
       }),
 
       updateTaxRate: Effect.fn("updateTaxRate")(function* (
@@ -1377,7 +1196,9 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
             input.ratePercent < 0 ||
             input.ratePercent > 30)
         ) {
-          return yield* ValidationError.new("Tax rate must be between 0 and 30 percent");
+          return yield* new ValidationError({
+            message: "Tax rate must be between 0 and 30 percent",
+          });
         }
 
         const updates: Record<string, unknown> = {};
@@ -1388,90 +1209,71 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         if (input.effectiveFrom !== undefined) updates.effective_from = input.effectiveFrom;
         if (input.effectiveUntil !== undefined) updates.effective_until = input.effectiveUntil;
 
-        const rate = yield* RequestDatabase.use(
-          Effect.fnUntraced(function* (db: Database) {
-            return yield* db
-              .execute(
-                db
-                  .updateTable("app_public.tax_rates")
-                  .set(updates)
-                  .where("id", "=", taxRateId)
-                  .returningAll(),
-              )
-              .pipe(Effect.head, catchPgErrors);
-          }),
+        const rate = yield* visitor.one(
+          TaxRateColumns,
+          (k) =>
+            k
+              .updateTable("app_public.tax_rates")
+              .set(updates)
+              .where("id", "=", taxRateId)
+              .returningAll(),
         );
         return rate;
       }),
 
       listTaxRates: Effect.fn("listTaxRates")(function* () {
-        const rates = yield* RequestDatabase.use((db: Database) =>
-          db.execute(
-            db.selectFrom("app_public.tax_rates").selectAll().orderBy("effective_from", "desc"),
-          ),
+        return yield* visitor.all(TaxRateColumns, (k) =>
+          k.selectFrom("app_public.tax_rates").selectAll().orderBy("effective_from", "desc"),
         );
-        return rates;
       }),
 
       createTaxExemption: Effect.fn("createTaxExemption")(function* (input: TaxExemptionInput) {
-        const exemption = yield* RequestDatabase.use(
-          Effect.fnUntraced(function* (db: Database) {
-            const userId = yield* db
-              .execute(
-                db
-                  .selectFrom(
-                    db
-                      .selectNoFrom(() => sql<string>`app_public.current_user_id()`.as("uid"))
-                      .as("t"),
-                  )
-                  .select(sql<string>`t.uid`.as("user_id")),
+        const userId = yield* visitor.one(
+          UserIdRow,
+          (k) =>
+            k
+              .selectFrom(
+                k.selectNoFrom(() => sql<string>`app_public.current_user_id()`.as("uid")).as("t"),
               )
-              .pipe(
-                Effect.head,
-                Effect.map((r) => r.user_id),
-              );
-
-            return yield* db
-              .execute(
-                db
-                  .insertInto("app_public.tax_exemptions")
-                  .values({
-                    payer_id: input.payerId,
-                    tax_rate_id: input.taxRateId,
-                    exemption_reason: input.exemptionReason,
-                    effective_from: input.effectiveFrom,
-                    effective_until: input.effectiveUntil ?? null,
-                    created_by: userId,
-                  })
-                  .returningAll(),
-              )
-              .pipe(Effect.head, catchPgErrors);
-          }),
+              .select(sql<string>`t.uid`.as("user_id")),
         );
-        return exemption;
+
+        return yield* visitor.one(
+          TaxExemptionColumns,
+          (k) =>
+            k
+              .insertInto("app_public.tax_exemptions")
+              .values({
+                payer_id: input.payerId,
+                tax_rate_id: input.taxRateId,
+                exemption_reason: input.exemptionReason,
+                effective_from: input.effectiveFrom,
+                effective_until: input.effectiveUntil ?? null,
+                created_by: userId.user_id,
+              })
+              .returningAll(),
+        );
       }),
 
       listPayerTaxExemptions: Effect.fn("listPayerTaxExemptions")(function* (payerId: string) {
-        const exemptions = yield* RequestDatabase.use((db: Database) =>
-          db.execute(
-            db
-              .selectFrom("app_public.tax_exemptions")
-              .selectAll()
-              .where("payer_id", "=", payerId)
-              .orderBy("effective_from", "desc"),
-          ),
+        return yield* visitor.all(TaxExemptionColumns, (k) =>
+          k
+            .selectFrom("app_public.tax_exemptions")
+            .selectAll()
+            .where("payer_id", "=", payerId)
+            .orderBy("effective_from", "desc"),
         );
-        return exemptions;
       }),
 
       listPayers: Effect.fn("listPayers")(function* () {
         // A payer is anyone who pays for a student, plus anyone who still holds
         // ledger rows after a family change moved their students elsewhere. Users
         // of other roles pay for their own lessons but are listed only once billed.
-        const [payers, studentRows] = yield* RequestDatabase.use((db: Database) =>
-          Effect.all([
-            db.execute(
-              db
+        const [payers, studentRows] = yield* Effect.all([
+          visitor.all(
+            PayerRow,
+            (k) =>
+              k
                 .selectFrom("app_public.users as u")
                 .select(["u.id", sql<string>`coalesce(u.name, u.username)`.as("name")])
                 .where((eb) =>
@@ -1491,9 +1293,11 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   ]),
                 )
                 .orderBy("name"),
-            ),
-            db.execute(
-              db
+          ),
+          visitor.all(
+            StudentPayerRow,
+            (k) =>
+              k
                 .selectFrom("app_public.student_payers as sp")
                 .innerJoin("app_public.users as u", "u.id", "sp.student_id")
                 .where("u.role", "=", "student")
@@ -1503,9 +1307,8 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   sql<string>`coalesce(u.name, u.username)`.as("name"),
                 ])
                 .orderBy("name"),
-            ),
-          ]),
-        );
+          ),
+        ]);
 
         const studentsByPayer = new Map<string, Array<{ id: string; name: string }>>();
         for (const { payer_id, id, name } of studentRows) {
@@ -1516,15 +1319,9 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         }
 
         const [allBills, allPayments, allCredits] = yield* Effect.all([
-          RequestDatabase.use((db: Database) =>
-            db.execute(db.selectFrom("app_public.bills").selectAll()),
-          ),
-          RequestDatabase.use((db: Database) =>
-            db.execute(db.selectFrom("app_public.payments").selectAll()),
-          ),
-          RequestDatabase.use((db: Database) =>
-            db.execute(db.selectFrom("app_public.credits").selectAll()),
-          ),
+          visitor.all(BillColumns, (k) => k.selectFrom("app_public.bills").selectAll()),
+          visitor.all(PaymentColumns, (k) => k.selectFrom("app_public.payments").selectAll()),
+          visitor.all(CreditColumns, (k) => k.selectFrom("app_public.credits").selectAll()),
         ]);
 
         const payMap = new Map<string, Array<(typeof allPayments)[number]>>();
@@ -1551,13 +1348,11 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         const allPaymentIds = allPayments.map((p) => p.id);
         let allocSumByPayment: Map<string, number> | undefined;
         if (allPaymentIds.length > 0) {
-          const allocRows = yield* RequestDatabase.use((db: Database) =>
-            db.execute(
-              db
-                .selectFrom("app_public.payment_allocations")
-                .select(["payment_id", "amount_cents"])
-                .where("payment_id", "in", allPaymentIds),
-            ),
+          const allocRows = yield* visitor.all(AllocByPaymentRow, (k) =>
+            k
+              .selectFrom("app_public.payment_allocations")
+              .select(["payment_id", "amount_cents"])
+              .where("payment_id", "in", allPaymentIds),
           );
           allocSumByPayment = new Map();
           for (const a of allocRows) {
@@ -1570,13 +1365,11 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
 
         const unpaidAllocByBill = new Map<string, number>();
         if (allPaymentIds.length > 0) {
-          const billPaidRows = yield* RequestDatabase.use((db: Database) =>
-            db.execute(
-              db
-                .selectFrom("app_public.payment_allocations")
-                .select(["bill_id", "amount_cents"])
-                .where("payment_id", "in", allPaymentIds),
-            ),
+          const billPaidRows = yield* visitor.all(AllocByBillRow, (k) =>
+            k
+              .selectFrom("app_public.payment_allocations")
+              .select(["bill_id", "amount_cents"])
+              .where("payment_id", "in", allPaymentIds),
           );
           for (const a of billPaidRows) {
             unpaidAllocByBill.set(
@@ -1653,35 +1446,39 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
       }),
 
       getPayerBillingDetail: Effect.fn("getPayerBillingDetail")(function* (payerId: string) {
-        const payer = yield* RequestDatabase.use((db: Database) => getPayer(db, payerId));
+        const payer = yield* Effect.fromOption(
+          yield* visitor.maybe(
+            PayerRow,
+            (k) =>
+              k
+                .selectFrom("app_public.users")
+                .select(["id", sql<string>`coalesce(name, username)`.as("name")])
+                .where("id", "=", payerId),
+          ),
+          () => new NotFound({ message: "Payer not found" }),
+        );
 
         const [bills, payments, credits] = yield* Effect.all([
-          RequestDatabase.use((db: Database) =>
-            db.execute(
-              db
-                .selectFrom("app_public.bills")
-                .selectAll()
-                .where("payer_id", "=", payerId)
-                .orderBy("created_at", "desc"),
-            ),
+          visitor.all(BillColumns, (k) =>
+            k
+              .selectFrom("app_public.bills")
+              .selectAll()
+              .where("payer_id", "=", payerId)
+              .orderBy("created_at", "desc"),
           ),
-          RequestDatabase.use((db: Database) =>
-            db.execute(
-              db
-                .selectFrom("app_public.payments")
-                .selectAll()
-                .where("payer_id", "=", payerId)
-                .orderBy("received_at", "desc"),
-            ),
+          visitor.all(PaymentColumns, (k) =>
+            k
+              .selectFrom("app_public.payments")
+              .selectAll()
+              .where("payer_id", "=", payerId)
+              .orderBy("received_at", "desc"),
           ),
-          RequestDatabase.use((db: Database) =>
-            db.execute(
-              db
-                .selectFrom("app_public.credits")
-                .selectAll()
-                .where("payer_id", "=", payerId)
-                .orderBy("created_at", "desc"),
-            ),
+          visitor.all(CreditColumns, (k) =>
+            k
+              .selectFrom("app_public.credits")
+              .selectAll()
+              .where("payer_id", "=", payerId)
+              .orderBy("created_at", "desc"),
           ),
         ]);
 
@@ -1691,15 +1488,11 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         const paymentIds = payments.map((p) => p.id);
         let totalAllocatedCents = 0;
         if (paymentIds.length > 0) {
-          const allocResult = yield* RequestDatabase.use((db: Database) =>
-            db
-              .execute(
-                db
-                  .selectFrom("app_public.payment_allocations")
-                  .select(sql<number>`COALESCE(SUM(amount_cents), 0)`.as("total"))
-                  .where("payment_id", "in", paymentIds),
-              )
-              .pipe(Effect.head),
+          const allocResult = yield* visitor.one(TotalSumRow, (k) =>
+            k
+              .selectFrom("app_public.payment_allocations")
+              .select(sql<number>`COALESCE(SUM(amount_cents), 0)`.as("total"))
+              .where("payment_id", "in", paymentIds),
           );
           totalAllocatedCents = Number(allocResult.total);
         }
@@ -1714,15 +1507,11 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
 
         let refundTotal = 0;
         if (paymentIds.length > 0) {
-          const refundResult = yield* RequestDatabase.use((db: Database) =>
-            db
-              .execute(
-                db
-                  .selectFrom("app_public.refunds")
-                  .select(sql<number>`COALESCE(SUM(amount_cents), 0)`.as("total"))
-                  .where("payment_id", "in", paymentIds),
-              )
-              .pipe(Effect.head),
+          const refundResult = yield* visitor.one(TotalSumRow, (k) =>
+            k
+              .selectFrom("app_public.refunds")
+              .select(sql<number>`COALESCE(SUM(amount_cents), 0)`.as("total"))
+              .where("payment_id", "in", paymentIds),
           );
           refundTotal = Number(refundResult.total);
         }
@@ -1750,27 +1539,9 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           credits,
         };
       }),
-    };
   }),
 }) {
   static readonly layer = Layer.effect(this, this.make);
-}
-
-/** The payer's id and display name. Fails with a 404 when RLS hides the user. */
-export function getPayer(db: Database, payerId: string) {
-  return db
-    .execute(
-      db
-        .selectFrom("app_public.users")
-        .select(["id", sql<string>`coalesce(name, username)`.as("name")])
-        .where("id", "=", payerId),
-    )
-    .pipe(
-      Effect.head,
-      Effect.catchTags({
-        NoSuchElementError: () => new HttpError({ status: 404, message: "Payer not found" }),
-      }),
-    );
 }
 
 /**
@@ -1789,8 +1560,295 @@ const billBalanceColumns = [
   ),
 ];
 
+
+const MonthlyRawResultRow = Schema.Struct({
+  result: Schema.Unknown,
+});
+
 const MonthlyBillingResult = Schema.Struct({
   bills_created: Schema.Finite,
   bills_skipped: Schema.Finite,
   errors: Schema.Finite,
+});
+
+const CreateBillResult = Schema.Struct({
+  id: Schema.String,
+  payer_id: Schema.String,
+  bill_number: Schema.Finite,
+  status: Schema.Literals(["cancelled", "draft", "issued", "paid", "void"]),
+  billing_period_start: Schema.String,
+  billing_period_end: Schema.String,
+  due_date: Schema.NullOr(Schema.String),
+  subtotal_cents: Schema.Finite,
+  discount_cents: Schema.Finite,
+  tax_cents: Schema.Finite,
+  total_cents: Schema.Finite,
+  discount_details: Schema.Unknown,
+  tax_details: Schema.Unknown,
+  notes: Schema.NullOr(Schema.String),
+  created_at: Schema.Date,
+  updated_at: Schema.Date,
+  issued_at: Schema.NullOr(Schema.Date),
+  paid_at: Schema.NullOr(Schema.Date),
+  cancelled_at: Schema.NullOr(Schema.Date),
+  voided_at: Schema.NullOr(Schema.Date),
+});
+
+const PayerOpenBillRow = Schema.Struct({
+  id: Schema.String,
+  total_cents: Schema.Finite,
+  due_date: Schema.NullOr(Schema.String),
+  status: Schema.String,
+  adjustments: Schema.Finite,
+  credits: Schema.Finite,
+  payments: Schema.Finite,
+});
+
+const BillCheckColumns = Schema.Struct({
+  payer_id: Schema.String,
+  status: Schema.String,
+  total_cents: Schema.Finite,
+  adjustments: Schema.Finite,
+  credits: Schema.Finite,
+  payments: Schema.Finite,
+});
+
+const BillOutstandingColumns = Schema.Struct({
+  total_cents: Schema.Finite,
+  status: Schema.String,
+  adjustments: Schema.Finite,
+  credits: Schema.Finite,
+  payments: Schema.Finite,
+});
+
+const PaymentNumberRow = Schema.Struct({
+  n: Schema.Finite,
+});
+
+const AppliedSumRow = Schema.Struct({
+  total_applied: Schema.Finite,
+});
+
+const TotalSumRow = Schema.Struct({
+  total: Schema.Finite,
+});
+
+const UserIdRow = Schema.Struct({
+  user_id: Schema.String,
+});
+
+export const CreditApplicationRow = Schema.Struct({
+  id: Schema.String,
+  credit_id: Schema.String,
+  bill_id: Schema.String,
+  amount_cents: Schema.Finite,
+  created_at: Schema.Date,
+});
+
+export const BillAdjustmentRow = Schema.Struct({
+  id: Schema.String,
+  bill_id: Schema.String,
+  amount_cents: Schema.Finite,
+  reason: Schema.String,
+  created_by: Schema.String,
+  created_at: Schema.Date,
+});
+
+const RefundSumRow = Schema.Struct({
+  total_refunded: Schema.Finite,
+});
+
+const CreditWithAppliedRow = Schema.Struct({
+  id: Schema.String,
+  amount_cents: Schema.Finite,
+  expires_at: Schema.NullOr(Schema.Date),
+  source_payment_id: Schema.NullOr(Schema.String),
+  applied_cents: Schema.Finite,
+});
+
+const PayerRow = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+});
+
+const StudentPayerRow = Schema.Struct({
+  payer_id: Schema.NullOr(Schema.String),
+  id: Schema.String,
+  name: Schema.String,
+});
+
+export const BillColumns = Schema.Struct({
+  id: Schema.String,
+  payer_id: Schema.String,
+  bill_number: Schema.Finite,
+  status: Schema.Literals(["cancelled", "draft", "issued", "paid", "void"]),
+  billing_period_start: Schema.String,
+  billing_period_end: Schema.String,
+  due_date: Schema.NullOr(Schema.String),
+  subtotal_cents: Schema.Finite,
+  discount_cents: Schema.Finite,
+  tax_cents: Schema.Finite,
+  total_cents: Schema.Finite,
+  discount_details: Schema.Unknown,
+  tax_details: Schema.Unknown,
+  notes: Schema.NullOr(Schema.String),
+  created_at: Schema.Date,
+  updated_at: Schema.Date,
+  issued_at: Schema.NullOr(Schema.Date),
+  paid_at: Schema.NullOr(Schema.Date),
+  cancelled_at: Schema.NullOr(Schema.Date),
+  voided_at: Schema.NullOr(Schema.Date),
+});
+
+const LessonBillColumns = Schema.Struct({
+  bill_id: Schema.String,
+  bill_number: Schema.Finite,
+  status: Schema.Literals(["cancelled", "draft", "issued", "paid", "void"]),
+  total_cents: Schema.Finite,
+  payer_id: Schema.String,
+  payer_name: Schema.String,
+  lesson_id: Schema.String,
+  scheduled_at: Schema.Date,
+  student_id: Schema.String,
+  student_name: Schema.String,
+  adjustments: Schema.Finite,
+  credits: Schema.Finite,
+  payments: Schema.Finite,
+});
+
+export const BillLineItemColumns = Schema.Struct({
+  id: Schema.String,
+  bill_id: Schema.String,
+  student_id: Schema.String,
+  line_type: Schema.Literals(["adjustment", "credit", "fee", "lesson", "single_booking"]),
+  description: Schema.String,
+  quantity: Schema.Finite,
+  unit_price_cents: Schema.Finite,
+  amount_cents: Schema.Finite,
+  lesson_id: Schema.NullOr(Schema.String),
+  created_at: Schema.Date,
+});
+
+export const PaymentColumns = Schema.Struct({
+  id: Schema.String,
+  payer_id: Schema.String,
+  payment_number: Schema.Finite,
+  amount_cents: Schema.Finite,
+  method: Schema.Literals(["bank_transfer", "card", "cash", "check", "other"]),
+  reference: Schema.NullOr(Schema.String),
+  received_at: Schema.Date,
+  notes: Schema.NullOr(Schema.String),
+  created_at: Schema.Date,
+  updated_at: Schema.Date,
+});
+
+export const CreditColumns = Schema.Struct({
+  id: Schema.String,
+  payer_id: Schema.String,
+  student_id: Schema.NullOr(Schema.String),
+  amount_cents: Schema.Finite,
+  reason: Schema.String,
+  created_by: Schema.String,
+  source_payment_id: Schema.NullOr(Schema.String),
+  expires_at: Schema.NullOr(Schema.Date),
+  consumed_at: Schema.NullOr(Schema.Date),
+  created_at: Schema.Date,
+});
+
+export const RefundColumns = Schema.Struct({
+  id: Schema.String,
+  payment_id: Schema.String,
+  amount_cents: Schema.Finite,
+  reason: Schema.String,
+  created_by: Schema.String,
+  refunded_at: Schema.Date,
+  notes: Schema.NullOr(Schema.String),
+  reversal_reason: Schema.NullOr(Schema.String),
+  reversed_at: Schema.NullOr(Schema.Date),
+  reversed_by: Schema.NullOr(Schema.String),
+  created_at: Schema.Date,
+});
+
+export const DiscountColumns = Schema.Struct({
+  id: Schema.String,
+  payer_id: Schema.String,
+  label: Schema.String,
+  discount_type: Schema.String,
+  discount_value: Schema.Finite,
+  applies_to: Schema.String,
+  effective_from: Schema.String,
+  effective_until: Schema.NullOr(Schema.String),
+  is_active: Schema.Boolean,
+  created_by: Schema.String,
+  created_at: Schema.Date,
+  updated_at: Schema.Date,
+});
+
+export const TaxRateColumns = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String,
+  jurisdiction: Schema.String,
+  rate_percent: Schema.String,
+  applies_to: Schema.String,
+  effective_from: Schema.String,
+  effective_until: Schema.NullOr(Schema.String),
+  is_active: Schema.Boolean,
+  created_by: Schema.String,
+  created_at: Schema.Date,
+  updated_at: Schema.Date,
+});
+
+const TaxExemptionColumns = Schema.Struct({
+  id: Schema.String,
+  payer_id: Schema.String,
+  tax_rate_id: Schema.String,
+  exemption_reason: Schema.String,
+  effective_from: Schema.String,
+  effective_until: Schema.NullOr(Schema.String),
+  created_by: Schema.String,
+  created_at: Schema.Date,
+});
+
+// Partial row schemas for getPayerBalance queries:
+const PayerBillSummaryRow = Schema.Struct({
+  id: Schema.String,
+  status: Schema.String,
+  total_cents: Schema.Finite,
+  due_date: Schema.NullOr(Schema.String),
+});
+
+const PaymentAmountRow = Schema.Struct({
+  id: Schema.String,
+  amount_cents: Schema.Finite,
+});
+
+const AllocByPaymentRow = Schema.Struct({
+  payment_id: Schema.String,
+  amount_cents: Schema.Finite,
+});
+
+const AllocByBillRow = Schema.Struct({
+  bill_id: Schema.String,
+  amount_cents: Schema.Finite,
+});
+
+const AllocationRow = Schema.Struct({
+  payment_id: Schema.String,
+  bill_id: Schema.String,
+  amount_cents: Schema.Finite,
+});
+
+const RefundRow = Schema.Struct({
+  payment_id: Schema.String,
+  amount_cents: Schema.Finite,
+});
+
+const AdjustmentAmountRow = Schema.Struct({
+  bill_id: Schema.String,
+  amount_cents: Schema.Finite,
+});
+
+const CreditApplicationAmountRow = Schema.Struct({
+  bill_id: Schema.String,
+  amount_cents: Schema.Finite,
 });

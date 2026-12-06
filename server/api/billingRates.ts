@@ -1,10 +1,9 @@
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { Effect } from "effect";
-import { withAuthContext } from "../requestDatabase.js";
+import { withAuthContext } from "../visitor.js";
 import { Contract } from "../../shared/httpApi.js";
 import { CurrentSession } from "../../shared/api/guards.js";
 import { BillingLedger } from "../services/billingLedger.js";
-import { adaptAdminErrors } from "../httpApiErrors.js";
 import { serializeDiscount, serializeTaxRate } from "./billingResponses.js";
 
 export const BillingRatesAdminApiGroupLive = HttpApiBuilder.group(
@@ -30,7 +29,7 @@ export const BillingRatesAdminApiGroupLive = HttpApiBuilder.group(
               .pipe(withAuthContext(auth.session.id)),
           );
           return serializeDiscount(result);
-        }, adaptAdminErrors),
+        }),
       )
       .handle(
         "updateDiscount",
@@ -50,7 +49,7 @@ export const BillingRatesAdminApiGroupLive = HttpApiBuilder.group(
               .pipe(withAuthContext(auth.session.id)),
           );
           return serializeDiscount(result);
-        }, adaptAdminErrors),
+        }),
       )
       .handle(
         "listTaxRates",
@@ -60,7 +59,7 @@ export const BillingRatesAdminApiGroupLive = HttpApiBuilder.group(
             billingLedgerService.listTaxRates().pipe(withAuthContext(auth.session.id)),
           );
           return rates.map(serializeTaxRate);
-        }, adaptAdminErrors),
+        }),
       )
       .handle(
         "createTaxRate",
@@ -79,7 +78,7 @@ export const BillingRatesAdminApiGroupLive = HttpApiBuilder.group(
               .pipe(withAuthContext(auth.session.id)),
           );
           return serializeTaxRate(result);
-        }, adaptAdminErrors),
+        }),
       )
       .handle(
         "createTaxExemption",
@@ -96,6 +95,6 @@ export const BillingRatesAdminApiGroupLive = HttpApiBuilder.group(
               })
               .pipe(withAuthContext(auth.session.id)),
           );
-        }, adaptAdminErrors),
+        }),
       ),
 );

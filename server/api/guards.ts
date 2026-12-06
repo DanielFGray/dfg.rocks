@@ -1,11 +1,9 @@
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import { Effect, Layer, Redacted } from "effect";
 import { Admin, Csrf, CurrentSession, Session, Staff } from "../../shared/api/guards.js";
-import { BadRequestError, ForbiddenError, UnauthorizedError } from "../../shared/httpApiErrors.js";
 import type { UserRole } from "../../shared/schemas.js";
-import { adaptHttpApiErrors } from "../httpApiErrors.js";
-import { PgRootDB } from "../db.js";
 import { Sessions } from "../services/sessions.js";
+import { Forbidden, InvalidOperation, Unauthorized } from "@danielfgray/stompbox/http";
 
 /** The server side of the contract's guards (shared/api/guards.ts). */
 export const GuardsLive = Layer.mergeAll(
@@ -13,18 +11,14 @@ export const GuardsLive = Layer.mergeAll(
     Session,
     Effect.gen(function* () {
       const sessions = yield* Sessions;
-      // Middleware may need only request services, so the lookup gets the pool now.
-      const rootDb = yield* PgRootDB;
       return {
         session: (httpEffect, { credential }) =>
           sessions.validateSessionToken(Redacted.value(credential)).pipe(
-            Effect.provideService(PgRootDB, rootDb),
             Effect.filterOrFail(
               (session) => session !== null,
-              () => new UnauthorizedError({ error: "Unauthorized" }),
+              () => new Unauthorized({ message: "Unauthorized" }),
             ),
-            // A lookup that fails for another reason is logged and answers 500.
-            (lookup) => adaptHttpApiErrors(lookup, [401, 500] as const),
+            // A database refusal is a DatabaseError, which the failure boundary answers.
             Effect.flatMap((session) => Effect.provideService(httpEffect, CurrentSession, session)),
           ),
       };
@@ -36,7 +30,11 @@ export const GuardsLive = Layer.mergeAll(
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
       if (!request.headers["x-requested-with"]) {
-        return yield* new BadRequestError({ error: "Missing CSRF header" });
+        return yield* new InvalidOperation({
+          message: "Missing CSRF header",
+          reason: "invalid_input",
+          issues: [],
+        });
       }
       return yield* httpEffect;
     }),
@@ -48,7 +46,7 @@ function requireRole(allowed: ReadonlyArray<UserRole>) {
     Effect.gen(function* () {
       const { user } = yield* CurrentSession;
       if (!allowed.includes(user.role)) {
-        return yield* new ForbiddenError({ error: "Forbidden" });
+        return yield* new Forbidden({ message: "Forbidden", reason: "access_denied" });
       }
       return yield* httpEffect;
     });

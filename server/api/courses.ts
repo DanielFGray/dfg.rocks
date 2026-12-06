@@ -1,12 +1,11 @@
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { Effect } from "effect";
-import { withAuthContext } from "../requestDatabase.js";
+import { withAuthContext } from "../visitor.js";
 import { Contract } from "../../shared/httpApi.js";
 import { CurrentSession } from "../../shared/api/guards.js";
-import { HttpError } from "../pgErrors.js";
 import { Courses } from "../services/courses.js";
 import { resolveEffectiveStudent } from "../services/sessions.js";
-import { adaptSignedInErrors, adaptAdminErrors } from "../httpApiErrors.js";
+import { NotFound } from "@danielfgray/stompbox/http";
 
 export const CoursesApiGroupLive = HttpApiBuilder.group(Contract, "courses", (handlers) =>
   handlers
@@ -19,7 +18,7 @@ export const CoursesApiGroupLive = HttpApiBuilder.group(Contract, "courses", (ha
         return yield* Courses.use((courseService) =>
           courseService.courses(filterStudentId).pipe(withAuthContext(auth.session.id)),
         );
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "courseById",
@@ -28,7 +27,7 @@ export const CoursesApiGroupLive = HttpApiBuilder.group(Contract, "courses", (ha
         return yield* Courses.use((courseService) =>
           courseService.courseById(params.id).pipe(withAuthContext(auth.session.id)),
         );
-      }, adaptSignedInErrors),
+      }),
     ),
 );
 
@@ -41,7 +40,7 @@ export const CoursesAdminApiGroupLive = HttpApiBuilder.group(Contract, "coursesA
         return yield* Courses.use((courseService) =>
           courseService.listCourses().pipe(withAuthContext(auth.session.id)),
         );
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "courseStudents",
@@ -59,7 +58,7 @@ export const CoursesAdminApiGroupLive = HttpApiBuilder.group(Contract, "coursesA
           role: row.role,
           is_verified: row.is_verified,
         }));
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "createCourse",
@@ -74,7 +73,7 @@ export const CoursesAdminApiGroupLive = HttpApiBuilder.group(Contract, "coursesA
             })
             .pipe(withAuthContext(auth.session.id)),
         );
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "updateCourse",
@@ -91,10 +90,10 @@ export const CoursesAdminApiGroupLive = HttpApiBuilder.group(Contract, "coursesA
           courseService.updateCourse(params.id, updates).pipe(withAuthContext(auth.session.id)),
         );
         if (!course) {
-          return yield* new HttpError({ status: 404, message: "Course not found" });
+          return yield* new NotFound({ message: "Course not found" });
         }
         return course;
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "deleteCourse",
@@ -105,7 +104,7 @@ export const CoursesAdminApiGroupLive = HttpApiBuilder.group(Contract, "coursesA
           courseService.deleteCourse(params.id).pipe(withAuthContext(auth.session.id)),
         );
         return { success: true as const };
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "createModule",
@@ -119,7 +118,7 @@ export const CoursesAdminApiGroupLive = HttpApiBuilder.group(Contract, "coursesA
             })
             .pipe(withAuthContext(auth.session.id)),
         );
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "updateModule",
@@ -128,7 +127,7 @@ export const CoursesAdminApiGroupLive = HttpApiBuilder.group(Contract, "coursesA
         return yield* Courses.use((courseService) =>
           courseService.updateModule(params.id, payload).pipe(withAuthContext(auth.session.id)),
         );
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "deleteModule",
@@ -139,7 +138,7 @@ export const CoursesAdminApiGroupLive = HttpApiBuilder.group(Contract, "coursesA
           courseService.deleteModule(params.id).pipe(withAuthContext(auth.session.id)),
         );
         return { success: true as const };
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "enrollStudent",
@@ -151,7 +150,7 @@ export const CoursesAdminApiGroupLive = HttpApiBuilder.group(Contract, "coursesA
             .pipe(withAuthContext(auth.session.id)),
         );
         return { success: true as const };
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "unenrollStudent",
@@ -164,6 +163,6 @@ export const CoursesAdminApiGroupLive = HttpApiBuilder.group(Contract, "coursesA
             .pipe(withAuthContext(auth.session.id)),
         );
         return { success: true as const };
-      }, adaptAdminErrors),
+      }),
     ),
 );

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { planPromotionActions, planPriceActions, type StripePriceState } from "../../scripts/stripeSyncPlan.js";
+import {
+  planPromotionActions,
+  planPriceActions,
+  type StripePriceState,
+} from "../../scripts/stripeSyncPlan.js";
 import { planPrices, type PriceDeclaration } from "../../shared/pricing.js";
 
 const monthly: PriceDeclaration = planPrices.monthly;

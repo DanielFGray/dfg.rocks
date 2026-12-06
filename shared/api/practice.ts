@@ -4,7 +4,6 @@ import { Admin, Csrf, Session } from "./guards.js";
 import { Schema as S } from "effect";
 import { PracticeLog, PracticeTake, Submission, SuccessResponse } from "../schemas.js";
 import { params, PaginationQuery } from "./fields.js";
-import { signedInErrors, adminErrors } from "../httpApiErrors.js";
 
 const PracticeLogQuery = S.Struct({
   material_id: S.optional(S.String),
@@ -63,35 +62,30 @@ export const CreatePracticeTakePayload = S.Struct({
 export const practiceGroup = HttpApiGroup.make("practice")
   .add(
     HttpApiEndpoint.get("practiceLogs", "/practice-logs", {
-      error: signedInErrors,
       query: PracticeLogQuery,
       success: S.Array(PracticeLog),
     }),
   )
   .add(
     HttpApiEndpoint.post("createPracticeLog", "/practice-logs", {
-      error: signedInErrors,
       payload: CreatePracticeLogPayload,
       success: PracticeLog,
     }),
   )
   .add(
     HttpApiEndpoint.post("ratePracticeLog", "/practice-logs/rate", {
-      error: signedInErrors,
       payload: RatePracticeLogPayload,
       success: PracticeLog,
     }),
   )
   .add(
     HttpApiEndpoint.get("practiceTakes", "/practice-takes", {
-      error: signedInErrors,
       query: PracticeTakeQuery,
       success: S.Array(PracticeTake),
     }),
   )
   .add(
     HttpApiEndpoint.post("createPracticeTake", "/practice-takes", {
-      error: signedInErrors,
       payload: CreatePracticeTakePayload,
       success: PracticeTake,
     }),
@@ -102,14 +96,12 @@ export const practiceGroup = HttpApiGroup.make("practice")
 export const practiceAdminGroup = HttpApiGroup.make("practiceAdmin")
   .add(
     HttpApiEndpoint.get("submissions", "/submissions", {
-      error: adminErrors,
       query: SubmissionsQuery,
       success: S.Array(Submission),
     }),
   )
   .add(
     HttpApiEndpoint.patch("updateSubmission", "/submissions/:id", {
-      error: adminErrors,
       params: params("id"),
       payload: UpdateSubmissionPayload,
       success: SuccessResponse,
@@ -117,7 +109,6 @@ export const practiceAdminGroup = HttpApiGroup.make("practiceAdmin")
   )
   .add(
     HttpApiEndpoint.patch("updateSubmissionSpam", "/submissions/:id/spam", {
-      error: adminErrors,
       params: params("id"),
       payload: UpdateSubmissionSpamPayload,
       success: SuccessResponse,

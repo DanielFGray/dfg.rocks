@@ -3,7 +3,6 @@ import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 import { Admin, Csrf, Session } from "./guards.js";
 import { Schema as S } from "effect";
 import { GcalStatus, SuccessResponse } from "../schemas.js";
-import { adminErrors } from "../httpApiErrors.js";
 
 export const GcalCallbackQuery = S.Struct({
   error: S.optional(S.String),
@@ -16,10 +15,9 @@ export const GcalCallbackQuery = S.Struct({
  * the CSRF header, so these two endpoints have no Csrf guard.
  */
 export const calendarConnectAdminGroup = HttpApiGroup.make("calendarConnectAdmin")
-  .add(HttpApiEndpoint.get("gcalConnect", "/gcal/connect", { error: adminErrors }))
+  .add(HttpApiEndpoint.get("gcalConnect", "/gcal/connect", {}))
   .add(
     HttpApiEndpoint.get("gcalCallback", "/gcal/callback", {
-      error: adminErrors,
       query: GcalCallbackQuery,
     }),
   )
@@ -30,13 +28,11 @@ export const calendarConnectAdminGroup = HttpApiGroup.make("calendarConnectAdmin
 export const calendarAdminGroup = HttpApiGroup.make("calendarAdmin")
   .add(
     HttpApiEndpoint.get("gcalStatus", "/gcal/status", {
-      error: adminErrors,
       success: GcalStatus,
     }),
   )
   .add(
     HttpApiEndpoint.post("gcalDisconnect", "/gcal/disconnect", {
-      error: adminErrors,
       success: SuccessResponse,
     }),
   )

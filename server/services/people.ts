@@ -1,14 +1,22 @@
 import { Effect, Context, Layer } from "effect";
 import * as S from "effect/Schema";
 import { sql } from "kysely";
+import { visitorDb } from "@danielfgray/stompbox/visitor";
+import type { DB } from "../../generated/db.js";
 import {
   AssignedMaterial,
   EnrolledCourse,
   type User,
-  type UserRole,
+  UserRole,
 } from "../../shared/schemas.js";
-import { RequestDatabase } from "../requestDatabase.js";
-import { HttpError, catchPgErrors } from "../pgErrors.js";
+import { NotFound } from "@danielfgray/stompbox/http";
+
+/**
+ * This file's queries, typed by the generated tables and run on the visitor
+ * transaction that `withAuthContext` provides: every method here runs inside
+ * one request's transaction, and row security limits what it reads.
+ */
+const visitor = visitorDb<DB>();
 
 /**
  * Every account, whatever its role. Callers that need learners pass "student" to listPeople;
@@ -18,31 +26,32 @@ export class People extends Context.Service<People>()("dfg-rocks/people", {
   make: Effect.succeed({
     /** Every account, or only the accounts in `role`. */
     listPeople: Effect.fn("listPeople")(function* (role?: UserRole) {
-      const db = yield* RequestDatabase;
-      let query = db
-        .selectFrom("app_public.users")
-        .select(["id", "username", "name", "role", "is_verified"])
-        .select((eb) =>
-          eb
-            .selectFrom("app_public.user_emails")
-            .select("email")
-            .whereRef("app_public.user_emails.user_id", "=", "app_public.users.id")
-            .where("is_primary", "=", true)
-            .limit(1)
-            .as("email"),
-        );
-      if (role) query = query.where("role", "=", role);
-      return yield* db.execute(query);
+      return yield* visitor.all(ProfileRow, (k) => {
+        let query = k
+          .selectFrom("app_public.users")
+          .select(["id", "username", "name", "role", "is_verified"])
+          .select((eb) =>
+            eb
+              .selectFrom("app_public.user_emails")
+              .select("email")
+              .whereRef("app_public.user_emails.user_id", "=", "app_public.users.id")
+              .where("is_primary", "=", true)
+              .limit(1)
+              .as("email"),
+          );
+        if (role) query = query.where("role", "=", role);
+        return query;
+      });
     }),
     /**
      * One account with its learner fields. The learner lists are empty for a non-student, so the
      * page hides those sections.
      */
     getPerson: Effect.fn("getPerson")(function* (personId: string) {
-      const db = yield* RequestDatabase;
-      const row = yield* db
-        .execute(
-          db
+      const row = yield* visitor.maybe(
+        PersonDetailRow,
+        (k) =>
+          k
             .with("s", (qb) =>
               qb
                 .selectFrom("app_public.users")
@@ -107,35 +116,31 @@ export class People extends Context.Service<People>()("dfg-rocks/people", {
                 )
                 .as("assigned_materials"),
             ]),
-        )
-        .pipe(
-          Effect.head,
-          Effect.catchTags({
-            NoSuchElementError: () => new HttpError({ status: 404, message: "Account not found" }),
-          }),
-        );
+      );
+      const found = yield* Effect.fromOption(row, () => new NotFound({ message: "Account not found" }));
       const enrolledCourses = yield* S.decodeUnknownEffect(S.Array(EnrolledCourse))(
-        row.enrolled_courses,
-      );
+        found.enrolled_courses,
+      ).pipe(Effect.orDie);
       const assignedMaterials = yield* S.decodeUnknownEffect(S.Array(AssignedMaterial))(
-        row.assigned_materials,
-      );
+        found.assigned_materials,
+      ).pipe(Effect.orDie);
       return {
-        ...row,
+        ...found,
         enrolled_courses: enrolledCourses,
         assigned_materials: assignedMaterials,
       };
     }),
     /** The families a person belongs to, with the person's flags in each. */
     personFamilies: Effect.fn("personFamilies")(function* (personId: string) {
-      const db = yield* RequestDatabase;
-      return yield* db.execute(
-        db
-          .selectFrom("app_public.family_memberships as fm")
-          .innerJoin("app_public.families as f", "f.id", "fm.family_id")
-          .select(["f.id", "f.name", "fm.is_owner", "fm.is_billing_contact"])
-          .where("fm.user_id", "=", personId)
-          .orderBy("f.name"),
+      return yield* visitor.all(
+        PersonFamilyColumns,
+        (k) =>
+          k
+            .selectFrom("app_public.family_memberships as fm")
+            .innerJoin("app_public.families as f", "f.id", "fm.family_id")
+            .select(["f.id", "f.name", "fm.is_owner", "fm.is_billing_contact"])
+            .where("fm.user_id", "=", personId)
+            .orderBy("f.name"),
       );
     }),
     /**
@@ -145,20 +150,51 @@ export class People extends Context.Service<People>()("dfg-rocks/people", {
      * comes from the same transaction.
      */
     setUserRole: Effect.fn("setUserRole")(function* (userId: string, role: UserRole) {
-      const db = yield* RequestDatabase;
-      return yield* db
-        .execute(
-          db
+      return yield* visitor.one(
+        SetUserRoleColumns,
+        (k) =>
+          k
             .selectFrom(
               sql<
                 Pick<User, "id" | "role">
               >`app_public.set_user_role(${userId}::uuid, ${role}::app_public.user_role)`.as("u"),
             )
             .selectAll(),
-        )
-        .pipe(Effect.head, catchPgErrors);
+      );
     }),
   }),
 }) {
   static readonly layer = Layer.effect(this, this.make);
 }
+
+const ProfileRow = S.Struct({
+  id: S.String,
+  username: S.String,
+  name: S.NullOr(S.String),
+  role: UserRole,
+  is_verified: S.Boolean,
+  email: S.NullOr(S.String),
+});
+
+const PersonDetailRow = S.Struct({
+  id: S.String,
+  username: S.String,
+  name: S.NullOr(S.String),
+  role: UserRole,
+  is_verified: S.Boolean,
+  email: S.NullOr(S.String),
+  enrolled_courses: S.Unknown,
+  assigned_materials: S.Unknown,
+});
+
+const PersonFamilyColumns = S.Struct({
+  id: S.String,
+  name: S.String,
+  is_owner: S.Boolean,
+  is_billing_contact: S.Boolean,
+});
+
+const SetUserRoleColumns = S.Struct({
+  id: S.String,
+  role: UserRole,
+});

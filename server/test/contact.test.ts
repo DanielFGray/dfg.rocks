@@ -1,9 +1,14 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { sql } from "kysely";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import { PgRootDB } from "../db.js";
+import { databaseLayer } from "../databaseLayer.js";
+import { ownerDb } from "@danielfgray/stompbox/visitor";
+import type { DB } from "../../generated/db.js";
+
+/** The test's owner queries, on the pool the database layer provides. */
+const owner = ownerDb<DB>();
 import { InProcessApi } from "../inProcessApi.js";
 import { applicationLayer } from "../runtime.js";
 import { Contact } from "../services/contact.js";
@@ -20,45 +25,50 @@ const submission = (email: string) => ({
 });
 
 const savedRow = (email: string) =>
-  Effect.gen(function* () {
-    const db = yield* PgRootDB;
-    const rows = yield* db.execute(
-      db
+  owner.maybe(
+    Schema.Struct({
+      ip_address: Schema.NullOr(Schema.String),
+      location_country: Schema.NullOr(Schema.String),
+      location_region: Schema.NullOr(Schema.String),
+      location_city: Schema.NullOr(Schema.String),
+    }),
+    (k) =>
+      k
         .selectFrom("app_public.contact_submissions")
         .select(["ip_address", "location_country", "location_region", "location_city"])
         .where("email", "=", email),
-    );
-    return Option.fromNullishOr(rows[0]);
-  });
+  );
 
 const spamReasonOf = (email: string) =>
-  Effect.gen(function* () {
-    const db = yield* PgRootDB;
-    const rows = yield* db.execute(
-      db
-        .selectFrom("app_public.contact_submissions")
-        .select("spam_reason")
-        .where("email", "=", email),
-    );
-    return rows.map((row) => row.spam_reason);
-  });
+  Effect.map(
+    owner.all(
+      Schema.Struct({ spam_reason: Schema.NullOr(Schema.String) }),
+      (k) =>
+        k
+          .selectFrom("app_public.contact_submissions")
+          .select("spam_reason")
+          .where("email", "=", email),
+    ),
+    (rows) => rows.map((row) => row.spam_reason),
+  );
 
 const emailJobCount = (email: string) =>
-  Effect.gen(function* () {
-    const db = yield* PgRootDB;
-    const rows = yield* db.execute(
-      db.selectNoFrom(
-        sql<number>`(
-          select count(*)::int
-            from graphile_worker._private_jobs jobs
-            join graphile_worker._private_tasks tasks on tasks.id = jobs.task_id
-           where tasks.identifier = 'send_email'
-             and jobs.payload -> 'variables' ->> 'email' = ${email}
-        )`.as("count"),
-      ),
-    );
-    return rows[0]?.count;
-  });
+  Effect.map(
+    owner.maybe(
+      Schema.Struct({ count: Schema.Finite }),
+      (k) =>
+        k.selectNoFrom(
+          sql<number>`(
+            select count(*)::int
+              from graphile_worker._private_jobs jobs
+              join graphile_worker._private_tasks tasks on tasks.id = jobs.task_id
+             where tasks.identifier = 'send_email'
+               and jobs.payload -> 'variables' ->> 'email' = ${email}
+          )`.as("count"),
+        ),
+    ),
+    Option.match({ onNone: () => undefined, onSome: (row) => row.count }),
+  );
 
 // ip-api.com as the Geolocation service sees it, keyed by the looked-up address.
 const ipApi = HttpClient.make((request, url) =>
@@ -99,9 +109,9 @@ const ipApi = HttpClient.make((request, url) =>
 
 describe("contact form", () => {
   it.layer(
-    Layer.mergeAll(
-      PgRootDB.layer,
-      Contact.layer.pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, ipApi))),
+    Contact.layer.pipe(
+      Layer.provide(Layer.succeed(HttpClient.HttpClient, ipApi)),
+      Layer.provideMerge(databaseLayer),
     ),
   )("Contact service", (it) => {
     it.effect("saves a visitor located in Texas with their location", () =>
@@ -148,7 +158,7 @@ describe("contact form", () => {
         const error = yield* contact
           .submitContact(submission(email), Option.some("198.51.100.30"))
           .pipe(Effect.flip);
-        expect(error).toMatchObject({ _tag: "HttpError", status: 403 });
+        expect(error).toMatchObject({ _tag: "Forbidden" });
         expect(yield* savedRow(email)).toEqual(Option.none());
       }),
     );
@@ -176,7 +186,7 @@ describe("contact form", () => {
         const error = yield* contact
           .submitContact({ ...submission(email), website: "http://spam.example" }, Option.none())
           .pipe(Effect.flip);
-        expect(error).toMatchObject({ _tag: "HttpError", status: 400 });
+        expect(error).toMatchObject({ _tag: "Denied" });
         expect(yield* savedRow(email)).toEqual(Option.none());
       }),
     );

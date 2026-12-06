@@ -1,13 +1,34 @@
 import { runPlatform } from "./framework.js";
 import { it, expect, describe, beforeAll, afterAll } from "@effect/vitest";
 import * as FileSystem from "effect/FileSystem";
-import { Effect, Layer } from "effect";
+import { Effect, Schema, Layer } from "effect";
 import pg from "pg";
-import { PgAuthDB, PgRootDB } from "../db.js";
-import { BillingLedger } from "../services/billingLedger.js";
-import { withAuthContext } from "../requestDatabase.js";
+import { databaseLayer } from "../databaseLayer.js";
+import { ownerDb } from "@danielfgray/stompbox/visitor";
+import type { DB } from "../../generated/db.js";
 
-const billingLedgerTestLayer = Layer.mergeAll(BillingLedger.layer, PgRootDB.layer, PgAuthDB.layer);
+/** The test's owner queries, on the pool the service layer provides. */
+const owner = ownerDb<DB>();
+
+const BillIdRow = Schema.Struct({ id: Schema.String });
+const AuditRow = Schema.Struct({
+  action: Schema.String,
+  actor_id: Schema.NullOr(Schema.String),
+  old_values: Schema.NullOr(Schema.Unknown),
+  new_values: Schema.NullOr(Schema.Unknown),
+});
+const CreditRow = Schema.Struct({
+  amount_cents: Schema.Finite,
+  source_payment_id: Schema.NullOr(Schema.String),
+});
+const AllocationRow = Schema.Struct({
+  bill_id: Schema.NullOr(Schema.String),
+  amount_cents: Schema.Finite,
+});
+import { BillingLedger } from "../services/billingLedger.js";
+import { withAuthContext } from "../visitor.js";
+
+const billingLedgerTestLayer = Layer.mergeAll(BillingLedger.layer, databaseLayer);
 
 let testDb: pg.Pool;
 let adminSessionId: string;
@@ -137,7 +158,6 @@ describe("Billing ledger foundation", () => {
     effectIt.effect("rolls back composed service calls when the caller fails", () =>
       Effect.gen(function* () {
         const svc = yield* BillingLedger;
-        const db = yield* PgRootDB;
         const result = yield* Effect.gen(function* () {
           const bill = yield* svc.createBill({
             payerId,
@@ -161,14 +181,17 @@ describe("Billing ledger foundation", () => {
         if (!("billId" in result)) {
           return yield* Effect.fail(result);
         }
-        const bills = yield* db.execute(
-          db.selectFrom("app_public.bills").select("id").where("id", "=", result.billId),
+        const bills = yield* owner.all(
+          BillIdRow,
+          (k) => k.selectFrom("app_public.bills").select("id").where("id", "=", result.billId),
         );
-        const audit = yield* db.execute(
-          db
-            .selectFrom("app_public.financial_audit_events")
-            .selectAll()
-            .where("record_id", "=", result.billId),
+        const audit = yield* owner.all(
+          AuditRow,
+          (k) =>
+            k
+              .selectFrom("app_public.financial_audit_events")
+              .selectAll()
+              .where("record_id", "=", result.billId),
         );
         expect(bills).toEqual([]);
         expect(audit).toEqual([]);
@@ -311,7 +334,6 @@ describe("Billing ledger foundation", () => {
     effectIt.effect("materializes payment excess as one credit", () =>
       Effect.gen(function* () {
         const svc = yield* BillingLedger;
-        const db = yield* PgRootDB;
         const bill = yield* svc
           .createBill({
             payerId: creditPayerId,
@@ -338,14 +360,14 @@ describe("Billing ledger foundation", () => {
             allocations: [],
           })
           .pipe(withAuthContext(adminSessionId));
-        const credit = yield* db
-          .execute(
-            db
+        const credit = yield* owner.one(
+          CreditRow,
+          (k) =>
+            k
               .selectFrom("app_public.credits")
               .select(["amount_cents", "source_payment_id"])
               .where("source_payment_id", "=", payment.id),
-          )
-          .pipe(Effect.head);
+        );
         expect(credit).toEqual({
           amount_cents: 2000,
           source_payment_id: payment.id,
@@ -360,7 +382,6 @@ describe("Billing ledger foundation", () => {
     effectIt.effect("auto-allocates the remainder after an explicit allocation", () =>
       Effect.gen(function* () {
         const svc = yield* BillingLedger;
-        const db = yield* PgRootDB;
         const bill = yield* svc
           .createBill({
             payerId: allocationPayerId,
@@ -387,11 +408,13 @@ describe("Billing ledger foundation", () => {
             allocations: [{ billId: bill.id, amountCents: 5000 }],
           })
           .pipe(withAuthContext(adminSessionId));
-        const allocations = yield* db.execute(
-          db
-            .selectFrom("app_public.payment_allocations")
-            .select(["bill_id", "amount_cents"])
-            .where("payment_id", "=", payment.id),
+        const allocations = yield* owner.all(
+          AllocationRow,
+          (k) =>
+            k
+              .selectFrom("app_public.payment_allocations")
+              .select(["bill_id", "amount_cents"])
+              .where("payment_id", "=", payment.id),
         );
         expect(allocations).toEqual([{ bill_id: bill.id, amount_cents: 18000 }]);
       }),
@@ -435,7 +458,6 @@ describe("Billing ledger foundation", () => {
     effectIt.effect("applies a credit to a bill", () =>
       Effect.gen(function* () {
         const svc = yield* BillingLedger;
-        const db = yield* PgRootDB;
         const bill = yield* svc
           .createBill({
             payerId,
@@ -453,9 +475,10 @@ describe("Billing ledger foundation", () => {
             ],
           })
           .pipe(withAuthContext(adminSessionId));
-        const credit = yield* db
-          .execute(
-            db
+        const credit = yield* owner.one(
+          BillIdRow,
+          (k) =>
+            k
               .insertInto("app_public.credits")
               .values({
                 payer_id: payerId,
@@ -464,8 +487,7 @@ describe("Billing ledger foundation", () => {
                 created_by: adminId,
               })
               .returning("id"),
-          )
-          .pipe(Effect.head);
+        );
         yield* svc.issueBill(bill.id).pipe(withAuthContext(adminSessionId));
         const application = yield* svc
           .applyCredit({
@@ -482,7 +504,6 @@ describe("Billing ledger foundation", () => {
     effectIt.effect("prevents applying more than credit remaining", () =>
       Effect.gen(function* () {
         const svc = yield* BillingLedger;
-        const db = yield* PgRootDB;
         const bill = yield* svc
           .createBill({
             payerId,
@@ -500,9 +521,10 @@ describe("Billing ledger foundation", () => {
             ],
           })
           .pipe(withAuthContext(adminSessionId));
-        const credit = yield* db
-          .execute(
-            db
+        const credit = yield* owner.one(
+          BillIdRow,
+          (k) =>
+            k
               .insertInto("app_public.credits")
               .values({
                 payer_id: payerId,
@@ -511,8 +533,7 @@ describe("Billing ledger foundation", () => {
                 created_by: adminId,
               })
               .returning("id"),
-          )
-          .pipe(Effect.head);
+        );
         const result = yield* Effect.result(
           svc
             .applyCredit({
@@ -683,7 +704,6 @@ describe("Billing ledger foundation", () => {
     effectIt.effect("bill amounts are immutable after issue", () =>
       Effect.gen(function* () {
         const svc = yield* BillingLedger;
-        const db = yield* PgRootDB;
         const bill = yield* svc
           .createBill({
             payerId,
@@ -703,8 +723,8 @@ describe("Billing ledger foundation", () => {
           .pipe(withAuthContext(adminSessionId));
         yield* svc.issueBill(bill.id).pipe(withAuthContext(adminSessionId));
         const result = yield* Effect.result(
-          db.execute(
-            db
+          owner.exec((k) =>
+            k
               .updateTable("app_public.bills")
               .set({ total_cents: 99999 })
               .where("id", "=", bill.id),

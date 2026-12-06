@@ -3,11 +3,15 @@ import * as FileSystem from "effect/FileSystem";
 import * as Multipart from "effect/http/Multipart";
 import { sql } from "kysely";
 import { Effect, Option, Context, Layer } from "effect";
-import { RequestDatabase } from "../requestDatabase.js";
-import { HttpError } from "../pgErrors.js";
+import { visitorDb } from "@danielfgray/stompbox/visitor";
 import type { ContentVisibility } from "../../shared/schemas.js";
 import { extractNotationTracksFromBytes } from "./notationService.js";
 import { Storage, type StorageLocation } from "./storage.js";
+import { Conflict, NotFound } from "@danielfgray/stompbox/http";
+import { Denied, PayloadTooLarge } from "../../shared/api/errors.js";
+import type { DB } from "../../generated/db.js";
+
+const visitor = visitorDb<DB>();
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
 const ALLOWED_MIME_PATTERNS = ["application/pdf", /^image\//, /^audio\//, /^video\//] as const;
@@ -58,10 +62,11 @@ function toMaterialResponse(material: MaterialRecord): MaterialRecord {
 }
 
 const findMaterialByContentHashEffect = Effect.fnUntraced(function* (contentHash: string) {
-  return yield* RequestDatabase.use((db) =>
-    db
-      .execute(
-        db
+  return Option.getOrUndefined(
+    yield* visitor.maybe(
+      StoredMaterialColumns,
+      (k) =>
+        k
           .selectFrom("app_public.materials")
           .select((eb) => [
             "id",
@@ -75,8 +80,7 @@ const findMaterialByContentHashEffect = Effect.fnUntraced(function* (contentHash
             "storage_key",
           ])
           .where("content_hash", "=", contentHash),
-      )
-      .pipe(Effect.head, Effect.option, Effect.map(Option.getOrUndefined)),
+    ),
   );
 });
 
@@ -112,38 +116,28 @@ export class Files extends Context.Service<Files>()("dfg-rocks/files", {
             (yield* fileSystem
               .stat(file.path)
               .pipe(
-                Effect.mapError(
-                  () => new HttpError({ status: 400, message: "Failed to inspect uploaded file" }),
-                ),
+                Effect.mapError(() => new Denied({ message: "Failed to inspect uploaded file" })),
               )).size,
           );
           mimeType = file.contentType;
           bytes = yield* fileSystem
             .readFile(file.path)
-            .pipe(
-              Effect.mapError(
-                () => new HttpError({ status: 400, message: "Failed to read uploaded file" }),
-              ),
-            );
+            .pipe(Effect.mapError(() => new Denied({ message: "Failed to read uploaded file" })));
         } else {
           fileSize = file.size;
           mimeType = file.type;
           bytes = new Uint8Array(
             yield* Effect.tryPromise({
               try: () => file.arrayBuffer(),
-              catch: () => new HttpError({ status: 400, message: "Failed to read uploaded file" }),
+              catch: () => new Denied({ message: "Failed to read uploaded file" }),
             }),
           );
         }
         if (fileSize > MAX_FILE_SIZE) {
-          return yield* new HttpError({
-            status: 413,
-            message: "File too large. Maximum size is 50MB.",
-          });
+          return yield* new PayloadTooLarge({ message: "File too large. Maximum size is 50MB." });
         }
         if (!isFileAllowed(mimeType, file.name)) {
-          return yield* new HttpError({
-            status: 400,
+          return yield* new Denied({
             message: `File type "${mimeType}" is not allowed. Allowed: PDF, images, audio, video, notation files.`,
           });
         }
@@ -156,59 +150,50 @@ export class Files extends Context.Service<Files>()("dfg-rocks/files", {
         }
         const location = storage.materialLocation(contentHash);
         yield* storage.put(location, bytes);
-        // Handle concurrent uploads with the same content hash (unique constraint race)
-        return yield* RequestDatabase.use((db) =>
-          db
-            .execute(
-              db
-                .insertInto("app_public.materials")
-                .values({
-                  title,
-                  original_filename: file.name,
-                  storage_backend: location.storageBackend,
-                  storage_key: location.storageKey,
-                  content_hash: contentHash,
-                  mime_type: mimeType,
-                  file_size: bytes.byteLength,
-                  visibility,
-                  notation_tracks:
-                    notationTracks === null ? null : sql`${JSON.stringify(notationTracks)}::jsonb`,
-                  uploaded_by: uploadedBy,
-                })
-                .returning((eb) => [
-                  "id",
-                  "title",
-                  "original_filename",
-                  "mime_type",
-                  eb.cast<number>("file_size", "integer").as("file_size"),
-                  "visibility",
-                  "notation_tracks",
-                ]),
-            )
-            .pipe(
-              Effect.catch(
-                Effect.fnUntraced(function* (error: unknown) {
-                  const cause = ((
-                    error as {
-                      cause?: unknown;
-                    }
-                  ).cause ?? error) as {
-                    code?: unknown;
-                    constraint?: unknown;
-                  };
-                  if (cause.code === "23505" && cause.constraint === "materials_content_hash_key") {
-                    const concurrent = yield* findMaterialByContentHashEffect(contentHash);
-                    if (concurrent) {
-                      yield* ensureStoredBlobEffect(concurrent, bytes);
-                      return [toMaterialResponse(concurrent)] as const;
-                    }
-                  }
-                  return yield* Effect.fail(error);
-                }),
-              ),
-              Effect.head,
-            ),
+        // A concurrent upload of the same bytes may commit first. `on conflict do nothing` answers
+        // that as no row instead of an error, so this transaction stays usable for the lookup below.
+        const inserted = yield* visitor.maybe(
+          MaterialResponseColumns,
+          (k) =>
+            k
+              .insertInto("app_public.materials")
+              .values({
+                title,
+                original_filename: file.name,
+                storage_backend: location.storageBackend,
+                storage_key: location.storageKey,
+                content_hash: contentHash,
+                mime_type: mimeType,
+                file_size: bytes.byteLength,
+                visibility,
+                notation_tracks:
+                  notationTracks === null ? null : sql`${JSON.stringify(notationTracks)}::jsonb`,
+                uploaded_by: uploadedBy,
+              })
+              // The index is partial (`where content_hash is not null`), so the conflict target names that predicate too.
+              .onConflict((oc) =>
+                oc.column("content_hash").where("content_hash", "is not", null).doNothing(),
+              )
+              .returning((eb) => [
+                "id",
+                "title",
+                "original_filename",
+                "mime_type",
+                eb.cast<number>("file_size", "integer").as("file_size"),
+                "visibility",
+                "notation_tracks",
+              ]),
         );
+        if (Option.isSome(inserted)) return inserted.value;
+        const concurrent = yield* findMaterialByContentHashEffect(contentHash);
+        if (!concurrent) {
+          return yield* new Conflict({
+            message: "An identical file was uploaded at the same moment. Try again.",
+            reason: "already_exists",
+          });
+        }
+        yield* ensureStoredBlobEffect(concurrent, bytes);
+        return toMaterialResponse(concurrent);
       }),
 
       // RLS on app_public.materials is the access check: a material the reader cannot read
@@ -219,62 +204,52 @@ export class Files extends Context.Service<Files>()("dfg-rocks/files", {
        * transaction, because reading S3 is an HTTP call.
        */
       locate: Effect.fn("Files.locate")(function* (materialId: string) {
-        const material = yield* RequestDatabase.use((db) =>
-          db
-            .execute(
-              db
-                .selectFrom("app_public.materials")
-                .select(["storage_backend", "storage_key"])
-                .where("id", "=", materialId),
-            )
-            .pipe(
-              Effect.head,
-              Effect.catchTags({
-                NoSuchElementError: () =>
-                  new HttpError({ status: 404, message: "Material not found" }),
-              }),
-            ),
+        const material = yield* visitor.maybe(
+          S.Struct({ storage_backend: S.String, storage_key: S.String }),
+          (k) =>
+            k
+              .selectFrom("app_public.materials")
+              .select(["storage_backend", "storage_key"])
+              .where("id", "=", materialId),
         );
-        return toStorageLocation(material);
+        return toStorageLocation(
+          yield* Effect.fromOption(
+            material,
+            () => new NotFound({ message: "Material not found" }),
+          ),
+        );
       }),
 
       download: Effect.fnUntraced(function* (materialId: string) {
-        const material = yield* RequestDatabase.use((db) =>
-          db
-            .execute(
-              db
-                .selectFrom("app_public.materials")
-                .select([
-                  "id",
-                  "title",
-                  "original_filename",
-                  "storage_backend",
-                  "storage_key",
-                  "mime_type",
-                ])
-                .where("id", "=", materialId),
-            )
-            .pipe(
-              Effect.head,
-              Effect.catchTags({
-                NoSuchElementError: () =>
-                  new HttpError({ status: 404, message: "Material not found" }),
-              }),
-            ),
+        const material = yield* visitor.maybe(
+          DownloadMaterialColumns,
+          (k) =>
+            k
+              .selectFrom("app_public.materials")
+              .select([
+                "id",
+                "title",
+                "original_filename",
+                "storage_backend",
+                "storage_key",
+                "mime_type",
+              ])
+              .where("id", "=", materialId),
         );
-        const location = toStorageLocation(material);
+        const found = yield* Effect.fromOption(
+          material,
+          () => new NotFound({ message: "Material not found" }),
+        );
+        const location = toStorageLocation(found);
         const exists = yield* storage.exists(location);
         if (!exists) {
-          return yield* new HttpError({
-            status: 500,
-            message: "Material blob missing from storage",
-          });
+          return yield* Effect.die(new Error("Material blob missing from storage"));
         }
         const stream = yield* storage.open(location);
         return {
           stream,
-          filename: material.original_filename,
-          mimeType: material.mime_type,
+          filename: found.original_filename,
+          mimeType: found.mime_type,
         };
       }),
     };
@@ -282,3 +257,36 @@ export class Files extends Context.Service<Files>()("dfg-rocks/files", {
 }) {
   static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(Storage.layer));
 }
+
+import * as S from "effect/Schema";
+
+const StoredMaterialColumns = S.Struct({
+  id: S.String,
+  title: S.String,
+  original_filename: S.String,
+  mime_type: S.String,
+  file_size: S.Finite,
+  visibility: S.Literals(["public", "global", "course"]),
+  notation_tracks: S.NullOr(S.Unknown),
+  storage_backend: S.String,
+  storage_key: S.String,
+});
+
+const MaterialResponseColumns = S.Struct({
+  id: S.String,
+  title: S.String,
+  original_filename: S.String,
+  mime_type: S.String,
+  file_size: S.Finite,
+  visibility: S.Literals(["public", "global", "course"]),
+  notation_tracks: S.NullOr(S.Unknown),
+});
+
+const DownloadMaterialColumns = S.Struct({
+  id: S.String,
+  title: S.String,
+  original_filename: S.String,
+  storage_backend: S.String,
+  storage_key: S.String,
+  mime_type: S.String,
+});

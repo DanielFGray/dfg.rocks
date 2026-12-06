@@ -6,19 +6,21 @@ import type {
   Refund as RefundResponse,
   TaxRate as TaxRateResponse,
 } from "../../shared/schemas.js";
-import type { Selectable } from "kysely";
-import type {
-  AppPublicBills,
-  AppPublicBillLineItems,
-  AppPublicBillAdjustments,
-  AppPublicCreditApplications,
-  AppPublicDiscounts,
-  AppPublicTaxRates,
-  AppPublicRefunds,
-} from "../../generated/db.js";
+import type { Schema } from "effect";
+import {
+  BillColumns,
+  BillLineItemColumns,
+  BillAdjustmentRow,
+  CreditApplicationRow,
+  DiscountColumns,
+  TaxRateColumns,
+  RefundColumns,
+} from "../services/billingLedger.js";
+
+type Row<S> = Schema.Schema.Type<S>;
 
 // Wire forms of billing rows for the admin billing endpoints.
-export function serializeAdjustment(a: Selectable<AppPublicBillAdjustments>): AdjustmentResponse {
+export function serializeAdjustment(a: Row<typeof BillAdjustmentRow>): AdjustmentResponse {
   return {
     id: a.id,
     bill_id: a.bill_id,
@@ -28,7 +30,7 @@ export function serializeAdjustment(a: Selectable<AppPublicBillAdjustments>): Ad
   };
 }
 
-export function serializeRefund(r: Selectable<AppPublicRefunds>): RefundResponse {
+export function serializeRefund(r: Row<typeof RefundColumns>): RefundResponse {
   return {
     id: r.id,
     payment_id: r.payment_id,
@@ -42,7 +44,7 @@ export function serializeRefund(r: Selectable<AppPublicRefunds>): RefundResponse
 }
 
 export function serializeCreditApplication(
-  ca: Selectable<AppPublicCreditApplications>,
+  ca: Row<typeof CreditApplicationRow>,
 ): CreditApplicationResponse {
   return {
     id: ca.id,
@@ -53,7 +55,7 @@ export function serializeCreditApplication(
   };
 }
 
-export function serializeDiscount(d: Selectable<AppPublicDiscounts>): DiscountResponse {
+export function serializeDiscount(d: Row<typeof DiscountColumns>): DiscountResponse {
   return {
     ...d,
     discount_type: d.discount_type as DiscountResponse["discount_type"],
@@ -61,7 +63,7 @@ export function serializeDiscount(d: Selectable<AppPublicDiscounts>): DiscountRe
   };
 }
 
-export function serializeTaxRate(r: Selectable<AppPublicTaxRates>): TaxRateResponse {
+export function serializeTaxRate(r: Row<typeof TaxRateColumns>): TaxRateResponse {
   return {
     ...r,
     rate_percent: Number(r.rate_percent),
@@ -71,11 +73,11 @@ export function serializeTaxRate(r: Selectable<AppPublicTaxRates>): TaxRateRespo
 
 export function mapBillDetail(
   detail: {
-    lineItems: readonly Selectable<AppPublicBillLineItems>[];
-    adjustments: readonly Selectable<AppPublicBillAdjustments>[];
-    creditApplications: readonly Selectable<AppPublicCreditApplications>[];
+    lineItems: ReadonlyArray<Row<typeof BillLineItemColumns>>;
+    adjustments: ReadonlyArray<Row<typeof BillAdjustmentRow>>;
+    creditApplications: ReadonlyArray<Row<typeof CreditApplicationRow>>;
   },
-  bill: Selectable<AppPublicBills>,
+  bill: Row<typeof BillColumns>,
 ): BillDetailResponseType {
   return {
     ...bill,

@@ -9,14 +9,7 @@ import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import { Config, Effect, Layer, Schema as S } from "effect";
-import {
-  BadRequestErrorSchema,
-  ConflictErrorSchema,
-  InternalServerErrorSchema,
-  NotFoundErrorSchema,
-} from "../../shared/httpApiErrors.js";
 import { SubscriptionPlan } from "../../shared/api/subscriptions.js";
-import { adaptHttpApiErrors } from "../httpApiErrors.js";
 import { Testing } from "../services/testing.js";
 import {
   BooleanFromString,
@@ -25,7 +18,10 @@ import {
   LessonStatus,
   LocationType,
 } from "../../shared/schemas.js";
-import { normalizeToResponse, setSessionCookie } from "./raw.js";
+import { setSessionCookie } from "./raw.js";
+import { FailureBoundary, failureBoundaryErrors } from "../../shared/api/failureBoundary.js";
+import { toHttpError } from "../dbErrors.js";
+import { FailureBoundaryLayer } from "@danielfgray/stompbox/http/server";
 
 const TestingLoginQuery = S.Struct({
   username: S.optional(S.String),
@@ -134,120 +130,91 @@ const TestingSeedLessonQuery = S.Struct({
   status: S.optional(LessonStatus),
 });
 
-const testingErrors = [
-  BadRequestErrorSchema,
-  NotFoundErrorSchema,
-  ConflictErrorSchema,
-  InternalServerErrorSchema,
-] as const;
-
 export const testingGroup = HttpApiGroup.make("testing")
   .add(
     HttpApiEndpoint.get("login", "/testing/login", {
-      error: testingErrors,
       query: TestingLoginQuery,
     }),
   )
   .add(
     HttpApiEndpoint.get("testimonialReminder", "/testing/testimonial-reminder", {
-      error: testingErrors,
       query: TestingTestimonialReminderQuery,
     }),
   )
-  .add(HttpApiEndpoint.get("clear", "/testing/clear", { error: testingErrors }))
+  .add(HttpApiEndpoint.get("clear", "/testing/clear", {}))
   .add(
     HttpApiEndpoint.post("seedSubmission", "/testing/seed-submission", {
-      error: testingErrors,
       payload: SeedSubmissionPayload,
     }),
   )
   .add(
     HttpApiEndpoint.post("seedCourse", "/testing/seed-course", {
-      error: testingErrors,
       payload: SeedCoursePayload,
     }),
   )
   .add(
     HttpApiEndpoint.post("seedMaterial", "/testing/seed-material", {
-      error: testingErrors,
       payload: SeedMaterialPayload,
     }),
   )
   .add(
     HttpApiEndpoint.get("assignMaterial", "/testing/assign-material", {
-      error: testingErrors,
       query: TestingAssignMaterialQuery,
     }),
   )
   .add(
     HttpApiEndpoint.get("enroll", "/testing/enroll", {
-      error: testingErrors,
       query: TestingEnrollQuery,
     }),
   )
   .add(
     HttpApiEndpoint.get("seedFamily", "/testing/seed-family", {
-      error: testingErrors,
       query: TestingSeedFamilyQuery,
     }),
   )
   .add(
     HttpApiEndpoint.get("seedFamilyMembership", "/testing/seed-family-membership", {
-      error: testingErrors,
       query: TestingSeedFamilyMembershipQuery,
     }),
   )
   .add(
     HttpApiEndpoint.get("seedSubscription", "/testing/seed-subscription", {
-      error: testingErrors,
       query: TestingSeedSubscriptionQuery,
     }),
   )
   .add(
     HttpApiEndpoint.get("seedInvitation", "/testing/seed-invitation", {
-      error: testingErrors,
       query: TestingSeedInvitationQuery,
     }),
   )
   .add(
     HttpApiEndpoint.get("seedDeleteAccount", "/testing/seed-delete-account", {
-      error: testingErrors,
       query: TestingSeedDeleteAccountQuery,
     }),
   )
   .add(
     HttpApiEndpoint.get("invitationLink", "/testing/invitation-link", {
-      error: testingErrors,
       query: TestingInvitationLinkQuery,
     }),
   )
   .add(
     HttpApiEndpoint.get("expireInvitation", "/testing/expire-invitation", {
-      error: testingErrors,
       query: TestingInvitationLinkQuery,
     }),
   )
   .add(
     HttpApiEndpoint.post("seedMessage", "/testing/seed-message", {
-      error: testingErrors,
       payload: SeedMessagePayload,
     }),
   )
   .add(
     HttpApiEndpoint.get("seedLesson", "/testing/seed-lesson", {
-      error: testingErrors,
       query: TestingSeedLessonQuery,
     }),
   )
   .prefix("/api");
 
-const testingApi = HttpApi.make("dfg").add(testingGroup);
-
-const testingErrorStatuses = [400, 404, 409, 500] as const;
-
-// Testing endpoints intentionally return redirects or ad-hoc raw JSON responses.
-const adaptTestingHandler = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  adaptHttpApiErrors(effect, testingErrorStatuses).pipe(Effect.map(normalizeToResponse));
+const testingApi = HttpApi.make("dfg").add(testingGroup).middleware(FailureBoundary);
 
 /** The testing API as its own router layer. app.ts imports this module only outside production. */
 
@@ -255,6 +222,16 @@ export class TestingApiInProductionError extends S.TaggedError<
   TestingApiInProductionError,
   { readonly brand: unique symbol }
 >()("TestingApiInProductionError", {}) {}
+
+/**
+ * The testing handlers' own refusals answer as the boundary declares them; anything else (a missing
+ * row, a failed config read) is a defect for the logs, which the boundary answers as a 500.
+ */
+const boundaryAnswer = S.Union(failureBoundaryErrors);
+const dieUnexpected = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.catch(effect, (error) =>
+    S.is(boundaryAnswer)(error) ? Effect.fail(error) : Effect.die(error),
+  );
 
 export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (handlers) =>
   handlers
@@ -274,7 +251,7 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
         let response = HttpServerResponse.redirect("/dashboard");
         response = yield* setSessionCookie(response, session.token, session.expiresAt);
         return response;
-      }, adaptTestingHandler),
+      }, dieUnexpected),
     )
     .handle(
       "testimonialReminder",
@@ -287,28 +264,28 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
           }),
         );
         return HttpServerResponse.redirect("/dashboard");
-      }, adaptTestingHandler),
+      }, dieUnexpected),
     )
     .handle(
       "clear",
       Effect.fnUntraced(function* () {
         yield* Testing.use((testingService) => testingService.clear());
         return HttpServerResponse.redirect("/login");
-      }, adaptTestingHandler),
+      }, dieUnexpected),
     )
     .handle(
       "seedSubmission",
       Effect.fnUntraced(function* ({ payload }) {
         yield* Testing.use((testingService) => testingService.seedSubmission(payload));
         return HttpServerResponse.jsonUnsafe({ success: true });
-      }, adaptTestingHandler),
+      }, dieUnexpected),
     )
     .handle(
       "seedCourse",
       Effect.fnUntraced(function* ({ payload }) {
         const courseId = yield* Testing.use((testingService) => testingService.seedCourse(payload));
         return HttpServerResponse.jsonUnsafe({ success: true, courseId });
-      }, adaptTestingHandler),
+      }, dieUnexpected),
     )
     .handle(
       "seedMaterial",
@@ -317,7 +294,7 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
           testingService.seedMaterial(payload),
         );
         return HttpServerResponse.jsonUnsafe({ success: true, materialId });
-      }, adaptTestingHandler),
+      }, dieUnexpected),
     )
     .handle(
       "assignMaterial",
@@ -330,7 +307,7 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
           }),
         );
         return HttpServerResponse.jsonUnsafe({ success: true, materialId });
-      }, adaptTestingHandler),
+      }, dieUnexpected),
     )
     .handle(
       "enroll",
@@ -342,7 +319,7 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
           }),
         );
         return HttpServerResponse.jsonUnsafe({ success: true, courseId });
-      }, adaptTestingHandler),
+      }, dieUnexpected),
     )
     .handle(
       "seedFamily",
@@ -355,7 +332,7 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
           }),
         );
         return HttpServerResponse.jsonUnsafe({ success: true });
-      }, adaptTestingHandler),
+      }, dieUnexpected),
     )
     .handle(
       "seedSubscription",
@@ -370,7 +347,7 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
           }),
         );
         return HttpServerResponse.jsonUnsafe({ success: true });
-      }, adaptTestingHandler),
+      }, dieUnexpected),
     )
     .handle(
       "seedFamilyMembership",
@@ -384,7 +361,7 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
           }),
         );
         return HttpServerResponse.jsonUnsafe({ success: true });
-      }, adaptTestingHandler),
+      }, dieUnexpected),
     )
     .handle(
       "seedInvitation",
@@ -400,7 +377,7 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
         return HttpServerResponse.redirect(
           `/accept-invite?id=${invitation.invitationId}&code=${invitation.code}`,
         );
-      }, adaptTestingHandler),
+      }, dieUnexpected),
     )
     .handle(
       "seedDeleteAccount",
@@ -409,7 +386,7 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
           testingService.seedDeleteAccount(query.username),
         );
         return HttpServerResponse.redirect(`/confirm-delete-account?token=${token}`);
-      }, adaptTestingHandler),
+      }, dieUnexpected),
     )
     .handle(
       "invitationLink",
@@ -420,13 +397,13 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
         return HttpServerResponse.redirect(
           `/invite?${new URLSearchParams({ id: link.id, token: link.token })}`,
         );
-      }, adaptTestingHandler),
+      }, dieUnexpected),
     )
     .handle(
       "expireInvitation",
       Effect.fnUntraced(function* ({ query }) {
         yield* Testing.use((testingService) => testingService.expireInvitation(query.email));
-      }, adaptTestingHandler),
+      }, dieUnexpected),
     )
     .handle(
       "seedMessage",
@@ -439,7 +416,7 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
           }),
         );
         return HttpServerResponse.jsonUnsafe({ success: true });
-      }, adaptTestingHandler),
+      }, dieUnexpected),
     )
     .handle(
       "seedLesson",
@@ -454,7 +431,7 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
           }),
         );
         return HttpServerResponse.jsonUnsafe({ success: true });
-      }, adaptTestingHandler),
+      }, dieUnexpected),
     ),
 );
 
@@ -469,5 +446,6 @@ export const TestingLive = Layer.unwrap(
 
 export const TestingHttpApiLive = HttpApiBuilder.layer(testingApi).pipe(
   Layer.provide(TestingLive),
+  Layer.provide(FailureBoundaryLayer.make(FailureBoundary, toHttpError)),
   HttpRouter.provideRequest(Testing.layer),
 );

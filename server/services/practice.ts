@@ -1,23 +1,33 @@
 import { Effect, Context, Layer, Option } from "effect";
-import { RequestDatabase } from "../requestDatabase.js";
-import { HttpError } from "../pgErrors.js";
+import { visitorDb } from "@danielfgray/stompbox/visitor";
+import { NotFound } from "@danielfgray/stompbox/http";
+import * as S from "effect/Schema";
+import type { DB } from "../../generated/db.js";
+
+/**
+ * This file's queries, typed by the generated tables and run on the visitor
+ * transaction that `withAuthContext` provides: every method here runs inside
+ * one request's transaction, and row security limits what it reads.
+ */
+const visitor = visitorDb<DB>();
 
 /** Practice logs and their ratings, and contact form submissions for staff. */
 export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", {
   make: Effect.sync(() => ({
     practiceLogs: Effect.fn("practiceLogs")(function* (materialId?: string, studentId?: string) {
-      const db = yield* RequestDatabase;
-      let query = db
-        .selectFrom("app_public.practice_logs")
-        .selectAll()
-        .orderBy("logged_at", "desc");
-      if (materialId) {
-        query = query.where("material_id", "=", materialId);
-      }
-      if (studentId) {
-        query = query.where("student_id", "=", studentId);
-      }
-      return yield* db.execute(query);
+      return yield* visitor.all(PracticeLogColumns, (k) => {
+        let q = k
+          .selectFrom("app_public.practice_logs")
+          .selectAll()
+          .orderBy("logged_at", "desc");
+        if (materialId) {
+          q = q.where("material_id", "=", materialId);
+        }
+        if (studentId) {
+          q = q.where("student_id", "=", studentId);
+        }
+        return q;
+      });
     }),
     createPracticeLog: Effect.fn("createPracticeLog")(function* (values: {
       studentId: string;
@@ -25,87 +35,47 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
       rating?: number;
       durationMinutes?: number;
     }) {
-      const db = yield* RequestDatabase;
-      return yield* db
-        .execute(
-          db
-            .insertInto("app_public.practice_logs")
-            .values({
-              student_id: values.studentId,
-              material_id: values.materialId,
-              rating: values.rating ?? null,
-              duration_minutes: values.durationMinutes ?? null,
-            })
-            .returning([
-              "id",
-              "student_id",
-              "material_id",
-              "rating",
-              "duration_minutes",
-              "logged_at",
-            ]),
-        )
-        .pipe(
-          Effect.head,
-          Effect.catchTags({
-            NoSuchElementError: () =>
-              new HttpError({ status: 500, message: "Failed to create practice log" }),
-          }),
-        );
+      return yield* visitor.one(PracticeLogColumns, (k) =>
+        k
+          .insertInto("app_public.practice_logs")
+          .values({
+            student_id: values.studentId,
+            material_id: values.materialId,
+            rating: values.rating ?? null,
+            duration_minutes: values.durationMinutes ?? null,
+          })
+          .returning([
+            "id",
+            "student_id",
+            "material_id",
+            "rating",
+            "duration_minutes",
+            "logged_at",
+          ]),
+      );
     }),
     ratePracticeLog: Effect.fn("ratePracticeLog")(function* (
       studentId: string,
       materialId: string,
       rating: number,
     ) {
-      const db = yield* RequestDatabase;
-      const existing = yield* db
-        .execute(
-          db
-            .selectFrom("app_public.practice_logs")
-            .selectAll()
-            .where("student_id", "=", studentId)
-            .where("material_id", "=", materialId)
-            .where("rating", "is", null)
-            .orderBy("logged_at", "desc")
-            .limit(1),
-        )
-        .pipe(Effect.head, Effect.option);
+      const existing = yield* visitor.maybe(PracticeLogColumns, (k) =>
+        k
+          .selectFrom("app_public.practice_logs")
+          .selectAll()
+          .where("student_id", "=", studentId)
+          .where("material_id", "=", materialId)
+          .where("rating", "is", null)
+          .orderBy("logged_at", "desc")
+          .limit(1),
+      );
 
       if (Option.isSome(existing)) {
-        return yield* db
-          .execute(
-            db
-              .updateTable("app_public.practice_logs")
-              .set({ rating })
-              .where("id", "=", existing.value.id)
-              .returning([
-                "id",
-                "student_id",
-                "material_id",
-                "rating",
-                "duration_minutes",
-                "logged_at",
-              ]),
-          )
-          .pipe(
-            Effect.head,
-            Effect.catchTags({
-              NoSuchElementError: () =>
-                new HttpError({ status: 500, message: "Failed to update practice log" }),
-            }),
-          );
-      }
-
-      return yield* db
-        .execute(
-          db
-            .insertInto("app_public.practice_logs")
-            .values({
-              student_id: studentId,
-              material_id: materialId,
-              rating,
-            })
+        return yield* visitor.one(PracticeLogColumns, (k) =>
+          k
+            .updateTable("app_public.practice_logs")
+            .set({ rating })
+            .where("id", "=", existing.value.id)
             .returning([
               "id",
               "student_id",
@@ -114,71 +84,76 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
               "duration_minutes",
               "logged_at",
             ]),
-        )
-        .pipe(
-          Effect.head,
-          Effect.catchTags({
-            NoSuchElementError: () =>
-              new HttpError({ status: 500, message: "Failed to create practice log" }),
-          }),
         );
+      }
+
+      return yield* visitor.one(PracticeLogColumns, (k) =>
+        k
+          .insertInto("app_public.practice_logs")
+          .values({
+            student_id: studentId,
+            material_id: materialId,
+            rating,
+          })
+          .returning([
+            "id",
+            "student_id",
+            "material_id",
+            "rating",
+            "duration_minutes",
+            "logged_at",
+          ]),
+      );
     }),
     practiceTakes: Effect.fn("practiceTakes")(function* (materialId: string, studentId?: string) {
-      const db = yield* RequestDatabase;
-      let query = db
-        .selectFrom("app_public.practice_takes")
-        .selectAll()
-        .where("material_id", "=", materialId)
-        .orderBy("taken_at", "asc");
-      if (studentId) {
-        query = query.where("student_id", "=", studentId);
-      }
-      return yield* db.execute(query);
+      return yield* visitor.all(PracticeTakeColumns, (k) => {
+        let q = k
+          .selectFrom("app_public.practice_takes")
+          .selectAll()
+          .where("material_id", "=", materialId)
+          .orderBy("taken_at", "asc");
+        if (studentId) {
+          q = q.where("student_id", "=", studentId);
+        }
+        return q;
+      });
     }),
-    createPracticeTake: Effect.fn("createPracticeTake")(function* (values: {
-      studentId: string;
-      materialId: string;
-      bpm: number;
-      subdivision: number;
-      notesHeard: number;
-      onTimePct: number;
-      meanOffsetMs: number;
-      spreadMs: number;
-    }) {
-      const db = yield* RequestDatabase;
-      return yield* db
-        .execute(
-          db
-            .insertInto("app_public.practice_takes")
-            .values({
-              student_id: values.studentId,
-              material_id: values.materialId,
-              bpm: values.bpm,
-              subdivision: values.subdivision,
-              notes_heard: values.notesHeard,
-              on_time_pct: values.onTimePct,
-              mean_offset_ms: values.meanOffsetMs,
-              spread_ms: values.spreadMs,
-            })
-            .returningAll(),
-        )
-        .pipe(
-          Effect.head,
-          Effect.catchTags({
-            NoSuchElementError: () =>
-              new HttpError({ status: 500, message: "Failed to save practice take" }),
-          }),
+      createPracticeTake: Effect.fn("createPracticeTake")(function* (values: {
+        studentId: string;
+        materialId: string;
+        bpm: number;
+        subdivision: number;
+        notesHeard: number;
+        onTimePct: number;
+        meanOffsetMs: number;
+        spreadMs: number;
+      }) {
+        return yield* visitor.one(
+          PracticeTakeColumns,
+          (k) =>
+            k
+              .insertInto("app_public.practice_takes")
+              .values({
+                student_id: values.studentId,
+                material_id: values.materialId,
+                bpm: values.bpm,
+                subdivision: values.subdivision,
+                notes_heard: values.notesHeard,
+                on_time_pct: values.onTimePct,
+                mean_offset_ms: values.meanOffsetMs,
+                spread_ms: values.spreadMs,
+              })
+              .returningAll(),
         );
-    }),
+      }),
     /** The inbox leaves spam out; `spam: true` lists only the rows saved as spam. */
     listSubmissions: Effect.fn("listSubmissions")(function* (
       limit: number,
       offset: number,
       spam = false,
     ) {
-      const db = yield* RequestDatabase;
-      return yield* db.execute(
-        db
+      return yield* visitor.all(ContactSubmissionColumns, (k) =>
+        k
           .selectFrom("app_public.contact_submissions")
           .selectAll()
           .where("spam_reason", spam ? "is not" : "is", null)
@@ -191,22 +166,16 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
       id: string,
       isRead: boolean,
     ) {
-      const db = yield* RequestDatabase;
-      return yield* db
-        .execute(
-          db
-            .updateTable("app_public.contact_submissions")
-            .set({ is_read: isRead })
-            .where("id", "=", id)
-            .returning(["id"]),
-        )
-        .pipe(
-          Effect.head,
-          Effect.catchTags({
-            NoSuchElementError: () =>
-              new HttpError({ status: 404, message: "Contact submission not found" }),
-          }),
-        );
+      const row = yield* visitor.maybe(ContactSubmissionIdColumns, (k) =>
+        k
+          .updateTable("app_public.contact_submissions")
+          .set({ is_read: isRead })
+          .where("id", "=", id)
+          .returning(["id"]),
+      );
+      return yield* Effect.fromOption(row, () =>
+        new NotFound({ message: "Contact submission not found" }),
+      );
     }),
     /**
      * Moves a submission between the inbox and the spam list.
@@ -220,24 +189,66 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
       isSpam: boolean,
       reason: string | null,
     ) {
-      const db = yield* RequestDatabase;
-      return yield* db
-        .execute(
-          db
-            .updateTable("app_public.contact_submissions")
-            .set({ spam_reason: isSpam ? (reason ?? "marked by the teacher") : null })
-            .where("id", "=", id)
-            .returning(["id", "spam_reason"]),
-        )
-        .pipe(
-          Effect.head,
-          Effect.catchTags({
-            NoSuchElementError: () =>
-              new HttpError({ status: 404, message: "Contact submission not found" }),
-          }),
-        );
+      const row = yield* visitor.maybe(ContactSubmissionSpamColumns, (k) =>
+        k
+          .updateTable("app_public.contact_submissions")
+          .set({ spam_reason: isSpam ? (reason ?? "marked by the teacher") : null })
+          .where("id", "=", id)
+          .returning(["id", "spam_reason"]),
+      );
+      return yield* Effect.fromOption(row, () =>
+        new NotFound({ message: "Contact submission not found" }),
+      );
     }),
   })),
 }) {
   static readonly layer = Layer.effect(this, this.make);
 }
+
+const PracticeLogColumns = S.Struct({
+  id: S.String,
+  student_id: S.String,
+  material_id: S.String,
+  rating: S.NullOr(S.Number),
+  duration_minutes: S.NullOr(S.Number),
+  logged_at: S.Date,
+});
+
+const PracticeTakeColumns = S.Struct({
+  id: S.String,
+  student_id: S.String,
+  material_id: S.String,
+  bpm: S.Number,
+  subdivision: S.Number,
+  notes_heard: S.Number,
+  on_time_pct: S.Number,
+  mean_offset_ms: S.Number,
+  spread_ms: S.Number,
+  taken_at: S.Date,
+});
+
+const ContactSubmissionColumns = S.Struct({
+  id: S.String,
+  name: S.String,
+  email: S.String,
+  phone: S.NullOr(S.String),
+  instrument: S.String,
+  format: S.String,
+  message: S.String,
+  ip_address: S.NullOr(S.String),
+  location_city: S.NullOr(S.String),
+  location_country: S.NullOr(S.String),
+  location_region: S.NullOr(S.String),
+  is_read: S.Boolean,
+  spam_reason: S.NullOr(S.String),
+  created_at: S.Date,
+});
+
+const ContactSubmissionIdColumns = S.Struct({
+  id: S.String,
+});
+
+const ContactSubmissionSpamColumns = S.Struct({
+  id: S.String,
+  spam_reason: S.NullOr(S.String),
+});
