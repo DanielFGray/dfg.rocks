@@ -1,5 +1,5 @@
 import { Array as Arr, Config, Context, Effect, Layer, Match, Option, Schema } from "effect";
-import { OwnerPool } from "@danielfgray/stompbox/visitor";
+import { OwnerPool } from "../server/pools.js";
 import { runnerOn } from "@danielfgray/stompbox/db";
 import { makeAddJob } from "../server/addJob.js";
 import type { DB } from "../generated/db.js";

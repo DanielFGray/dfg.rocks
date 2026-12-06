@@ -3,7 +3,7 @@ import { Effect, Option, Context, Layer } from "effect";
 import * as S from "effect/Schema";
 import { sql } from "kysely";
 import { UserRole } from "../../shared/schemas.js";
-import { OwnerPool } from "@danielfgray/stompbox/visitor";
+import { OwnerPool } from "../pools.js";
 import { runnerOn } from "@danielfgray/stompbox/db";
 import type { DB } from "../../generated/db.js";
 import type { SignedIn } from "../../shared/api/guards.js";

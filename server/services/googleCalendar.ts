@@ -9,7 +9,7 @@ import { Config, Duration, Effect, Option, Context, Layer, Redacted } from "effe
 import * as S from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpBody from "effect/http/HttpBody";
-import { OwnerPool } from "@danielfgray/stompbox/visitor";
+import { OwnerPool } from "../pools.js";
 import { runnerOn } from "@danielfgray/stompbox/db";
 import type { DB } from "../../generated/db.js";
 import { AvailableSlots } from "../../shared/api/lessons.js";

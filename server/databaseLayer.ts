@@ -1,5 +1,6 @@
 import { Features } from "@danielfgray/stompbox/delivery";
-import { ApiPool, OwnerPool, Visitor } from "@danielfgray/stompbox/visitor";
+import { Visitor } from "@danielfgray/stompbox/visitor";
+import { ApiPool, OwnerPool } from "./pools.js";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import { Layer } from "effect";

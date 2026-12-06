@@ -20,7 +20,7 @@ import { BillingLedger } from "../server/services/billingLedger.js";
 import { RecurringSchedule, PrepaidPeriod } from "../server/services/recurringSchedule.js";
 import { Invitations, SendInvitation } from "../server/services/invitations.js";
 import { TestimonialReminder } from "../server/services/testimonialReminder.js";
-import { OwnerPool } from "@danielfgray/stompbox/visitor";
+import { OwnerPool } from "../server/pools.js";
 
 export class WorkerJobs extends Context.Service<WorkerJobs>()("dfg-rocks/worker/WorkerJobs", {
   /** The decoded job list shared by the runner and its integration tests. */

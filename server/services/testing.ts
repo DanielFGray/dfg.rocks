@@ -7,7 +7,7 @@ import type { SubscriptionPlan } from "../../shared/api/subscriptions.js";
 import { extractNotationTracksFromBytes, resolveAssignedTrackIndex } from "./notationService.js";
 import { Sessions } from "./sessions.js";
 import { Storage } from "./storage.js";
-import { OwnerPool } from "@danielfgray/stompbox/visitor";
+import { OwnerPool } from "../pools.js";
 import { runnerOn } from "@danielfgray/stompbox/db";
 import type { DB } from "../../generated/db.js";
 

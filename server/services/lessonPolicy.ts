@@ -7,7 +7,7 @@ import {
   type FeePolicyOutcome,
   type LessonCancellationPolicy,
 } from "../../shared/schemas.js";
-import { OwnerPool } from "@danielfgray/stompbox/visitor";
+import { OwnerPool } from "../pools.js";
 import { runnerOn } from "@danielfgray/stompbox/db";
 import type { DB } from "../../generated/db.js";
 import { sql } from "kysely";

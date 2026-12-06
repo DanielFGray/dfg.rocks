@@ -15,7 +15,7 @@ import { ConnectionError, SqlError } from "effect/sql/SqlError";
 import { sql } from "kysely";
 import * as S from "effect/Schema";
 import pg from "pg";
-import { OwnerPool } from "@danielfgray/stompbox/visitor";
+import { OwnerPool } from "../pools.js";
 import { runnerOn } from "@danielfgray/stompbox/db";
 import type { DB } from "../../generated/db.js";
 type QueryKey = readonly string[];

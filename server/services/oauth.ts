@@ -11,7 +11,7 @@ import * as S from "effect/Schema";
 import { sql } from "kysely";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { UserRow } from "./users.js";
-import { OwnerPool } from "@danielfgray/stompbox/visitor";
+import { OwnerPool } from "../pools.js";
 import { runnerOn } from "@danielfgray/stompbox/db";
 import { BooleanFromString } from "../../shared/schemas.js";
 import { ServiceUnavailable } from "@danielfgray/stompbox/http";

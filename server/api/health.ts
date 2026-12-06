@@ -1,6 +1,6 @@
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { Config, Effect } from "effect";
-import { ApiPool } from "@danielfgray/stompbox/visitor";
+import { ApiPool } from "../pools.js";
 import { HealthUnavailableError } from "../../shared/api/health.js";
 import { Contract } from "../../shared/httpApi.js";
 import { Worker } from "../../worker/worker.js";

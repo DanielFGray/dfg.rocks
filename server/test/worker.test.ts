@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { Cause, ConfigProvider, Effect, Exit, Layer, Result } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { NodeServices } from "@effect/platform-node";
-import { OwnerPool } from "@danielfgray/stompbox/visitor";
+import { OwnerPool } from "../pools.js";
 import { Worker } from "../../worker/worker.js";
 
 it.effect("fails the layer when the worker runner cannot start", () =>

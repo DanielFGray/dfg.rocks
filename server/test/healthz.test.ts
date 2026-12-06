@@ -9,7 +9,7 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodePath from "@effect/platform-node/NodePath";
 import { ConnectionError, SqlError } from "effect/sql/SqlError";
-import { ApiPool } from "@danielfgray/stompbox/visitor";
+import { ApiPool } from "../pools.js";
 import { Worker } from "../../worker/worker.js";
 import * as HttpApi from "effect/http-api/HttpApi";
 import { healthGroup } from "../../shared/api/health.js";

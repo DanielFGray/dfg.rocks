@@ -8,7 +8,8 @@
 import { Config, Effect, Option, Schema } from "effect";
 import * as Redacted from "effect/Redacted";
 import { sql } from "kysely";
-import { OwnerPool, ownerDb } from "@danielfgray/stompbox/visitor";
+import { ownerDb } from "@danielfgray/stompbox/visitor";
+import { OwnerPool } from "../server/pools.js";
 import type { DB } from "../generated/db.js";
 
 /** The seeding queries; row-level security does not limit the owner. */

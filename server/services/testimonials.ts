@@ -5,7 +5,8 @@ import { UserRole } from "../../shared/schemas.js";
 import { TestimonialReminder } from "./testimonialReminder.js";
 import { serializeTestimonial } from "../../shared/responseMappers.js";
 import type { Testimonial } from "../../shared/schemas.js";
-import { OwnerPool, visitorDb } from "@danielfgray/stompbox/visitor";
+import { visitorDb } from "@danielfgray/stompbox/visitor";
+import { OwnerPool } from "../pools.js";
 import { runnerOn } from "@danielfgray/stompbox/db";
 import type { DB } from "../../generated/db.js";
 

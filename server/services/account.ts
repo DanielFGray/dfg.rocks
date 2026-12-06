@@ -1,7 +1,8 @@
 import { Effect, Option, Context, Layer } from "effect";
 import { Sessions } from "./sessions.js";
 import { sql } from "kysely";
-import { OwnerPool, visitorDb } from "@danielfgray/stompbox/visitor";
+import { visitorDb } from "@danielfgray/stompbox/visitor";
+import { OwnerPool } from "../pools.js";
 import { runnerOn } from "@danielfgray/stompbox/db";
 import { Forbidden, NotFound } from "@danielfgray/stompbox/http";
 import { Denied } from "../../shared/api/errors.js";

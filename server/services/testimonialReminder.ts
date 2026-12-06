@@ -1,6 +1,6 @@
 import { sql } from "kysely";
 import { Schema, Config, Effect, Option, Context, Layer } from "effect";
-import { OwnerPool } from "@danielfgray/stompbox/visitor";
+import { OwnerPool } from "../pools.js";
 import { runnerOn } from "@danielfgray/stompbox/db";
 import type { DB } from "../../generated/db.js";
 import { makeAddJob } from "../addJob.js";

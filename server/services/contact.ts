@@ -1,7 +1,7 @@
 import { Effect, Config, Context, Layer, Option } from "effect";
 import { makeAddJob } from "../addJob.js";
 import type { ContactPayload } from "../../shared/api/public.js";
-import { OwnerPool } from "@danielfgray/stompbox/visitor";
+import { OwnerPool } from "../pools.js";
 import { runnerOn, toDatabaseError } from "@danielfgray/stompbox/db";
 import { Geolocation, type GeoLocation } from "./geolocation.js";
 import { Forbidden } from "@danielfgray/stompbox/http";
