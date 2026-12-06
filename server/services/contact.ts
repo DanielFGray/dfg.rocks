@@ -1,15 +1,15 @@
 import { Effect, Config, Context, Layer, Option } from "effect";
+import { addJob } from "../addJob.js";
 import type { ContactPayload } from "../../shared/api/public.js";
-import { OwnerDatabase } from "../databases.js";
-import { addJob } from "../db.js";
+import { ownerDb } from "@danielfgray/stompbox/visitor";
 import { Geolocation, type GeoLocation } from "./geolocation.js";
 import { Forbidden } from "@danielfgray/stompbox/http";
 import { Denied } from "../../shared/api/errors.js";
+import type { DB } from "../../generated/db.js";
 
 /** The site's contact form. */
 export class Contact extends Context.Service<Contact>()("dfg-rocks/contact", {
   make: Effect.gen(function* () {
-    const rootDb = yield* OwnerDatabase;
     const geolocation = yield* Geolocation;
     const adminEmail = yield* Config.NonEmptyString("ADMIN_EMAIL");
     return {
@@ -56,25 +56,28 @@ export class Contact extends Context.Service<Contact>()("dfg-rocks/contact", {
           });
         }
         // One transaction: the submission and its notification email exist together or not at all.
-        yield* rootDb.withTransaction(
+        yield* owner.withTransaction(
           Effect.gen(function* () {
-            yield* rootDb.execute(
-              rootDb.insertInto("app_public.contact_submissions").values({
-                name: values.name,
-                email: values.email,
-                phone: values.phone ?? null,
-                instrument: values.instrument,
-                format: values.format,
-                message: values.message ?? "",
-                ip_address: Option.getOrNull(ip),
-                location_country: locationField(location, "country"),
-                location_region: locationField(location, "region"),
-                location_city: locationField(location, "city"),
-                spam_reason: spamReason,
-              }),
+            yield* owner.exec(
+              (k) =>
+                k
+                  .insertInto("app_public.contact_submissions")
+                  .values({
+                    name: values.name,
+                    email: values.email,
+                    phone: values.phone ?? null,
+                    instrument: values.instrument,
+                    format: values.format,
+                    message: values.message ?? "",
+                    ip_address: Option.getOrNull(ip),
+                    location_country: locationField(location, "country"),
+                    location_region: locationField(location, "region"),
+                    location_city: locationField(location, "city"),
+                    spam_reason: spamReason,
+                  }),
             );
             if (spamReason) return;
-            yield* addJob(rootDb, "send_email", {
+            yield* addJob("send_email", {
               options: {
                 to: adminEmail,
                 subject: `New contact: ${values.name} (${values.instrument})`,
@@ -109,3 +112,5 @@ const locationField = (
       (value) => value !== "",
     ),
   );
+
+const owner = ownerDb<DB>();

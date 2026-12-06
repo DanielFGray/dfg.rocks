@@ -8,19 +8,34 @@ import {
 } from "arctic";
 import { Config, Context, Option, Duration, Effect, Layer, Redacted } from "effect";
 import * as S from "effect/Schema";
-import { createRemoteJWKSet, jwtVerify } from "jose";
 import { sql } from "kysely";
 import type { UserRow } from "./users.js";
-import { OwnerDatabase } from "../databases.js";
+import { ownerDb } from "@danielfgray/stompbox/visitor";
 import { BooleanFromString } from "../../shared/schemas.js";
 import { ServiceUnavailable } from "@danielfgray/stompbox/http";
 import { BadGateway, Denied } from "../../shared/api/errors.js";
-import { oneRow } from "../db.js";
+import type { DB } from "../../generated/db.js";
+
+const UserRoleSchema = S.Union([
+  S.Literal("admin"),
+  S.Literal("student"),
+  S.Literal("parent"),
+  S.Literal("teacher"),
+]);
+
+const OAuthUserRow = S.Struct({
+  id: S.String,
+  username: S.String,
+  name: S.NullOr(S.String),
+  role: S.NullOr(UserRoleSchema),
+  is_verified: S.NullOr(S.Boolean),
+});
+
+const owner = ownerDb<DB>();
 
 /** Accounts that sign in through an OAuth provider. */
 export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
   make: Effect.gen(function* () {
-    const rootDb = yield* OwnerDatabase;
     return {
       createAuthorizationRequest: Effect.fnUntraced(function* (
         provider: OAuthProvider,
@@ -51,10 +66,14 @@ export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
         ]);
         url.searchParams.set("response_mode", "form_post");
         return {
-          state: { state, redirect: normalizedRedirect } satisfies OAuthRequestState,
+          state: {
+            state,
+            redirect: normalizedRedirect,
+          } satisfies OAuthRequestState,
           url,
         };
       }),
+
       getOAuthCookieOptions: Effect.fnUntraced(function* (
         provider: OAuthProvider,
         rootUrl: string,
@@ -73,17 +92,15 @@ export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
           maxAge: Duration.minutes(10),
         };
       }),
-      exchangeGoogleCode: Effect.fnUntraced(function* (
-        rootUrl: string,
-        code: string,
-        codeVerifier: string,
-      ) {
+
+      exchangeGoogleCode: Effect.fnUntraced(function* (rootUrl: string, code: string, codeVerifier: string) {
         const client = yield* getGoogleClientEffect(rootUrl);
         return yield* Effect.tryPromise({
           try: () => client.validateAuthorizationCode(code, codeVerifier),
           catch: (error) => mapOAuthError("google", error),
         });
       }),
+
       exchangeAppleCode: Effect.fnUntraced(function* (rootUrl: string, code: string) {
         const client = yield* getAppleClientEffect(rootUrl);
         return yield* Effect.tryPromise({
@@ -91,6 +108,7 @@ export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
           catch: (error) => mapOAuthError("apple", error),
         });
       }),
+
       verifyAppleIdToken: Effect.fnUntraced(function* (idToken: string) {
         const appleConfig = yield* appleConfigEffect;
         return yield* Effect.tryPromise({
@@ -102,15 +120,17 @@ export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
           catch: () => new Denied({ message: "Invalid Apple id_token" }),
         });
       }),
+
       linkOrRegisterOAuthUser: Effect.fn("linkOrRegisterOAuthUser")(function* (values: {
         service: "google" | "apple";
         identifier: string;
         profile: unknown;
         tokens: unknown;
       }) {
-        return yield* rootDb
-          .execute(
-            rootDb
+        return yield* owner.one(
+          OAuthUserRow,
+          (k) =>
+            k
               .selectFrom(
                 sql<UserRow>`app_private.link_or_register_user(
             null,
@@ -121,8 +141,7 @@ export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
           )`.as("u"),
               )
               .selectAll(),
-          )
-          .pipe(oneRow);
+        );
       }),
     };
   }),
@@ -130,22 +149,13 @@ export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
   static readonly layer = Layer.effect(this, this.make);
 }
 
-/**
- * Reads a provider's `email_verified` claim. Apple sends it as a boolean or as the
- * string "true" / "false", so both forms decode. A missing or unreadable claim counts
- * as unverified: the database only links or trusts an email the provider verified.
- */
-export const emailVerifiedClaim = (claim: unknown): boolean =>
-  Option.getOrElse(S.decodeUnknownOption(EmailVerifiedClaim)(claim), () => false);
-
-const EmailVerifiedClaim = S.Union([S.Boolean, BooleanFromString]);
-
 const oauthScopeByProvider = {
   google: ["openid", "email", "profile"],
   apple: ["name", "email"],
 } as const;
 
 export type OAuthProvider = keyof typeof oauthScopeByProvider;
+
 type OAuthRequestState = {
   state: string;
   redirect?: string;
@@ -283,8 +293,6 @@ export function getOAuthRedirectTarget(value: unknown): string {
 }
 
 function mapOAuthError(provider: OAuthProvider, error: unknown): Denied | BadGateway {
-  // The provider callback can only refuse the exchange (a protocol error) or fail
-  // to reach the provider; both are the provider's fault, not a stored error.
   if (error instanceof OAuth2RequestError) {
     return new Denied({
       message: `${providerName(provider)} OAuth request failed (${error.code})`,
@@ -295,3 +303,8 @@ function mapOAuthError(provider: OAuthProvider, error: unknown): Denied | BadGat
   }
   return new BadGateway({ message: `${providerName(provider)} OAuth failed` });
 }
+
+export const emailVerifiedClaim = (claim: unknown): boolean =>
+  Option.getOrElse(S.decodeUnknownOption(EmailVerifiedClaim)(claim), () => false);
+
+const EmailVerifiedClaim = S.Union([S.Boolean, BooleanFromString]);
