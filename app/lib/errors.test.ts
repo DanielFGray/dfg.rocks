@@ -27,6 +27,11 @@ describe("getErrorMessage", () => {
     expect(getErrorMessage(new Error("network unavailable"))).toBe("network unavailable");
   });
 
+  it("shows a refusal whose own text matches the stompbox fallback text", () => {
+    const error = new Denied({ message: "The request could not be completed. Try again." });
+    expect(getErrorMessage(error, "Try again later")).toBe(error.message);
+  });
+
   it("uses the provided fallback for a failure that carries no message", () => {
     expect(getErrorMessage({ reason: "unknown" }, "Try again later")).toBe("Try again later");
   });

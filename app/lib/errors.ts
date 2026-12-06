@@ -1,7 +1,8 @@
+import { Schema } from "effect";
+import { isHttpClientError } from "effect/http/HttpClientError";
 import { errorMessage } from "@danielfgray/stompbox/http/client";
 
-/** The fixed text stompbox's reader answers with when the failure carries no message. */
-const transportFallback = "The request could not be completed. Try again.";
+const HasMessage = Schema.Struct({ message: Schema.String });
 
 /**
  * The message a failed API call shows, or the caller's fallback for a failure
@@ -9,6 +10,7 @@ const transportFallback = "The request could not be completed. Try again.";
  * caller that matches one refusal specially reads its `_tag` first.
  */
 export function getErrorMessage(error: unknown, fallback = "Something went wrong"): string {
-  const message = errorMessage(error);
-  return message === transportFallback ? fallback : message;
+  // Decided here, not by comparing the reader's output: a refusal may carry the same text.
+  if (isHttpClientError(error) || !Schema.is(HasMessage)(error)) return fallback;
+  return errorMessage(error);
 }
