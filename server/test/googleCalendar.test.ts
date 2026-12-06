@@ -4,7 +4,14 @@ import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { databaseLayer } from "../databaseLayer.js";
-import { OwnerDatabase } from "../databases.js";
+import { ownerDb } from "@danielfgray/stompbox/visitor";
+import type { DB } from "../../generated/db.js";
+
+/** The test's owner queries, on the pool the database layer provides. */
+const owner = ownerDb<DB>();
+
+const SettingRow = Schema.Struct({ key: Schema.String, value: Schema.Unknown });
+const SettingValueRow = Schema.Struct({ value: Schema.NullOr(Schema.Unknown) });
 import { GoogleCalendar } from "../services/googleCalendar.js";
 
 const eventId = "df9123e4567e89b12d3a456426614174000";
@@ -134,7 +141,6 @@ it.layer(databaseLayer)("Google Calendar sync paging", (test) => {
 
   test.effect("an incremental sync follows every page before returning the final token", () =>
     Effect.gen(function* () {
-      const db = yield* OwnerDatabase;
       yield* configureCalendar;
       yield* withSyncToken("t-old");
       const http = yield* calendarHttp((_method, url) =>
@@ -162,7 +168,7 @@ it.layer(databaseLayer)("Google Calendar sync paging", (test) => {
         },
       ]);
       // The caller stores the token only after applying the returned changes.
-      expect(yield* readSyncToken(db)).toBe("t-old");
+      expect(yield* readSyncToken()).toBe("t-old");
     }).pipe(Effect.scoped),
   );
 
@@ -186,7 +192,6 @@ it.layer(databaseLayer)("Google Calendar sync paging", (test) => {
 
   test.effect("a 410 expired sync token recovers with a full sync", () =>
     Effect.gen(function* () {
-      const db = yield* OwnerDatabase;
       yield* configureCalendar;
       yield* withSyncToken("expired");
       const http = yield* calendarHttp((_method, url) =>
@@ -202,7 +207,7 @@ it.layer(databaseLayer)("Google Calendar sync paging", (test) => {
       expect(new URL(full!.url).searchParams.get("timeMin")).not.toBeNull();
       expect(new URL(full!.url).searchParams.get("singleEvents")).toBe("true");
       expect(new URL(full!.url).searchParams.has("syncToken")).toBe(false);
-      expect(yield* readSyncToken(db)).toBeNull();
+      expect(yield* readSyncToken()).toBeNull();
     }).pipe(Effect.scoped),
   );
 
@@ -257,13 +262,14 @@ const calendarHttp = (respond: (method: string, url: URL) => Response) =>
 
 const configureCalendar = Effect.acquireRelease(
   Effect.gen(function* () {
-    const db = yield* OwnerDatabase;
     const keys = ["gcal_access_token", "gcal_access_token_expires_at", "gcal_calendar_id"];
-    const previous = yield* db.execute(
-      db.selectFrom("app_private.admin_settings").select(["key", "value"]).where("key", "in", keys),
+    const previous = yield* owner.all(
+      SettingRow,
+      (k) =>
+        k.selectFrom("app_private.admin_settings").select(["key", "value"]).where("key", "in", keys),
     );
-    yield* db.execute(
-      db
+    yield* owner.exec((k) =>
+      k
         .insertInto("app_private.admin_settings")
         .values([
           { key: keys[0], value: JSON.stringify("cached-token") },
@@ -274,14 +280,16 @@ const configureCalendar = Effect.acquireRelease(
           oc.column("key").doUpdateSet((eb) => ({ value: eb.ref("excluded.value") })),
         ),
     );
-    return { db, keys, previous };
+    return { keys, previous };
   }),
-  ({ db, keys, previous }) =>
+  ({ keys, previous }) =>
     Effect.gen(function* () {
-      yield* db.execute(db.deleteFrom("app_private.admin_settings").where("key", "in", keys));
+      yield* owner.exec((k) =>
+        k.deleteFrom("app_private.admin_settings").where("key", "in", keys),
+      );
       if (previous.length)
-        yield* db.execute(
-          db
+        yield* owner.exec((k) =>
+          k
             .insertInto("app_private.admin_settings")
             .values(previous.map((row) => ({ key: row.key, value: JSON.stringify(row.value) }))),
         );
@@ -290,20 +298,20 @@ const configureCalendar = Effect.acquireRelease(
 
 const withoutRefreshToken = Effect.acquireRelease(
   Effect.gen(function* () {
-    const db = yield* OwnerDatabase;
     const key = "gcal_refresh_token";
-    const previous = yield* db.execute(
-      db.selectFrom("app_private.admin_settings").select(["key", "value"]).where("key", "=", key),
+    const previous = yield* owner.all(
+      SettingRow,
+      (k) => k.selectFrom("app_private.admin_settings").select(["key", "value"]).where("key", "=", key),
     );
-    yield* db.execute(db.deleteFrom("app_private.admin_settings").where("key", "=", key));
-    return { db, key, previous };
+    yield* owner.exec((k) => k.deleteFrom("app_private.admin_settings").where("key", "=", key));
+    return { key, previous };
   }),
-  ({ db, key, previous }) =>
+  ({ key, previous }) =>
     Effect.gen(function* () {
-      yield* db.execute(db.deleteFrom("app_private.admin_settings").where("key", "=", key));
+      yield* owner.exec((k) => k.deleteFrom("app_private.admin_settings").where("key", "=", key));
       if (previous.length)
-        yield* db.execute(
-          db
+        yield* owner.exec((k) =>
+          k
             .insertInto("app_private.admin_settings")
             .values(previous.map((row) => ({ key: row.key, value: JSON.stringify(row.value) }))),
         );
@@ -316,29 +324,26 @@ const syncTokenKey = "gcal_sync_token";
 const withSyncToken = (value: string) =>
   Effect.acquireRelease(
     Effect.gen(function* () {
-      const db = yield* OwnerDatabase;
-      yield* db.execute(
-        db
+      yield* owner.exec((k) =>
+        k
           .insertInto("app_private.admin_settings")
           .values({ key: syncTokenKey, value: JSON.stringify(value) })
           .onConflict((oc) => oc.column("key").doUpdateSet({ value: JSON.stringify(value) })),
       );
-      return db;
     }),
-    (db) =>
-      db
-        .execute(db.deleteFrom("app_private.admin_settings").where("key", "=", syncTokenKey))
+    () =>
+      owner
+        .exec((k) => k.deleteFrom("app_private.admin_settings").where("key", "=", syncTokenKey))
         .pipe(Effect.orDie),
   );
 
-const readSyncToken = (db: OwnerDatabase["Service"]) =>
-  db
-    .execute(
-      db.selectFrom("app_private.admin_settings").select("value").where("key", "=", syncTokenKey),
+const readSyncToken = () =>
+  owner
+    .maybe(
+      SettingValueRow,
+      (k) => k.selectFrom("app_private.admin_settings").select("value").where("key", "=", syncTokenKey),
     )
     .pipe(
-      Effect.head,
-      Effect.option,
       Effect.map((row) => {
         const value = Option.getOrNull(row)?.value;
         return typeof value === "string" ? value : null;

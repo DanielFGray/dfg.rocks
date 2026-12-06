@@ -10,7 +10,10 @@ import {
   Schema as S,
 } from "effect";
 import { Hex } from "effect/encoding";
-import { OwnerDatabase } from "../databases.js";
+import { OwnerPool } from "@danielfgray/stompbox/visitor";
+import { runnerOn, toDatabaseError } from "@danielfgray/stompbox/db";
+import type { DB } from "../../generated/db.js";
+import { Schema } from "effect";
 import { Stripe, StripeSubscription } from "./stripe.js";
 import { notConfigured } from "./stripeErrors.js";
 import { Denied } from "../../shared/api/errors.js";
@@ -108,7 +111,13 @@ type SubscriptionWrite = {
 /** Applies Stripe's webhook events to app_public.subscriptions, once per event id. */
 export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/stripeWebhook", {
   make: Effect.gen(function* () {
-    const rootDb = yield* OwnerDatabase;
+    // The pool is bound here, so the service's methods stay free of
+    // OwnerPool in their context: the webhook handler calls them where no
+    // pool is provided.
+    const pool = yield* OwnerPool;
+    const owner = runnerOn<DB, never>(Effect.succeed(pool));
+    const inOwnerTransaction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      pool.withTransaction(effect).pipe(toDatabaseError);
     const stripe = yield* Stripe;
 
     // The row takes the subscription as Stripe holds it now, not the copy inside the event. A
@@ -138,8 +147,11 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
       }
       const item = object.items.data[0];
       // One row built from the subscription's values, selected only while the payer's user exists.
-      const source = rootDb
-        .selectNoFrom((eb) => [
+      const written = yield* owner.all(
+        SubscriptionWrittenRow,
+        (k) => {
+          const source = k
+            .selectNoFrom((eb) => [
           eb.val(payerId).as("payer_id"),
           eb.val(object.customer).as("stripe_customer_id"),
           eb.val(object.id).as("stripe_subscription_id"),
@@ -153,9 +165,8 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
         .where((eb) =>
           eb.exists(eb.selectFrom("app_public.users").select("id").where("id", "=", payerId)),
         );
-      const written = yield* rootDb.execute(
-        rootDb
-          .insertInto("app_public.subscriptions")
+        return k
+            .insertInto("app_public.subscriptions")
           .columns([
             "payer_id",
             "stripe_customer_id",
@@ -188,14 +199,16 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
                 ),
               ),
           )
-          .returning("id"),
+          .returning("id");
+        },
       );
       if (written.length > 0) {
         return;
       }
       // No row was written: either the payer has no user, or the stored row is newer than this event.
-      const payer = yield* rootDb.execute(
-        rootDb.selectFrom("app_public.users").select("id").where("id", "=", payerId),
+      const payer = yield* owner.all(
+        SubscriptionPayerRow,
+        (k) => k.selectFrom("app_public.users").select("id").where("id", "=", payerId),
       );
       if (payer.length === 0) {
         return yield* Effect.logWarning("Stripe subscription payer has no user; not written", {
@@ -238,15 +251,18 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
             )
           : Option.none();
 
-        const alreadyRecorded = yield* rootDb.withTransaction(
-          rootDb
-            .execute(
-              rootDb
-                .selectFrom("app_private.stripe_events")
-                .select("id")
-                .where("id", "=", envelope.id),
-            )
-            .pipe(Effect.map((rows) => rows.length > 0)),
+        const alreadyRecorded = yield* inOwnerTransaction(
+          Effect.map(
+            owner.all(
+              SubscriptionEventIdRow,
+              (k) =>
+                k
+                  .selectFrom("app_private.stripe_events")
+                  .select("id")
+                  .where("id", "=", envelope.id),
+            ),
+            (rows) => rows.length > 0,
+          ),
         );
         if (alreadyRecorded) {
           yield* Effect.logInfo("Stripe event already applied", { event: envelope.id });
@@ -262,16 +278,18 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
             })
           : Option.none();
 
-        yield* rootDb.withTransaction(
+        yield* inOwnerTransaction(
           Effect.gen(function* () {
             // The insert is the authority for concurrent deliveries of one id: only one of them
             // gets a row back.
-            const recorded = yield* rootDb.execute(
-              rootDb
-                .insertInto("app_private.stripe_events")
-                .values({ id: envelope.id, type: envelope.type })
-                .onConflict((oc) => oc.column("id").doNothing())
-                .returning("id"),
+            const recorded = yield* owner.all(
+              SubscriptionWrittenRow,
+              (k) =>
+                k
+                  .insertInto("app_private.stripe_events")
+                  .values({ id: envelope.id, type: envelope.type })
+                  .onConflict((oc) => oc.column("id").doNothing())
+                  .returning("id"),
             );
             if (recorded.length === 0) {
               yield* Effect.logInfo("Stripe event already applied", { event: envelope.id });
@@ -288,3 +306,9 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
 }) {
   static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(Stripe.layer));
 }
+
+const SubscriptionWrittenRow = Schema.Struct({ id: Schema.String });
+
+const SubscriptionPayerRow = Schema.Struct({ id: Schema.String });
+
+const SubscriptionEventIdRow = Schema.Struct({ id: Schema.String });

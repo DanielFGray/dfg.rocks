@@ -1,12 +1,18 @@
 // @entrypoint: the test bridges vitest callbacks to the runtime and the /api handler.
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Layer, Logger, ManagedRuntime } from "effect";
+import { Effect, Layer, Logger, ManagedRuntime, Schema } from "effect";
 import { CurrentLogAnnotations } from "effect/References";
 import * as HttpRouter from "effect/http/HttpRouter";
 import { sql } from "kysely";
 import { applicationLayer, HttpApiLive, type ApplicationServices } from "../runtime.js";
 import { FEEDBACK_EVENT } from "../../shared/feedback.js";
-import { OwnerDatabase } from "../databases.js";
+import { ownerDb } from "@danielfgray/stompbox/visitor";
+import type { DB } from "../../generated/db.js";
+
+/** The test's owner queries, on the pool the application layer provides. */
+const owner = ownerDb<DB>();
+
+const IdRow = Schema.Struct({ id: Schema.String });
 import { Sessions } from "../services/sessions.js";
 import { Worker } from "../../worker/worker.js";
 
@@ -120,26 +126,27 @@ describe("feedback endpoint", () => {
   it("attaches the signed-in user's id from the session", async () => {
     const { userId, token } = await run(
       Effect.gen(function* () {
-        const rootDb = yield* OwnerDatabase;
-        const created = yield* rootDb.execute(
-          rootDb
-            .selectFrom(
-              sql<{ id: string }>`
-                app_private.really_create_user(
-                  ${`fb_user_${runId}`}::citext,
-                  'Feedback User',
-                  null,
-                  true,
-                  ${`fb_user_${runId}@test.dfg.rocks`}::citext,
-                  'feedback-password'
-                )`.as("u"),
-            )
-            .select("id"),
+        const created = yield* owner.one(
+          IdRow,
+          (k) =>
+            k
+              .selectFrom(
+                sql<{ id: string }>`
+                  app_private.really_create_user(
+                    ${`fb_user_${runId}`}::citext,
+                    'Feedback User',
+                    null,
+                    true,
+                    ${`fb_user_${runId}@test.dfg.rocks`}::citext,
+                    'feedback-password'
+                  )`.as("u"),
+              )
+              .select("id"),
         );
         const sessions = yield* Sessions;
         return {
-          userId: created[0].id,
-          token: (yield* sessions.createSession(created[0].id)).token,
+          userId: created.id,
+          token: (yield* sessions.createSession(created.id)).token,
         };
       }),
     );

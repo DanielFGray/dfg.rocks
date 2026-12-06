@@ -12,7 +12,6 @@ import {
   type Credit,
 } from "../../shared/schemas.js";
 import { FamilyBilling } from "../services/familyBilling.js";
-import type { Selectable } from "kysely";
 import { Forbidden } from "@danielfgray/stompbox/http";
 import type { Schema } from "effect";
 import { BillRow, CreditRow, PaymentRow } from "../services/familyBilling.js";
