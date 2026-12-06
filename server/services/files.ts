@@ -3,12 +3,11 @@ import * as FileSystem from "effect/FileSystem";
 import * as Multipart from "effect/http/Multipart";
 import { sql } from "kysely";
 import { Effect, Option, Context, Layer } from "effect";
-import { isDatabaseError, type DatabaseError } from "@danielfgray/stompbox/db";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
 import type { ContentVisibility } from "../../shared/schemas.js";
 import { extractNotationTracksFromBytes } from "./notationService.js";
 import { Storage, type StorageLocation } from "./storage.js";
-import { NotFound } from "@danielfgray/stompbox/http";
+import { Conflict, NotFound } from "@danielfgray/stompbox/http";
 import { Denied, PayloadTooLarge } from "../../shared/api/errors.js";
 import type { DB } from "../../generated/db.js";
 
@@ -151,56 +150,50 @@ export class Files extends Context.Service<Files>()("dfg-rocks/files", {
         }
         const location = storage.materialLocation(contentHash);
         yield* storage.put(location, bytes);
-        // Handle concurrent uploads with the same content hash (unique constraint race)
-        return yield* visitor
-          .one(
-            MaterialResponseColumns,
-            (k) =>
-              k
-                .insertInto("app_public.materials")
-                .values({
-                  title,
-                  original_filename: file.name,
-                  storage_backend: location.storageBackend,
-                  storage_key: location.storageKey,
-                  content_hash: contentHash,
-                  mime_type: mimeType,
-                  file_size: bytes.byteLength,
-                  visibility,
-                  notation_tracks:
-                    notationTracks === null ? null : sql`${JSON.stringify(notationTracks)}::jsonb`,
-                  uploaded_by: uploadedBy,
-                })
-                .returning((eb) => [
-                  "id",
-                  "title",
-                  "original_filename",
-                  "mime_type",
-                  eb.cast<number>("file_size", "integer").as("file_size"),
-                  "visibility",
-                  "notation_tracks",
-                ]),
-          )
-          .pipe(
-            Effect.catchIf(
-              // The insert refused on the content hash: a concurrent upload with the
-              // same file won the race, and its row is this material.
-              (error): error is DatabaseError =>
-                isDatabaseError(error) &&
-                Option.exists(error.report, (report) => {
-                  const constraint = Option.getOrNull(report.constraint);
-                  return report.code === "23505" && constraint === "materials_content_hash_key";
-                }),
-              Effect.fnUntraced(function* (refused) {
-                const concurrent = yield* findMaterialByContentHashEffect(contentHash);
-                if (concurrent) {
-                  yield* ensureStoredBlobEffect(concurrent, bytes);
-                  return toMaterialResponse(concurrent);
-                }
-                return yield* Effect.fail(refused);
-              }),
-            ),
-          );
+        // A concurrent upload of the same bytes may commit first. `on conflict do nothing` answers
+        // that as no row instead of an error, so this transaction stays usable for the lookup below.
+        const inserted = yield* visitor.maybe(
+          MaterialResponseColumns,
+          (k) =>
+            k
+              .insertInto("app_public.materials")
+              .values({
+                title,
+                original_filename: file.name,
+                storage_backend: location.storageBackend,
+                storage_key: location.storageKey,
+                content_hash: contentHash,
+                mime_type: mimeType,
+                file_size: bytes.byteLength,
+                visibility,
+                notation_tracks:
+                  notationTracks === null ? null : sql`${JSON.stringify(notationTracks)}::jsonb`,
+                uploaded_by: uploadedBy,
+              })
+              // The index is partial (`where content_hash is not null`), so the conflict target names that predicate too.
+              .onConflict((oc) =>
+                oc.column("content_hash").where("content_hash", "is not", null).doNothing(),
+              )
+              .returning((eb) => [
+                "id",
+                "title",
+                "original_filename",
+                "mime_type",
+                eb.cast<number>("file_size", "integer").as("file_size"),
+                "visibility",
+                "notation_tracks",
+              ]),
+        );
+        if (Option.isSome(inserted)) return inserted.value;
+        const concurrent = yield* findMaterialByContentHashEffect(contentHash);
+        if (!concurrent) {
+          return yield* new Conflict({
+            message: "An identical file was uploaded at the same moment. Try again.",
+            reason: "already_exists",
+          });
+        }
+        yield* ensureStoredBlobEffect(concurrent, bytes);
+        return toMaterialResponse(concurrent);
       }),
 
       // RLS on app_public.materials is the access check: a material the reader cannot read
