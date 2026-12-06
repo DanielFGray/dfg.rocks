@@ -9,8 +9,9 @@ import { Config, Duration, Effect, Option, Context, Layer, Redacted } from "effe
 import * as S from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpBody from "effect/http/HttpBody";
-import { OwnerDatabase } from "../databases.js";
-import type { AvailableSlots } from "../../shared/api/lessons.js";
+import { ownerDb } from "@danielfgray/stompbox/visitor";
+import type { DB } from "../../generated/db.js";
+import { AvailableSlots } from "../../shared/api/lessons.js";
 import { type TimeSlot, WorkingHours } from "../../shared/schemas.js";
 import { defaultWorkingHours } from "../../shared/workingHours.js";
 import { ServiceUnavailable } from "@danielfgray/stompbox/http";
@@ -128,23 +129,23 @@ function mapGoogleCalendarAuthError(error: unknown): Denied | BadGateway {
 
 // === admin_settings helpers (Effect-native) ===
 /** Google Calendar integration and stored calendar settings. */
+const owner = ownerDb<DB>();
+
 export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks/googleCalendar", {
   make: Effect.gen(function* () {
-    const rootDb = yield* OwnerDatabase;
     const client = yield* HttpClient.HttpClient;
 
     const getSettingEffect = Effect.fnUntraced(function* (key: string) {
-      const row = yield* rootDb
-        .execute(
-          rootDb.selectFrom("app_private.admin_settings").select("value").where("key", "=", key),
-        )
-        .pipe(Effect.head, Effect.option);
+      const row = yield* owner.maybe(
+        SettingValue,
+        (k) => k.selectFrom("app_private.admin_settings").select("value").where("key", "=", key),
+      );
       return Option.getOrNull(row)?.value ?? null;
     });
 
     const setSettingEffect = Effect.fnUntraced(function* (key: string, value: unknown) {
-      yield* rootDb.execute(
-        rootDb
+      yield* owner.exec((k) =>
+        k
           .insertInto("app_private.admin_settings")
           .values({ key, value: JSON.stringify(value) })
           .onConflict((oc) => oc.column("key").doUpdateSet({ value: JSON.stringify(value) })),
@@ -160,7 +161,9 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
     });
 
     const deleteSettingEffect = Effect.fnUntraced(function* (key: string) {
-      yield* rootDb.execute(rootDb.deleteFrom("app_private.admin_settings").where("key", "=", key));
+      yield* owner.exec((k) =>
+        k.deleteFrom("app_private.admin_settings").where("key", "=", key),
+      );
     });
 
     const readSyncTokenEffect = Effect.fnUntraced(function* () {
@@ -409,19 +412,21 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
 
     return {
       getGoogleCalendarStatus: Effect.fn("getGoogleCalendarStatus")(function* () {
-        const rows = yield* rootDb.execute(
-          rootDb
-            .selectFrom("app_private.admin_settings")
-            .select(["key", "value"])
-            .where("key", "in", ["gcal_refresh_token", "gcal_calendar_id"]),
+        const rows = yield* owner.all(
+          SettingColumns,
+          (k) =>
+            k
+              .selectFrom("app_private.admin_settings")
+              .select(["key", "value"])
+              .where("key", "in", ["gcal_refresh_token", "gcal_calendar_id"]),
         );
         const token = rows.find((r) => r.key === "gcal_refresh_token");
         const calendar = rows.find((r) => r.key === "gcal_calendar_id");
         return { connected: !!token, calendar_id: calendar?.value ?? null };
       }),
       disconnectGoogleCalendar: Effect.fn("disconnectGoogleCalendar")(function* () {
-        yield* rootDb.execute(
-          rootDb
+        yield* owner.exec((k) =>
+          k
             .deleteFrom("app_private.admin_settings")
             .where("key", "in", [
               "gcal_refresh_token",
@@ -673,3 +678,13 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
     };
   });
 }
+
+// Row schemas for admin_settings rows read by GoogleCalendar.
+const SettingValue = S.Struct({
+  value: S.Unknown,
+});
+
+const SettingColumns = S.Struct({
+  key: S.String,
+  value: S.Unknown,
+});
