@@ -212,7 +212,11 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
         .pipe(Effect.catch(() => new BadGateway({ message: "Token refresh failed" })));
       if (res.status !== 200) {
         const text = yield* res.text.pipe(Effect.orElseSucceed(() => ""));
-        return yield* new BadGateway({ message: `Token refresh failed: ${text}` });
+        yield* Effect.logWarning("Google Calendar refused the token refresh", {
+          status: res.status,
+          body: text,
+        });
+        return yield* new BadGateway({ message: "Token refresh failed", upstreamStatus: res.status });
       }
       const json = yield* res.json.pipe(
         Effect.catch(() => new BadGateway({ message: "Token refresh response was invalid" })),
@@ -263,7 +267,14 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
 
       if (res.status < 200 || res.status >= 300) {
         const text = yield* res.text.pipe(Effect.orElseSucceed(() => ""));
-        return yield* new BadGateway({ message: text, upstreamStatus: res.status });
+        yield* Effect.logWarning("Google Calendar refused a request", {
+          status: res.status,
+          body: text,
+        });
+        return yield* new BadGateway({
+          message: "Google Calendar request failed",
+          upstreamStatus: res.status,
+        });
       }
       return res;
     });

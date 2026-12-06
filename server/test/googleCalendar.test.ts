@@ -113,7 +113,11 @@ it.layer(databaseLayer)("Google Calendar retry contracts", (test) => {
         Effect.provideService(HttpClient.HttpClient, http.client),
         Effect.flip,
       );
-      expect(error).toMatchObject({ _tag: "BadGateway", message: "quota", upstreamStatus: 503 });
+      expect(error).toMatchObject({
+        _tag: "BadGateway",
+        message: "Google Calendar request failed",
+        upstreamStatus: 503,
+      });
     }).pipe(Effect.scoped),
   );
 
