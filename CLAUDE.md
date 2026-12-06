@@ -172,31 +172,31 @@ Benign warning, no functionality impact.
 
 ## Key Files
 
-| File                                | Purpose                                               |
-| ----------------------------------- | ----------------------------------------------------- |
-| `shared/schemas.ts`                 | Response schemas (UserResponse, CourseResponse, etc.) |
-| `app/lib/api.ts`                    | Typed fetch client (all endpoint wrappers)            |
-| `app/lib/types.ts`                  | Type aliases derived from shared schemas              |
-| `app/lib/hooks/useAuth.ts`          | Auth hook (useQuery + isAdmin)                        |
-| `app/routes/__root.tsx`             | Root layout (html, head, providers)                   |
-| `app/routes/_authed.tsx`            | Auth guard layout route                               |
-| `app/config.ts`                     | Site metadata (name, city, testimonials, etc.)        |
-| `server/main.ts`, `server/dev.ts`   | Process entries (production, development)             |
-| `server/shell/`                     | Site: routing, static files, Vite                     |
-| `server/app.ts`                     | makeApp: services, job runner, /api handler           |
-| `server/runtime.ts`                 | Application layer, AppServices, HttpApiLive           |
-| `server/db.ts`                      | Database, PgRootDB, PgAuthDB                          |
-| `server/requestDatabase.ts`         | RequestDatabase, withAuthContext                      |
-| `server/api/health.ts`              | GET /healthz (database and worker)                    |
-| `server/api/public.ts`              | Public endpoints (contact, OAuth)                     |
-| `server/api/auth.ts`                | Auth endpoints (login, logout, me, password)          |
-| `server/api/<feature>.ts`           | One handler group per feature                         |
-| `server/api/testing.ts`             | Test data seeding (non-production)                    |
-| `server/services/sessions.ts`       | Session CRUD (PG)                                     |
-| `server/services/auth.ts`           | Login, password reset                                 |
-| `server/services/googleCalendar.ts` | Google Calendar integration                           |
-| `server/pgErrors.ts`                | HttpError class, PG errcode mapping                   |
-| `migrations/current/`               | SQL schema (graphile-migrate)                         |
+| File                                       | Purpose                                               |
+| ------------------------------------------ | ----------------------------------------------------- |
+| `shared/schemas.ts`                        | Response schemas (UserResponse, CourseResponse, etc.) |
+| `app/lib/api.ts`                           | Typed fetch client (all endpoint wrappers)            |
+| `app/lib/types.ts`                         | Type aliases derived from shared schemas              |
+| `app/lib/hooks/useAuth.ts`                 | Auth hook (useQuery + isAdmin)                        |
+| `app/routes/__root.tsx`                    | Root layout (html, head, providers)                   |
+| `app/routes/_authed.tsx`                   | Auth guard layout route                               |
+| `app/config.ts`                            | Site metadata (name, city, testimonials, etc.)        |
+| `server/main.ts`, `server/dev.ts`          | Process entries (production, development)             |
+| `server/shell/`                            | Site: routing, static files, Vite                     |
+| `server/app.ts`                            | makeApp: services, job runner, /api handler           |
+| `server/runtime.ts`                        | Application layer, AppServices, HttpApiLive           |
+| `server/db.ts`                             | Database, PgRootDB, PgAuthDB                          |
+| `server/requestDatabase.ts`                | RequestDatabase, withAuthContext                      |
+| `server/api/health.ts`                     | GET /healthz (database and worker)                    |
+| `server/api/public.ts`                     | Public endpoints (contact, OAuth)                     |
+| `server/api/auth.ts`                       | Auth endpoints (login, logout, me, password)          |
+| `server/api/<feature>.ts`                  | One handler group per feature                         |
+| `server/api/testing.ts`                    | Test data seeding (non-production)                    |
+| `server/services/sessions.ts`              | Session CRUD (PG)                                     |
+| `server/services/auth.ts`                  | Login, password reset                                 |
+| `server/services/googleCalendar.ts`        | Google Calendar integration                           |
+| `server/pgErrors.ts`                       | HttpError class, PG errcode mapping                   |
+| `migrations/current/`                      | SQL schema (graphile-migrate)                         |
 
 ## Rules
 
@@ -207,7 +207,6 @@ Benign warning, no functionality impact.
   3. When the promote committed a migration, fast-forward `develop` to `main` (`git merge --ff-only main` on `develop`). `ops promote` does not move `develop`, which otherwise keeps the committed SQL in `migrations/current/`.
 
   A branch that reaches `main` without passing through `develop` leaves `develop` behind. Design: `~/build/server-ansible/docs/design/continuous-deployment.md`.
-
 - Write SQL keywords in lowercase (`create table`, `primary key`). Graphile placeholders such as `:DATABASE_VISITOR` stay uppercase.
 - When Effect code misbehaves, debug the Effect code.
 

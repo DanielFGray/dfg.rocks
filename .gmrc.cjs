@@ -17,10 +17,7 @@ module.exports = {
     // graphile-migrate recreates the shadow database empty; ops rebuilds it from the cartridge.
     { _: "command", shadow: true, command: 'ops dev db reset "$GM_DBNAME"' },
     "afterReset.sql",
-    {
-      _: "command",
-      command: 'DATABASE_URL="$GM_DBURL" bun --cwd=worker graphile-worker --schema-only',
-    },
+    { _: "command", command: 'DATABASE_URL="$GM_DBURL" bun --cwd=worker graphile-worker --schema-only' },
   ],
   // Production images do not install kysely-codegen, so codegen runs only on the dev `current/` path.
   afterCurrent: [{ _: "command", shadow: false, command: "bun db:types --url 'env(GM_DBURL)'" }],
