@@ -17,6 +17,7 @@ import { EmptyState } from "../../components/ui/EmptyState.js";
 import { Main } from "../../components/ui/Container.js";
 import { Disclosure, DisclosureTrigger, DisclosurePanel } from "../../components/ui/Disclosure.js";
 import { DisclosureGroup } from "../../components/ui/DisclosureGroup.js";
+import { contact } from "../../config.js";
 
 const PAGE_SIZE = 25;
 
@@ -173,6 +174,15 @@ function SubmissionsPage() {
                       <span className="rounded-full border border-overlay/10 px-2 py-0.5 text-xs">
                         {s.format}
                       </span>
+                      {s.contact_methods.length > 0 ? (
+                        <span data-testid="contact-methods">
+                          Contact by:{" "}
+                          {contact.methods
+                            .filter((m) => s.contact_methods.includes(m.value))
+                            .map((m) => m.label)
+                            .join(", ")}
+                        </span>
+                      ) : null}
                     </div>
                     {s.location_city ? (
                       <div className="mb-1 text-xs text-muted/60">

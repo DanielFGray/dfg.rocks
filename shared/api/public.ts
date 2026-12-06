@@ -14,25 +14,35 @@ import {
   ServiceUnavailableErrorSchema,
   TooManyRequestsErrorSchema,
 } from "../httpApiErrors.js";
-import { ContactFormat, ContactInstrument } from "../contactOptions.js";
-import {
-  FeedbackCategory,
-  feedbackPageUrlMaxLength,
-  feedbackTextMaxLength,
-} from "../feedback.js";
+import { ContactFormat, ContactInstrument, ContactMethod } from "../contactOptions.js";
+import { FeedbackCategory, feedbackPageUrlMaxLength, feedbackTextMaxLength } from "../feedback.js";
 import { params } from "./fields.js";
 import { PlansResponse } from "./subscriptions.js";
 
-/** The contact form. `website` is a field people never see; a bot that fills it is refused. */
+/**
+ * The contact form. `website` is a field people never see; a bot that fills it is refused.
+ * A visitor picks at least one contact method, and gives a phone number to be called or texted.
+ */
 export const ContactPayload = S.Struct({
   name: S.String.pipe(S.check(S.isNonEmpty())),
   email: S.String.pipe(S.check(S.isNonEmpty())),
   phone: S.optional(S.String),
+  contact_methods: S.Array(ContactMethod),
   instrument: ContactInstrument,
   format: ContactFormat,
   message: S.optional(S.String),
   website: S.optional(S.String),
-});
+}).check(
+  // Struct-level, so the message reaches the visitor as written, with no field path after it.
+  S.makeFilter((values) =>
+    values.contact_methods.length === 0
+      ? "Choose at least one way for me to contact you."
+      : values.contact_methods.some((method) => method === "call" || method === "text") &&
+          !values.phone?.trim()
+        ? "Add a phone number so I can call or text you."
+        : undefined,
+  ),
+);
 
 /**
  * The feedback dialog. `page_url` and `app_version` arrive pre-filled by the client;

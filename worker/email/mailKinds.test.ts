@@ -120,12 +120,13 @@ const jobs: ReadonlyArray<readonly [job: QueuedEmail, expected: string]> = [
         name: "Visitor",
         email: "v@example.invalid",
         phone: "",
+        contactMethods: "call, text",
         instrument: "guitar",
         format: "in-person",
         message: "hello",
       },
     },
-    "hello",
+    "call, text",
   ],
 ];
 
@@ -159,6 +160,7 @@ layer(
           name: "<script>x</script>",
           email: "v@example.invalid",
           phone: "",
+          contactMethods: "email",
           instrument: "guitar",
           format: "in-person",
           message: "hello",

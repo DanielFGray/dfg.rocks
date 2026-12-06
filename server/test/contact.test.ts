@@ -14,6 +14,7 @@ const runId = Math.random().toString(36).slice(2, 8);
 const submission = (email: string) => ({
   name: "Jane Doe",
   email,
+  contact_methods: ["email" as const],
   instrument: "piano" as const,
   format: "in-person" as const,
   message: "Looking for lessons",
@@ -117,6 +118,25 @@ describe("contact form", () => {
             location_city: "Houston",
           }),
         );
+      }),
+    );
+
+    it.effect("saves the ways the visitor agreed to be contacted", () =>
+      Effect.gen(function* () {
+        const email = `methods_${runId}@example.com`;
+        const contact = yield* Contact;
+        yield* contact.submitContact(
+          { ...submission(email), phone: "409-555-0100", contact_methods: ["call", "text"] },
+          Option.some("198.51.100.20"),
+        );
+        const db = yield* PgRootDB;
+        const rows = yield* db.execute(
+          db
+            .selectFrom("app_public.contact_submissions")
+            .select("contact_methods")
+            .where("email", "=", email),
+        );
+        expect(rows).toEqual([{ contact_methods: ["call", "text"] }]);
       }),
     );
 

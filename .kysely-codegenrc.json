@@ -5,7 +5,8 @@
   },
   "overrides": {
     "columns": {
-      "app_public.practice_logs.status": "ColumnType<'practiced' | 'completed', 'practiced' | 'completed', 'practiced' | 'completed'>"
+      "app_public.practice_logs.status": "ColumnType<'practiced' | 'completed', 'practiced' | 'completed', 'practiced' | 'completed'>",
+      "app_public.contact_submissions.contact_methods": "Generated<Array<'email' | 'call' | 'text'>>"
     }
   },
   "dateParser": "string"

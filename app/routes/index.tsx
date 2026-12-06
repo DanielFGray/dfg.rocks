@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Schema as S } from "effect";
+import { Result, Schema as S } from "effect";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { site, nav, hero, about, lessons, gallery, contact } from "../config.js";
@@ -8,6 +8,7 @@ import { Button } from "../components/ui/Button.js";
 import { Input } from "../components/ui/Input.js";
 import { Select } from "../components/ui/Select.js";
 import { Textarea } from "../components/ui/Textarea.js";
+import { CheckboxGroup } from "../components/ui/CheckboxGroup.js";
 import { Section } from "../components/ui/Container.js";
 import { Card } from "../components/ui/Card.js";
 
@@ -17,6 +18,7 @@ import { getErrorMessage } from "../lib/errors.js";
 import { Testimonials } from "../../server/services/testimonials.js";
 import { callApi } from "../lib/inProcessCall.js";
 import { ContactPayload } from "../../shared/api/public.js";
+import type { ContactMethod } from "../../shared/contactOptions.js";
 
 const [logoBefore, logoAfter] = site.logo.split(site.logoDot);
 
@@ -29,11 +31,16 @@ export const getHomePageData = createServerFn({ method: "GET" }).handler(() =>
 export const submitContact = createServerFn({ method: "POST" })
   .validator((data) => {
     if (!(data instanceof FormData)) throw new Error("FormData expected");
-    const obj: Record<string, unknown> = {};
-    for (const [key, value] of data.entries()) {
-      obj[key] = value;
-    }
-    return S.decodeUnknownSync(ContactPayload)(obj);
+    // Each ticked method is its own entry under one name, so read them all.
+    const decoded = S.decodeUnknownResult(ContactPayload)({
+      ...Object.fromEntries(data.entries()),
+      contact_methods: data.getAll("contact_methods"),
+    });
+    // A form the visitor can fix (no method, a call without a phone) goes back to it with the
+    // reason, as a refusal from /api/contact does; a post before hydration lands there too.
+    return Result.getOrThrowWith(decoded, (issue) =>
+      redirect({ to: "/", hash: "contact", search: { error: issue.message } }),
+    );
   })
   .handler(async ({ data }) => {
     // Both outcomes return to the form, so a post before hydration shows the result where it was sent.
@@ -377,6 +384,8 @@ function ContactSection() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
+  const [methods, setMethods] = useState<ReadonlyArray<ContactMethod>>([]);
+  const phoneNeeded = methods.includes("call") || methods.includes("text");
   const [instrument, setInstrument] = useState("");
   const [format, setFormat] = useState("");
   const [message, setMessage] = useState("");
@@ -515,14 +524,24 @@ function ContactSection() {
               />
             </div>
 
+            <CheckboxGroup
+              name="contact_methods"
+              label="How should I contact you? *"
+              options={contact.methods}
+              value={methods}
+              onChange={setMethods}
+              data-testid="contact-methods"
+            />
+
             <Input
               id="contact-phone"
               name="phone"
-              label="Phone"
+              label={phoneNeeded ? "Phone *" : "Phone"}
               type="tel"
               value={phone}
               onChange={setPhone}
-              placeholder="(optional)"
+              placeholder={phoneNeeded ? "So I can call or text you" : "(optional)"}
+              required={phoneNeeded}
             />
 
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2">

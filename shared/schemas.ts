@@ -1,5 +1,6 @@
 import * as S from "effect/Schema";
 import { StudentInstrument } from "./studentProfile.js";
+import { ContactMethod } from "./contactOptions.js";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
 // Query strings and form fields carry booleans as "true" / "false".
@@ -171,6 +172,7 @@ export const Submission = S.Struct({
   name: S.String,
   email: S.String,
   phone: S.NullishOr(S.String),
+  contact_methods: S.Array(ContactMethod),
   instrument: S.String,
   format: S.String,
   message: S.String,

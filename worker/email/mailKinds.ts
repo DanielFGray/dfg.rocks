@@ -58,6 +58,7 @@ export const contactSubmission = mailKind("contact_submission.mjml", {
   name: Schema.String,
   email: Schema.String,
   phone: Schema.String,
+  contactMethods: Schema.String,
   instrument: Schema.String,
   format: Schema.String,
   message: Schema.String,
