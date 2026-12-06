@@ -21,9 +21,6 @@ import type {
 } from "../../generated/db.js";
 import { Forbidden } from "@danielfgray/stompbox/http";
 
-const familyBillingErrorStatuses = [400, 401, 403, 404, 500] as const;
-const pdfErrorStatuses = [401, 403, 404, 500] as const;
-
 function serializeBill(bill: Selectable<AppPublicBills>): Bill {
   return {
     id: bill.id,

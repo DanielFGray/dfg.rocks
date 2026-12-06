@@ -1,5 +1,4 @@
 import type * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
 import { Effect } from "effect";
 import type { DatabaseError } from "@danielfgray/stompbox/db";
 import { toDatabaseError } from "@danielfgray/stompbox/db";

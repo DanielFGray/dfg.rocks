@@ -26,8 +26,6 @@ const assertCanTrackOwnAssignments = Effect.fnUntraced(function* (auth: SignedIn
   }
 });
 
-const materialDownloadErrorStatuses = [401, 404, 500] as const;
-
 export const MaterialsApiGroupLive = HttpApiBuilder.group(Contract, "materials", (handlers) =>
   handlers
     .handle(

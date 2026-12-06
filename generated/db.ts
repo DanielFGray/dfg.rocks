@@ -17,15 +17,20 @@ export type AppPublicDepositStatus = "captured" | "held" | "refunded";
 
 export type AppPublicLessonStatus = "cancelled" | "completed" | "no_show" | "scheduled";
 
-export type AppPublicLocationType = "in_person_student_travels" | "in_person_teacher_travels" | "online" | "studio";
+export type AppPublicLocationType =
+  | "in_person_student_travels"
+  | "in_person_teacher_travels"
+  | "online"
+  | "studio";
 
 export type AppPublicPaymentMethod = "bank_transfer" | "card" | "cash" | "check" | "other";
 
 export type AppPublicUserRole = "admin" | "parent" | "student" | "teacher";
 
-export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
-  ? ColumnType<S, I | undefined, U>
-  : ColumnType<T, T | undefined, T>;
+export type Generated<T> =
+  T extends ColumnType<infer S, infer I, infer U>
+    ? ColumnType<S, I | undefined, U>
+    : ColumnType<T, T | undefined, T>;
 
 export type Json = JsonValue;
 

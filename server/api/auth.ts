@@ -10,8 +10,6 @@ import { Sessions } from "../services/sessions.js";
 import { Users } from "../services/users.js";
 import { expireSessionCookie, setSessionCookie } from "./raw.js";
 
-const authErrorStatuses = [400, 401, 404, 409, 423, 429, 500] as const;
-
 function cookieIdFromToken(token: string): string | undefined {
   return token.split(".")[0] || undefined;
 }

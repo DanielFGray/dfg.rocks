@@ -3,7 +3,6 @@ import { Cause, ConfigProvider, Effect, Exit, Layer, Result } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import { NodeServices } from "@effect/platform-node";
 import { OwnerPool } from "@danielfgray/stompbox/visitor";
-import { WorkerError } from "@danielfgray/stompbox/worker";
 import { OwnerDatabase } from "../databases.js";
 import { Worker } from "../../worker/worker.js";
 

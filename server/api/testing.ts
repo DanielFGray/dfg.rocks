@@ -18,7 +18,7 @@ import {
   LessonStatus,
   LocationType,
 } from "../../shared/schemas.js";
-import { normalizeToResponse, setSessionCookie } from "./raw.js";
+import { setSessionCookie } from "./raw.js";
 import { FailureBoundary } from "../../shared/api/failureBoundary.js";
 import { toHttpError } from "../dbErrors.js";
 import { FailureBoundaryLayer } from "@danielfgray/stompbox/http/server";

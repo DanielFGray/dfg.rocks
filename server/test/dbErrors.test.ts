@@ -9,7 +9,7 @@ import * as NodePath from "@effect/platform-node/NodePath";
 import * as Etag from "effect/http/Etag";
 import { Cause, Effect, Exit, Layer, Option, Schema as S } from "effect";
 import { describe, expect, it } from "@effect/vitest";
-import { DatabaseError, isDatabaseError } from "@danielfgray/stompbox/db";
+import { DatabaseError } from "@danielfgray/stompbox/db";
 import { FailureBoundaryLayer } from "@danielfgray/stompbox/http/server";
 import { FailureBoundary } from "../../shared/api/failureBoundary.js";
 import { Denied, Locked } from "../../shared/api/errors.js";

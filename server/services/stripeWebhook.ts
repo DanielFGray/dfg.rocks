@@ -41,7 +41,7 @@ const Envelope = S.Struct({ id: S.String, type: S.String });
 // A leading byte-order mark is stripped, which is harmless: the signature already covered it.
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 
-const malformed = (message: string) => new Denied({ message: "" });
+const malformed = (message: string) => new Denied({ message });
 
 /**
  * Checks the Stripe-Signature header against the raw request bytes, as Stripe specifies: the
