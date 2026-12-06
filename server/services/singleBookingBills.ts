@@ -1,10 +1,11 @@
-import type { Database } from "../db.js";
+import type { Kysely } from "kysely";
+import type { DB } from "../../generated/db.js";
 
 /**
  * Bills a lesson when the student's rate for its location is single-booking,
  * and returns that bill's id (null for any other billing model). Idempotent.
  */
-export const singleBookingObligation = (db: Database, lessonId: string) =>
+export const singleBookingObligation = (db: Kysely<DB>, lessonId: string) =>
   db.selectNoFrom((eb) =>
     eb
       .fn<string | null>("app_public.create_single_booking_obligation", [eb.val(lessonId)])
@@ -16,7 +17,7 @@ export const singleBookingObligation = (db: Database, lessonId: string) =>
  * credit for the payer.
  */
 export const settleSingleBookingCancellation = (
-  db: Database,
+  db: Kysely<DB>,
   lessonId: string,
   capturedDepositCents = 0,
 ) =>

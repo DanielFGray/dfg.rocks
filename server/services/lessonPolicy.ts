@@ -1,14 +1,15 @@
 import { Clock, Effect, Context, Layer } from "effect";
-import type {
-  BillingModel,
-  CancellationPolicySettings,
-  DepositPolicyOutcome,
-  FeePolicyOutcome,
-  LessonCancellationPolicy,
+import * as S from "effect/Schema";
+import {
+  type BillingModel,
+  type CancellationPolicySettings,
+  type DepositPolicyOutcome,
+  type FeePolicyOutcome,
+  type LessonCancellationPolicy,
 } from "../../shared/schemas.js";
-import { OwnerDatabase } from "../databases.js";
+import { ownerDb } from "@danielfgray/stompbox/visitor";
+import type { DB } from "../../generated/db.js";
 import { sql } from "kysely";
-import { oneRow } from "../db.js";
 
 export const DEFAULT_CANCELLATION_WINDOW_HOURS = 24;
 export const DEFAULT_LATE_CANCEL_CHARGE_PERCENT = 50;
@@ -47,20 +48,29 @@ export function calculateLessonCancellationPolicy(
     deposit_outcome: depositOutcome,
     fee_outcome: feeOutcome,
     amount_cents: amountCents,
-  };
+ };
 }
 
 function numberSetting(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
+const owner = ownerDb<DB>();
+
+const AdminSettingColumns = S.Struct({
+  key: S.String,
+  value: S.Unknown,
+});
+
+const OverlapCountColumns = S.Struct({
+  overlap_count: S.Number,
+});
+
 export class LessonPolicy extends Context.Service<LessonPolicy>()("dfg-rocks/lessonPolicy", {
   make: Effect.gen(function* () {
-    const rootDb = yield* OwnerDatabase;
-
     const getSettings = Effect.fn("getCancellationPolicySettings")(function* () {
-      const rows = yield* rootDb.execute(
-        rootDb
+      const rows = yield* owner.all(AdminSettingColumns, (k) =>
+        k
           .selectFrom("app_private.admin_settings")
           .select(["key", "value"])
           .where("key", "in", ["cancellation_window_hours", "late_cancel_charge_percent"]),
@@ -87,26 +97,28 @@ export class LessonPolicy extends Context.Service<LessonPolicy>()("dfg-rocks/les
         durationMinutes: number;
       }) {
         const slotEnd = new Date(values.scheduledAt.getTime() + values.durationMinutes * 60 * 1000);
-        let query = rootDb
-          .selectFrom("app_public.lessons")
-          .select((eb) => eb.fn.countAll<number>().as("overlap_count"))
-          .where("status", "=", "scheduled")
-          .where("scheduled_at", "<", slotEnd)
-          .where(
-            sql`scheduled_at + (duration_minutes || ' minutes')::interval`,
-            ">",
-            values.scheduledAt,
-          );
-        if (values.lessonId) query = query.where("id", "!=", values.lessonId);
-        const result = yield* rootDb.execute(query).pipe(oneRow);
+        const result = yield* owner.one(OverlapCountColumns, (k) => {
+          let query = k
+            .selectFrom("app_public.lessons")
+            .select((eb) => eb.fn.countAll<number>().as("overlap_count"))
+            .where("status", "=", "scheduled")
+            .where("scheduled_at", "<", slotEnd)
+            .where(
+              sql`scheduled_at + (duration_minutes || ' minutes')::interval`,
+              ">",
+              values.scheduledAt,
+            );
+          if (values.lessonId) query = query.where("id", "!=", values.lessonId);
+          return query;
+        });
         return result.overlap_count > 0;
       }),
 
       saveSettings: Effect.fn("saveCancellationPolicySettings")(function* (
         settings: CancellationPolicySettings,
       ) {
-        yield* rootDb.execute(
-          rootDb
+        yield* owner.exec((k) =>
+          k
             .insertInto("app_private.admin_settings")
             .values([
               {

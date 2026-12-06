@@ -1,7 +1,8 @@
 import { sql } from "kysely";
-import { Config, Effect, Option, Context, Layer } from "effect";
-import { OwnerDatabase } from "../databases.js";
-import { addJob } from "../db.js";
+import { Schema, Config, Effect, Option, Context, Layer } from "effect";
+import { ownerDb } from "@danielfgray/stompbox/visitor";
+import type { DB } from "../../generated/db.js";
+import { addJob } from "../addJob.js";
 
 const DEFAULT_INTERVAL_DAYS = 30;
 
@@ -13,6 +14,9 @@ function normalizeIntervalDays(value: unknown): number {
   return value >= 1 && value <= 365 ? value : DEFAULT_INTERVAL_DAYS;
 }
 
+/** This file's owner queries; row-level security does not limit the owner. */
+const owner = ownerDb<DB>();
+
 /**
  * Testimonial reminder scheduling service backed by the root database.
  */
@@ -20,8 +24,6 @@ export class TestimonialReminder extends Context.Service<TestimonialReminder>()(
   "dfg-rocks/testimonialReminder",
   {
     make: Effect.gen(function* () {
-      const rootDb = yield* OwnerDatabase;
-
       const upsertUserReminderState = Effect.fnUntraced(function* (
         userId: string,
         values: {
@@ -30,8 +32,8 @@ export class TestimonialReminder extends Context.Service<TestimonialReminder>()(
           testimonial_last_emailed_at?: Date | null;
         },
       ) {
-        yield* rootDb.execute(
-          rootDb
+        yield* owner.exec((k) =>
+          k
             .insertInto("app_private.user_secrets")
             .values({
               user_id: userId,
@@ -50,21 +52,21 @@ export class TestimonialReminder extends Context.Service<TestimonialReminder>()(
       });
 
       const getIntervalDays = Effect.fnUntraced(function* () {
-        const row = yield* rootDb
-          .execute(
-            rootDb
+        const row = yield* owner.maybe(
+          SettingValue,
+          (k) =>
+            k
               .selectFrom("app_private.admin_settings")
               .select("value")
               .where("key", "=", "testimonial_reminder_interval_days"),
-          )
-          .pipe(Effect.head, Effect.option);
+        );
 
         return normalizeIntervalDays(Option.getOrUndefined(row)?.value);
       });
 
       const setIntervalDays = Effect.fnUntraced(function* (intervalDays: number) {
-        yield* rootDb.execute(
-          rootDb
+        yield* owner.exec((k) =>
+          k
             .insertInto("app_private.admin_settings")
             .values({
               key: "testimonial_reminder_interval_days",
@@ -79,14 +81,14 @@ export class TestimonialReminder extends Context.Service<TestimonialReminder>()(
       });
 
       const getPromptEnabled = Effect.fnUntraced(function* (userId: string) {
-        const row = yield* rootDb
-          .execute(
-            rootDb
+        const row = yield* owner.maybe(
+          PromptEnabled,
+          (k) =>
+            k
               .selectFrom("app_private.user_secrets")
               .select("testimonial_prompt_enabled")
               .where("user_id", "=", userId),
-          )
-          .pipe(Effect.head, Effect.option);
+        );
 
         return Option.getOrUndefined(row)?.testimonial_prompt_enabled ?? false;
       });
@@ -111,16 +113,16 @@ export class TestimonialReminder extends Context.Service<TestimonialReminder>()(
       });
 
       const rescheduleAll = Effect.fnUntraced(function* (intervalDays: number) {
-        yield* rootDb.execute(
-          rootDb
+        yield* owner.exec((k) =>
+          k
             .insertInto("app_private.user_secrets")
             .columns(["user_id"])
             .expression((eb) => eb.selectFrom("app_public.users as users").select("users.id"))
             .onConflict((oc) => oc.column("user_id").doNothing()),
         );
 
-        yield* rootDb.execute(
-          rootDb
+        yield* owner.exec((k) =>
+          k
             .updateTable("app_private.user_secrets as secrets")
             .from("app_public.users as users")
             .leftJoin("app_public.testimonials as testimonials", "testimonials.user_id", "users.id")
@@ -150,26 +152,28 @@ export class TestimonialReminder extends Context.Service<TestimonialReminder>()(
         sweep: Effect.fn("TestimonialReminder.sweep")(function* () {
           const days = yield* getIntervalDays();
           const rootUrl = yield* Config.NonEmptyString("VITE_ROOT_URL");
-          const users = yield* rootDb.execute(
-            rootDb
-              .selectFrom("app_private.user_secrets as secrets")
-              .innerJoin("app_public.users as user", "user.id", "secrets.user_id")
-              .leftJoin("app_public.testimonials as testimonial", "testimonial.user_id", "user.id")
-              .leftJoinLateral(
-                (eb) =>
-                  eb
-                    .selectFrom("app_public.user_emails")
-                    .select("email")
-                    .whereRef("user_id", "=", "user.id")
-                    .where("is_primary", "=", true)
-                    .limit(1)
-                    .as("address"),
-                (join) => join.onTrue(),
-              )
-              .select(["user.id", "user.name", "user.username", "address.email"])
-              .where("user.role", "in", ["student", "parent"])
-              .where("testimonial.id", "is", null)
-              .where("secrets.testimonial_next_prompt_at", "<=", sql<Date>`now()`),
+          const users = yield* owner.all(
+            ReminderUser,
+            (k) =>
+              k
+                .selectFrom("app_private.user_secrets as secrets")
+                .innerJoin("app_public.users as user", "user.id", "secrets.user_id")
+                .leftJoin("app_public.testimonials as testimonial", "testimonial.user_id", "user.id")
+                .leftJoinLateral(
+                  (eb) =>
+                    eb
+                      .selectFrom("app_public.user_emails")
+                      .select("email")
+                      .whereRef("user_id", "=", "user.id")
+                      .where("is_primary", "=", true)
+                      .limit(1)
+                      .as("address"),
+                  (join) => join.onTrue(),
+                )
+                .select(["user.id", "user.name", "user.username", "address.email"])
+                .where("user.role", "in", ["student", "parent"])
+                .where("testimonial.id", "is", null)
+                .where("secrets.testimonial_next_prompt_at", "<=", sql<Date>`now()`),
           );
           yield* Effect.forEach(
             users,
@@ -179,7 +183,7 @@ export class TestimonialReminder extends Context.Service<TestimonialReminder>()(
                   return yield* Effect.logError("Skipping testimonial reminder: no primary email", {
                     userId: user.id,
                   });
-                yield* addJob(rootDb, "send_email", {
+                yield* addJob("send_email", {
                   options: {
                     to: user.email,
                     subject: "How would you recommend DFG Music Lessons?",
@@ -190,8 +194,8 @@ export class TestimonialReminder extends Context.Service<TestimonialReminder>()(
                     testimonialLink: rootUrl + "/dashboard",
                   },
                 });
-                yield* rootDb.execute(
-                  rootDb
+                yield* owner.exec((k) =>
+                  k
                     .updateTable("app_private.user_secrets")
                     .set({
                       testimonial_prompt_enabled: true,
@@ -216,3 +220,18 @@ export class TestimonialReminder extends Context.Service<TestimonialReminder>()(
 ) {
   static readonly layer = Layer.effect(this, this.make);
 }
+
+const SettingValue = Schema.Struct({
+  value: Schema.Unknown,
+});
+
+const PromptEnabled = Schema.Struct({
+  testimonial_prompt_enabled: Schema.Boolean,
+});
+
+const ReminderUser = Schema.Struct({
+  id: Schema.String,
+  name: Schema.NullOr(Schema.String),
+  username: Schema.String,
+  email: Schema.NullOr(Schema.String),
+});
