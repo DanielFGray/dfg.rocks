@@ -4,7 +4,12 @@ import type { ContactMethod } from "../../shared/contactOptions.js";
 import { addJob, PgRootDB } from "../db.js";
 import { HttpError } from "../pgErrors.js";
 import { Geolocation, type GeoLocation } from "./geolocation.js";
-import { inboxPath, replyLink, trialCalendarLink } from "../../shared/contactLinks.js";
+import {
+  type InboxAction,
+  inboxPath,
+  replyLink,
+  trialCalendarLink,
+} from "../../shared/contactLinks.js";
 
 /** The site's contact form. */
 export class Contact extends Context.Service<Contact>()("dfg-rocks/contact", {
@@ -12,7 +17,7 @@ export class Contact extends Context.Service<Contact>()("dfg-rocks/contact", {
     const rootDb = yield* PgRootDB;
     const geolocation = yield* Geolocation;
     const adminEmail = yield* Config.NonEmptyString("ADMIN_EMAIL");
-    const rootUrl = yield* Config.NonEmptyString("VITE_ROOT_URL");
+    const rootUrl = Config.NonEmptyString("VITE_ROOT_URL");
     return {
       /**
        * Saves a submission and queues its notification email. Refuses a filled honeypot field, and
@@ -81,6 +86,8 @@ export class Contact extends Context.Service<Contact>()("dfg-rocks/contact", {
               )
               .pipe(Effect.head);
             if (spamReason) return;
+            const root = yield* rootUrl;
+            const inbox = (action?: InboxAction) => new URL(inboxPath(id, action), root).href;
             const ticked = (method: ContactMethod, link: string) =>
               values.contact_methods.includes(method) ? link : "";
             yield* addJob(rootDb, "send_email", {
@@ -100,10 +107,10 @@ export class Contact extends Context.Service<Contact>()("dfg-rocks/contact", {
                 // Gmail drops sms: links and breaks tel: on iOS, so a call or a text opens the
                 // submission in the inbox, whose row holds the tel: and sms: links.
                 replyEmailLink: ticked("email", replyLink(values, "email")),
-                callLink: ticked("call", rootUrl + inboxPath(id, "call")),
-                textLink: ticked("text", rootUrl + inboxPath(id, "text")),
-                inviteLink: rootUrl + inboxPath(id, "invite"),
-                inboxLink: rootUrl + inboxPath(id),
+                callLink: ticked("call", inbox("call")),
+                textLink: ticked("text", inbox("text")),
+                inviteLink: inbox("invite"),
+                inboxLink: inbox(),
                 calendarLink: trialCalendarLink(values),
               },
             });

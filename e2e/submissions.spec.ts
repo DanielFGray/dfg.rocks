@@ -84,6 +84,25 @@ test.describe("submission actions", () => {
     await expect(row.getByRole("link", { name: "Reply by email" })).toHaveCount(0);
   });
 
+  // Gmail drops sms: links, so the email's Text button opens the row with its Text link ready.
+  test("an email's text link opens the row with its Text link focused", async ({
+    page,
+    testing,
+  }) => {
+    await testing.login();
+    const id = await testing.seedSubmission({
+      name: "Linked Texter",
+      email: "test-linked-texter@example.com",
+      phone: "409-555-0100",
+      contact_methods: ["text"],
+    });
+    await loginViaUi(page, "test_admin", "testpassword123");
+    await page.goto(`/submissions?id=${id}&action=text`);
+
+    const row = page.getByTestId("submission").filter({ hasText: "Linked Texter" });
+    await expect(row.getByRole("link", { name: "Text", exact: true })).toBeFocused();
+  });
+
   // The admin's notification email links here; the invite starts from the submission.
   test("an email's invite link opens the invite form filled in, and sending it marks the row read", async ({
     page,

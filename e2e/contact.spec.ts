@@ -38,6 +38,24 @@ test.describe("contact form", () => {
     await expect(page.getByRole("heading", { name: "Message Sent!" })).toHaveCount(0);
   });
 
+  test("a visitor who ticks no contact method is told to pick one", async ({ page }) => {
+    await page.goto("/");
+    await page.waitForLoadState("networkidle");
+    const form = page.getByTestId("contact-form");
+    await form.getByLabel("Name *").fill("Contact Undecided");
+    await form.getByLabel("Email *").fill("contact-undecided@example.com");
+    await form.getByRole("button", { name: /Instrument/ }).click();
+    await page.getByRole("option", { name: "Guitar" }).click();
+    await form.getByRole("button", { name: /Format/ }).click();
+    await page.getByRole("option", { name: "Online" }).click();
+    await form.getByRole("button", { name: "Send Message" }).click();
+
+    await expect(page.getByTestId("contact-error")).toHaveText(
+      "Choose at least one way for me to contact you.",
+    );
+    await expect(form.getByLabel("Name *")).toHaveValue("Contact Undecided");
+  });
+
   test("a post before hydration with no contact method comes back with the reason", async ({
     page,
   }) => {
