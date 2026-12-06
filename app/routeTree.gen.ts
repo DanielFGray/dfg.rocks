@@ -8,834 +8,839 @@
 // You should NOT make any changes in this file as it will be overwritten.
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
-import { Route as rootRouteImport } from "./routes/__root";
-import { Route as IndexRouteImport } from "./routes/index";
-import { Route as AuthedRouteImport } from "./routes/_authed";
-import { Route as AcceptInviteRouteImport } from "./routes/accept-invite";
-import { Route as ConfirmDeleteAccountRouteImport } from "./routes/confirm-delete-account";
-import { Route as ForgotPasswordRouteImport } from "./routes/forgot-password";
-import { Route as InviteRouteImport } from "./routes/invite";
-import { Route as LoginRouteImport } from "./routes/login";
-import { Route as MagicLoginRouteImport } from "./routes/magic-login";
-import { Route as PricingRouteImport } from "./routes/pricing";
-import { Route as ResetPasswordRouteImport } from "./routes/reset-password";
-import { Route as VerifyEmailRouteImport } from "./routes/verify-email";
-import { Route as AuthedAssignmentNotesRouteImport } from "./routes/_authed/assignment-notes";
-import { Route as AuthedAssignmentsRouteImport } from "./routes/_authed/assignments";
-import { Route as AuthedBillingRouteImport } from "./routes/_authed/billing";
-import { Route as AuthedBookLessonRouteImport } from "./routes/_authed/book-lesson";
-import { Route as AuthedDashboardRouteImport } from "./routes/_authed/dashboard";
-import { Route as AuthedFamilyRouteImport } from "./routes/_authed/family";
-import { Route as AuthedLessonsRouteImport } from "./routes/_authed/lessons";
-import { Route as AuthedLibraryRouteImport } from "./routes/_authed/library";
-import { Route as AuthedMessagesRouteImport } from "./routes/_authed/messages";
-import { Route as AuthedMyLessonsRouteImport } from "./routes/_authed/my-lessons";
-import { Route as AuthedOnboardingRouteImport } from "./routes/_authed/onboarding";
-import { Route as AuthedSettingsRouteImport } from "./routes/_authed/settings";
-import { Route as AuthedSubmissionsRouteImport } from "./routes/_authed/submissions";
-import { Route as CoursesIdRouteImport } from "./routes/courses.$id";
-import { Route as AuthedAssignmentsIndexRouteImport } from "./routes/_authed/assignments.index";
-import { Route as AuthedAssignmentsMaterialIdRouteImport } from "./routes/_authed/assignments.$materialId";
-import { Route as AuthedBillingIndexRouteImport } from "./routes/_authed/billing.index";
-import { Route as AuthedBillingMonthlyRouteImport } from "./routes/_authed/billing.monthly";
-import { Route as AuthedCoursesIndexRouteImport } from "./routes/_authed/courses.index";
-import { Route as AuthedFamilyBillingRouteImport } from "./routes/_authed/family/billing";
-import { Route as AuthedPeopleIndexRouteImport } from "./routes/_authed/people.index";
-import { Route as AuthedPeopleIdRouteImport } from "./routes/_authed/people.$id";
-import { Route as AuthedSubscribeSuccessRouteImport } from "./routes/_authed/subscribe.success";
-import { Route as AuthedBillingBillsBillIdRouteImport } from "./routes/_authed/billing.bills.$billId";
-import { Route as AuthedBillingPayersPayerIdRouteImport } from "./routes/_authed/billing.payers.$payerId";
-import { Route as AuthedFamilyBillingIndexRouteImport } from "./routes/_authed/family/billing.index";
-import { Route as AuthedFamilyBillingBillsRouteImport } from "./routes/_authed/family/billing/bills";
-import { Route as AuthedFamilyBillingBillsBillIdRouteImport } from "./routes/_authed/family/billing/bills.$billId";
-import { Route as AuthedFamilyBillingPaymentsPaymentIdRouteImport } from "./routes/_authed/family/billing/payments.$paymentId";
-import { Route as AuthedCoursesCourseIdModulesModuleIdEditRouteImport } from "./routes/_authed/courses.$courseId.modules.$moduleId.edit";
+import { Route as rootRouteImport } from './routes/__root'
+import { Route as IndexRouteImport } from './routes/index'
+import { Route as AuthedRouteImport } from './routes/_authed'
+import { Route as AcceptInviteRouteImport } from './routes/accept-invite'
+import { Route as ConfirmDeleteAccountRouteImport } from './routes/confirm-delete-account'
+import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
+import { Route as InviteRouteImport } from './routes/invite'
+import { Route as LoginRouteImport } from './routes/login'
+import { Route as MagicLoginRouteImport } from './routes/magic-login'
+import { Route as PricingRouteImport } from './routes/pricing'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as VerifyEmailRouteImport } from './routes/verify-email'
+import { Route as AuthedAssignmentNotesRouteImport } from './routes/_authed/assignment-notes'
+import { Route as AuthedAssignmentsRouteImport } from './routes/_authed/assignments'
+import { Route as AuthedBillingRouteImport } from './routes/_authed/billing'
+import { Route as AuthedBookLessonRouteImport } from './routes/_authed/book-lesson'
+import { Route as AuthedDashboardRouteImport } from './routes/_authed/dashboard'
+import { Route as AuthedFamilyRouteImport } from './routes/_authed/family'
+import { Route as AuthedLessonsRouteImport } from './routes/_authed/lessons'
+import { Route as AuthedLibraryRouteImport } from './routes/_authed/library'
+import { Route as AuthedMessagesRouteImport } from './routes/_authed/messages'
+import { Route as AuthedMyLessonsRouteImport } from './routes/_authed/my-lessons'
+import { Route as AuthedOnboardingRouteImport } from './routes/_authed/onboarding'
+import { Route as AuthedSettingsRouteImport } from './routes/_authed/settings'
+import { Route as AuthedSubmissionsRouteImport } from './routes/_authed/submissions'
+import { Route as CoursesIdRouteImport } from './routes/courses.$id'
+import { Route as AuthedAssignmentsIndexRouteImport } from './routes/_authed/assignments.index'
+import { Route as AuthedAssignmentsMaterialIdRouteImport } from './routes/_authed/assignments.$materialId'
+import { Route as AuthedBillingIndexRouteImport } from './routes/_authed/billing.index'
+import { Route as AuthedBillingMonthlyRouteImport } from './routes/_authed/billing.monthly'
+import { Route as AuthedCoursesIndexRouteImport } from './routes/_authed/courses.index'
+import { Route as AuthedFamilyBillingRouteImport } from './routes/_authed/family/billing'
+import { Route as AuthedPeopleIndexRouteImport } from './routes/_authed/people.index'
+import { Route as AuthedPeopleIdRouteImport } from './routes/_authed/people.$id'
+import { Route as AuthedSubscribeSuccessRouteImport } from './routes/_authed/subscribe.success'
+import { Route as AuthedBillingBillsBillIdRouteImport } from './routes/_authed/billing.bills.$billId'
+import { Route as AuthedBillingPayersPayerIdRouteImport } from './routes/_authed/billing.payers.$payerId'
+import { Route as AuthedFamilyBillingIndexRouteImport } from './routes/_authed/family/billing.index'
+import { Route as AuthedFamilyBillingBillsRouteImport } from './routes/_authed/family/billing/bills'
+import { Route as AuthedFamilyBillingBillsBillIdRouteImport } from './routes/_authed/family/billing/bills.$billId'
+import { Route as AuthedFamilyBillingPaymentsPaymentIdRouteImport } from './routes/_authed/family/billing/payments.$paymentId'
+import { Route as AuthedCoursesCourseIdModulesModuleIdEditRouteImport } from './routes/_authed/courses.$courseId.modules.$moduleId.edit'
 
 const IndexRoute = IndexRouteImport.update({
-  id: "/",
-  path: "/",
+  id: '/',
+  path: '/',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const AuthedRoute = AuthedRouteImport.update({
-  id: "/_authed",
+  id: '/_authed',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const AcceptInviteRoute = AcceptInviteRouteImport.update({
-  id: "/accept-invite",
-  path: "/accept-invite",
+  id: '/accept-invite',
+  path: '/accept-invite',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const ConfirmDeleteAccountRoute = ConfirmDeleteAccountRouteImport.update({
-  id: "/confirm-delete-account",
-  path: "/confirm-delete-account",
+  id: '/confirm-delete-account',
+  path: '/confirm-delete-account',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
-  id: "/forgot-password",
-  path: "/forgot-password",
+  id: '/forgot-password',
+  path: '/forgot-password',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const InviteRoute = InviteRouteImport.update({
-  id: "/invite",
-  path: "/invite",
+  id: '/invite',
+  path: '/invite',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const LoginRoute = LoginRouteImport.update({
-  id: "/login",
-  path: "/login",
+  id: '/login',
+  path: '/login',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const MagicLoginRoute = MagicLoginRouteImport.update({
-  id: "/magic-login",
-  path: "/magic-login",
+  id: '/magic-login',
+  path: '/magic-login',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const PricingRoute = PricingRouteImport.update({
-  id: "/pricing",
-  path: "/pricing",
+  id: '/pricing',
+  path: '/pricing',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
-  id: "/reset-password",
-  path: "/reset-password",
+  id: '/reset-password',
+  path: '/reset-password',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const VerifyEmailRoute = VerifyEmailRouteImport.update({
-  id: "/verify-email",
-  path: "/verify-email",
+  id: '/verify-email',
+  path: '/verify-email',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const AuthedAssignmentNotesRoute = AuthedAssignmentNotesRouteImport.update({
-  id: "/assignment-notes",
-  path: "/assignment-notes",
+  id: '/assignment-notes',
+  path: '/assignment-notes',
   getParentRoute: () => AuthedRoute,
-} as any);
+} as any)
 const AuthedAssignmentsRoute = AuthedAssignmentsRouteImport.update({
-  id: "/assignments",
-  path: "/assignments",
+  id: '/assignments',
+  path: '/assignments',
   getParentRoute: () => AuthedRoute,
-} as any);
+} as any)
 const AuthedBillingRoute = AuthedBillingRouteImport.update({
-  id: "/billing",
-  path: "/billing",
+  id: '/billing',
+  path: '/billing',
   getParentRoute: () => AuthedRoute,
-} as any);
+} as any)
 const AuthedBookLessonRoute = AuthedBookLessonRouteImport.update({
-  id: "/book-lesson",
-  path: "/book-lesson",
+  id: '/book-lesson',
+  path: '/book-lesson',
   getParentRoute: () => AuthedRoute,
-} as any);
+} as any)
 const AuthedDashboardRoute = AuthedDashboardRouteImport.update({
-  id: "/dashboard",
-  path: "/dashboard",
+  id: '/dashboard',
+  path: '/dashboard',
   getParentRoute: () => AuthedRoute,
-} as any);
+} as any)
 const AuthedFamilyRoute = AuthedFamilyRouteImport.update({
-  id: "/family",
-  path: "/family",
+  id: '/family',
+  path: '/family',
   getParentRoute: () => AuthedRoute,
-} as any);
+} as any)
 const AuthedLessonsRoute = AuthedLessonsRouteImport.update({
-  id: "/lessons",
-  path: "/lessons",
+  id: '/lessons',
+  path: '/lessons',
   getParentRoute: () => AuthedRoute,
-} as any);
+} as any)
 const AuthedLibraryRoute = AuthedLibraryRouteImport.update({
-  id: "/library",
-  path: "/library",
+  id: '/library',
+  path: '/library',
   getParentRoute: () => AuthedRoute,
-} as any);
+} as any)
 const AuthedMessagesRoute = AuthedMessagesRouteImport.update({
-  id: "/messages",
-  path: "/messages",
+  id: '/messages',
+  path: '/messages',
   getParentRoute: () => AuthedRoute,
-} as any);
+} as any)
 const AuthedMyLessonsRoute = AuthedMyLessonsRouteImport.update({
-  id: "/my-lessons",
-  path: "/my-lessons",
+  id: '/my-lessons',
+  path: '/my-lessons',
   getParentRoute: () => AuthedRoute,
-} as any);
+} as any)
 const AuthedOnboardingRoute = AuthedOnboardingRouteImport.update({
-  id: "/onboarding",
-  path: "/onboarding",
+  id: '/onboarding',
+  path: '/onboarding',
   getParentRoute: () => AuthedRoute,
-} as any);
+} as any)
 const AuthedSettingsRoute = AuthedSettingsRouteImport.update({
-  id: "/settings",
-  path: "/settings",
+  id: '/settings',
+  path: '/settings',
   getParentRoute: () => AuthedRoute,
-} as any);
+} as any)
 const AuthedSubmissionsRoute = AuthedSubmissionsRouteImport.update({
-  id: "/submissions",
-  path: "/submissions",
+  id: '/submissions',
+  path: '/submissions',
   getParentRoute: () => AuthedRoute,
-} as any);
+} as any)
 const CoursesIdRoute = CoursesIdRouteImport.update({
-  id: "/courses/$id",
-  path: "/courses/$id",
+  id: '/courses/$id',
+  path: '/courses/$id',
   getParentRoute: () => rootRouteImport,
-} as any);
+} as any)
 const AuthedAssignmentsIndexRoute = AuthedAssignmentsIndexRouteImport.update({
-  id: "/",
-  path: "/",
+  id: '/',
+  path: '/',
   getParentRoute: () => AuthedAssignmentsRoute,
-} as any);
-const AuthedAssignmentsMaterialIdRoute = AuthedAssignmentsMaterialIdRouteImport.update({
-  id: "/$materialId",
-  path: "/$materialId",
-  getParentRoute: () => AuthedAssignmentsRoute,
-} as any);
+} as any)
+const AuthedAssignmentsMaterialIdRoute =
+  AuthedAssignmentsMaterialIdRouteImport.update({
+    id: '/$materialId',
+    path: '/$materialId',
+    getParentRoute: () => AuthedAssignmentsRoute,
+  } as any)
 const AuthedBillingIndexRoute = AuthedBillingIndexRouteImport.update({
-  id: "/",
-  path: "/",
+  id: '/',
+  path: '/',
   getParentRoute: () => AuthedBillingRoute,
-} as any);
+} as any)
 const AuthedBillingMonthlyRoute = AuthedBillingMonthlyRouteImport.update({
-  id: "/monthly",
-  path: "/monthly",
+  id: '/monthly',
+  path: '/monthly',
   getParentRoute: () => AuthedBillingRoute,
-} as any);
+} as any)
 const AuthedCoursesIndexRoute = AuthedCoursesIndexRouteImport.update({
-  id: "/courses/",
-  path: "/courses/",
+  id: '/courses/',
+  path: '/courses/',
   getParentRoute: () => AuthedRoute,
-} as any);
+} as any)
 const AuthedFamilyBillingRoute = AuthedFamilyBillingRouteImport.update({
-  id: "/billing",
-  path: "/billing",
+  id: '/billing',
+  path: '/billing',
   getParentRoute: () => AuthedFamilyRoute,
-} as any);
+} as any)
 const AuthedPeopleIndexRoute = AuthedPeopleIndexRouteImport.update({
-  id: "/people/",
-  path: "/people/",
+  id: '/people/',
+  path: '/people/',
   getParentRoute: () => AuthedRoute,
-} as any);
+} as any)
 const AuthedPeopleIdRoute = AuthedPeopleIdRouteImport.update({
-  id: "/people/$id",
-  path: "/people/$id",
+  id: '/people/$id',
+  path: '/people/$id',
   getParentRoute: () => AuthedRoute,
-} as any);
+} as any)
 const AuthedSubscribeSuccessRoute = AuthedSubscribeSuccessRouteImport.update({
-  id: "/subscribe/success",
-  path: "/subscribe/success",
+  id: '/subscribe/success',
+  path: '/subscribe/success',
   getParentRoute: () => AuthedRoute,
-} as any);
-const AuthedBillingBillsBillIdRoute = AuthedBillingBillsBillIdRouteImport.update({
-  id: "/bills/$billId",
-  path: "/bills/$billId",
-  getParentRoute: () => AuthedBillingRoute,
-} as any);
-const AuthedBillingPayersPayerIdRoute = AuthedBillingPayersPayerIdRouteImport.update({
-  id: "/payers/$payerId",
-  path: "/payers/$payerId",
-  getParentRoute: () => AuthedBillingRoute,
-} as any);
-const AuthedFamilyBillingIndexRoute = AuthedFamilyBillingIndexRouteImport.update({
-  id: "/",
-  path: "/",
-  getParentRoute: () => AuthedFamilyBillingRoute,
-} as any);
-const AuthedFamilyBillingBillsRoute = AuthedFamilyBillingBillsRouteImport.update({
-  id: "/bills",
-  path: "/bills",
-  getParentRoute: () => AuthedFamilyBillingRoute,
-} as any);
-const AuthedFamilyBillingBillsBillIdRoute = AuthedFamilyBillingBillsBillIdRouteImport.update({
-  id: "/$billId",
-  path: "/$billId",
-  getParentRoute: () => AuthedFamilyBillingBillsRoute,
-} as any);
+} as any)
+const AuthedBillingBillsBillIdRoute =
+  AuthedBillingBillsBillIdRouteImport.update({
+    id: '/bills/$billId',
+    path: '/bills/$billId',
+    getParentRoute: () => AuthedBillingRoute,
+  } as any)
+const AuthedBillingPayersPayerIdRoute =
+  AuthedBillingPayersPayerIdRouteImport.update({
+    id: '/payers/$payerId',
+    path: '/payers/$payerId',
+    getParentRoute: () => AuthedBillingRoute,
+  } as any)
+const AuthedFamilyBillingIndexRoute =
+  AuthedFamilyBillingIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => AuthedFamilyBillingRoute,
+  } as any)
+const AuthedFamilyBillingBillsRoute =
+  AuthedFamilyBillingBillsRouteImport.update({
+    id: '/bills',
+    path: '/bills',
+    getParentRoute: () => AuthedFamilyBillingRoute,
+  } as any)
+const AuthedFamilyBillingBillsBillIdRoute =
+  AuthedFamilyBillingBillsBillIdRouteImport.update({
+    id: '/$billId',
+    path: '/$billId',
+    getParentRoute: () => AuthedFamilyBillingBillsRoute,
+  } as any)
 const AuthedFamilyBillingPaymentsPaymentIdRoute =
   AuthedFamilyBillingPaymentsPaymentIdRouteImport.update({
-    id: "/payments/$paymentId",
-    path: "/payments/$paymentId",
+    id: '/payments/$paymentId',
+    path: '/payments/$paymentId',
     getParentRoute: () => AuthedFamilyBillingRoute,
-  } as any);
+  } as any)
 const AuthedCoursesCourseIdModulesModuleIdEditRoute =
   AuthedCoursesCourseIdModulesModuleIdEditRouteImport.update({
-    id: "/courses/$courseId/modules/$moduleId/edit",
-    path: "/courses/$courseId/modules/$moduleId/edit",
+    id: '/courses/$courseId/modules/$moduleId/edit',
+    path: '/courses/$courseId/modules/$moduleId/edit',
     getParentRoute: () => AuthedRoute,
-  } as any);
+  } as any)
 
 export interface FileRoutesByFullPath {
-  "/": typeof IndexRoute;
-  "/accept-invite": typeof AcceptInviteRoute;
-  "/confirm-delete-account": typeof ConfirmDeleteAccountRoute;
-  "/forgot-password": typeof ForgotPasswordRoute;
-  "/invite": typeof InviteRoute;
-  "/login": typeof LoginRoute;
-  "/magic-login": typeof MagicLoginRoute;
-  "/pricing": typeof PricingRoute;
-  "/reset-password": typeof ResetPasswordRoute;
-  "/verify-email": typeof VerifyEmailRoute;
-  "/assignment-notes": typeof AuthedAssignmentNotesRoute;
-  "/assignments": typeof AuthedAssignmentsRouteWithChildren;
-  "/billing": typeof AuthedBillingRouteWithChildren;
-  "/book-lesson": typeof AuthedBookLessonRoute;
-  "/dashboard": typeof AuthedDashboardRoute;
-  "/family": typeof AuthedFamilyRouteWithChildren;
-  "/lessons": typeof AuthedLessonsRoute;
-  "/library": typeof AuthedLibraryRoute;
-  "/messages": typeof AuthedMessagesRoute;
-  "/my-lessons": typeof AuthedMyLessonsRoute;
-  "/onboarding": typeof AuthedOnboardingRoute;
-  "/settings": typeof AuthedSettingsRoute;
-  "/submissions": typeof AuthedSubmissionsRoute;
-  "/courses/$id": typeof CoursesIdRoute;
-  "/assignments/$materialId": typeof AuthedAssignmentsMaterialIdRoute;
-  "/billing/monthly": typeof AuthedBillingMonthlyRoute;
-  "/family/billing": typeof AuthedFamilyBillingRouteWithChildren;
-  "/people/$id": typeof AuthedPeopleIdRoute;
-  "/subscribe/success": typeof AuthedSubscribeSuccessRoute;
-  "/assignments/": typeof AuthedAssignmentsIndexRoute;
-  "/billing/": typeof AuthedBillingIndexRoute;
-  "/courses/": typeof AuthedCoursesIndexRoute;
-  "/people/": typeof AuthedPeopleIndexRoute;
-  "/billing/bills/$billId": typeof AuthedBillingBillsBillIdRoute;
-  "/billing/payers/$payerId": typeof AuthedBillingPayersPayerIdRoute;
-  "/family/billing/bills": typeof AuthedFamilyBillingBillsRouteWithChildren;
-  "/family/billing/": typeof AuthedFamilyBillingIndexRoute;
-  "/family/billing/bills/$billId": typeof AuthedFamilyBillingBillsBillIdRoute;
-  "/family/billing/payments/$paymentId": typeof AuthedFamilyBillingPaymentsPaymentIdRoute;
-  "/courses/$courseId/modules/$moduleId/edit": typeof AuthedCoursesCourseIdModulesModuleIdEditRoute;
+  '/': typeof IndexRoute
+  '/accept-invite': typeof AcceptInviteRoute
+  '/confirm-delete-account': typeof ConfirmDeleteAccountRoute
+  '/forgot-password': typeof ForgotPasswordRoute
+  '/invite': typeof InviteRoute
+  '/login': typeof LoginRoute
+  '/magic-login': typeof MagicLoginRoute
+  '/pricing': typeof PricingRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/verify-email': typeof VerifyEmailRoute
+  '/assignment-notes': typeof AuthedAssignmentNotesRoute
+  '/assignments': typeof AuthedAssignmentsRouteWithChildren
+  '/billing': typeof AuthedBillingRouteWithChildren
+  '/book-lesson': typeof AuthedBookLessonRoute
+  '/dashboard': typeof AuthedDashboardRoute
+  '/family': typeof AuthedFamilyRouteWithChildren
+  '/lessons': typeof AuthedLessonsRoute
+  '/library': typeof AuthedLibraryRoute
+  '/messages': typeof AuthedMessagesRoute
+  '/my-lessons': typeof AuthedMyLessonsRoute
+  '/onboarding': typeof AuthedOnboardingRoute
+  '/settings': typeof AuthedSettingsRoute
+  '/submissions': typeof AuthedSubmissionsRoute
+  '/courses/$id': typeof CoursesIdRoute
+  '/assignments/$materialId': typeof AuthedAssignmentsMaterialIdRoute
+  '/billing/monthly': typeof AuthedBillingMonthlyRoute
+  '/family/billing': typeof AuthedFamilyBillingRouteWithChildren
+  '/people/$id': typeof AuthedPeopleIdRoute
+  '/subscribe/success': typeof AuthedSubscribeSuccessRoute
+  '/assignments/': typeof AuthedAssignmentsIndexRoute
+  '/billing/': typeof AuthedBillingIndexRoute
+  '/courses/': typeof AuthedCoursesIndexRoute
+  '/people/': typeof AuthedPeopleIndexRoute
+  '/billing/bills/$billId': typeof AuthedBillingBillsBillIdRoute
+  '/billing/payers/$payerId': typeof AuthedBillingPayersPayerIdRoute
+  '/family/billing/bills': typeof AuthedFamilyBillingBillsRouteWithChildren
+  '/family/billing/': typeof AuthedFamilyBillingIndexRoute
+  '/family/billing/bills/$billId': typeof AuthedFamilyBillingBillsBillIdRoute
+  '/family/billing/payments/$paymentId': typeof AuthedFamilyBillingPaymentsPaymentIdRoute
+  '/courses/$courseId/modules/$moduleId/edit': typeof AuthedCoursesCourseIdModulesModuleIdEditRoute
 }
 export interface FileRoutesByTo {
-  "/": typeof IndexRoute;
-  "/accept-invite": typeof AcceptInviteRoute;
-  "/confirm-delete-account": typeof ConfirmDeleteAccountRoute;
-  "/forgot-password": typeof ForgotPasswordRoute;
-  "/invite": typeof InviteRoute;
-  "/login": typeof LoginRoute;
-  "/magic-login": typeof MagicLoginRoute;
-  "/pricing": typeof PricingRoute;
-  "/reset-password": typeof ResetPasswordRoute;
-  "/verify-email": typeof VerifyEmailRoute;
-  "/assignment-notes": typeof AuthedAssignmentNotesRoute;
-  "/book-lesson": typeof AuthedBookLessonRoute;
-  "/dashboard": typeof AuthedDashboardRoute;
-  "/family": typeof AuthedFamilyRouteWithChildren;
-  "/lessons": typeof AuthedLessonsRoute;
-  "/library": typeof AuthedLibraryRoute;
-  "/messages": typeof AuthedMessagesRoute;
-  "/my-lessons": typeof AuthedMyLessonsRoute;
-  "/onboarding": typeof AuthedOnboardingRoute;
-  "/settings": typeof AuthedSettingsRoute;
-  "/submissions": typeof AuthedSubmissionsRoute;
-  "/courses/$id": typeof CoursesIdRoute;
-  "/assignments/$materialId": typeof AuthedAssignmentsMaterialIdRoute;
-  "/billing/monthly": typeof AuthedBillingMonthlyRoute;
-  "/people/$id": typeof AuthedPeopleIdRoute;
-  "/subscribe/success": typeof AuthedSubscribeSuccessRoute;
-  "/assignments": typeof AuthedAssignmentsIndexRoute;
-  "/billing": typeof AuthedBillingIndexRoute;
-  "/courses": typeof AuthedCoursesIndexRoute;
-  "/people": typeof AuthedPeopleIndexRoute;
-  "/billing/bills/$billId": typeof AuthedBillingBillsBillIdRoute;
-  "/billing/payers/$payerId": typeof AuthedBillingPayersPayerIdRoute;
-  "/family/billing/bills": typeof AuthedFamilyBillingBillsRouteWithChildren;
-  "/family/billing": typeof AuthedFamilyBillingIndexRoute;
-  "/family/billing/bills/$billId": typeof AuthedFamilyBillingBillsBillIdRoute;
-  "/family/billing/payments/$paymentId": typeof AuthedFamilyBillingPaymentsPaymentIdRoute;
-  "/courses/$courseId/modules/$moduleId/edit": typeof AuthedCoursesCourseIdModulesModuleIdEditRoute;
+  '/': typeof IndexRoute
+  '/accept-invite': typeof AcceptInviteRoute
+  '/confirm-delete-account': typeof ConfirmDeleteAccountRoute
+  '/forgot-password': typeof ForgotPasswordRoute
+  '/invite': typeof InviteRoute
+  '/login': typeof LoginRoute
+  '/magic-login': typeof MagicLoginRoute
+  '/pricing': typeof PricingRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/verify-email': typeof VerifyEmailRoute
+  '/assignment-notes': typeof AuthedAssignmentNotesRoute
+  '/book-lesson': typeof AuthedBookLessonRoute
+  '/dashboard': typeof AuthedDashboardRoute
+  '/family': typeof AuthedFamilyRouteWithChildren
+  '/lessons': typeof AuthedLessonsRoute
+  '/library': typeof AuthedLibraryRoute
+  '/messages': typeof AuthedMessagesRoute
+  '/my-lessons': typeof AuthedMyLessonsRoute
+  '/onboarding': typeof AuthedOnboardingRoute
+  '/settings': typeof AuthedSettingsRoute
+  '/submissions': typeof AuthedSubmissionsRoute
+  '/courses/$id': typeof CoursesIdRoute
+  '/assignments/$materialId': typeof AuthedAssignmentsMaterialIdRoute
+  '/billing/monthly': typeof AuthedBillingMonthlyRoute
+  '/people/$id': typeof AuthedPeopleIdRoute
+  '/subscribe/success': typeof AuthedSubscribeSuccessRoute
+  '/assignments': typeof AuthedAssignmentsIndexRoute
+  '/billing': typeof AuthedBillingIndexRoute
+  '/courses': typeof AuthedCoursesIndexRoute
+  '/people': typeof AuthedPeopleIndexRoute
+  '/billing/bills/$billId': typeof AuthedBillingBillsBillIdRoute
+  '/billing/payers/$payerId': typeof AuthedBillingPayersPayerIdRoute
+  '/family/billing/bills': typeof AuthedFamilyBillingBillsRouteWithChildren
+  '/family/billing': typeof AuthedFamilyBillingIndexRoute
+  '/family/billing/bills/$billId': typeof AuthedFamilyBillingBillsBillIdRoute
+  '/family/billing/payments/$paymentId': typeof AuthedFamilyBillingPaymentsPaymentIdRoute
+  '/courses/$courseId/modules/$moduleId/edit': typeof AuthedCoursesCourseIdModulesModuleIdEditRoute
 }
 export interface FileRoutesById {
-  __root__: typeof rootRouteImport;
-  "/": typeof IndexRoute;
-  "/_authed": typeof AuthedRouteWithChildren;
-  "/accept-invite": typeof AcceptInviteRoute;
-  "/confirm-delete-account": typeof ConfirmDeleteAccountRoute;
-  "/forgot-password": typeof ForgotPasswordRoute;
-  "/invite": typeof InviteRoute;
-  "/login": typeof LoginRoute;
-  "/magic-login": typeof MagicLoginRoute;
-  "/pricing": typeof PricingRoute;
-  "/reset-password": typeof ResetPasswordRoute;
-  "/verify-email": typeof VerifyEmailRoute;
-  "/_authed/assignment-notes": typeof AuthedAssignmentNotesRoute;
-  "/_authed/assignments": typeof AuthedAssignmentsRouteWithChildren;
-  "/_authed/billing": typeof AuthedBillingRouteWithChildren;
-  "/_authed/book-lesson": typeof AuthedBookLessonRoute;
-  "/_authed/dashboard": typeof AuthedDashboardRoute;
-  "/_authed/family": typeof AuthedFamilyRouteWithChildren;
-  "/_authed/lessons": typeof AuthedLessonsRoute;
-  "/_authed/library": typeof AuthedLibraryRoute;
-  "/_authed/messages": typeof AuthedMessagesRoute;
-  "/_authed/my-lessons": typeof AuthedMyLessonsRoute;
-  "/_authed/onboarding": typeof AuthedOnboardingRoute;
-  "/_authed/settings": typeof AuthedSettingsRoute;
-  "/_authed/submissions": typeof AuthedSubmissionsRoute;
-  "/courses/$id": typeof CoursesIdRoute;
-  "/_authed/assignments/$materialId": typeof AuthedAssignmentsMaterialIdRoute;
-  "/_authed/billing/monthly": typeof AuthedBillingMonthlyRoute;
-  "/_authed/family/billing": typeof AuthedFamilyBillingRouteWithChildren;
-  "/_authed/people/$id": typeof AuthedPeopleIdRoute;
-  "/_authed/subscribe/success": typeof AuthedSubscribeSuccessRoute;
-  "/_authed/assignments/": typeof AuthedAssignmentsIndexRoute;
-  "/_authed/billing/": typeof AuthedBillingIndexRoute;
-  "/_authed/courses/": typeof AuthedCoursesIndexRoute;
-  "/_authed/people/": typeof AuthedPeopleIndexRoute;
-  "/_authed/billing/bills/$billId": typeof AuthedBillingBillsBillIdRoute;
-  "/_authed/billing/payers/$payerId": typeof AuthedBillingPayersPayerIdRoute;
-  "/_authed/family/billing/bills": typeof AuthedFamilyBillingBillsRouteWithChildren;
-  "/_authed/family/billing/": typeof AuthedFamilyBillingIndexRoute;
-  "/_authed/family/billing/bills/$billId": typeof AuthedFamilyBillingBillsBillIdRoute;
-  "/_authed/family/billing/payments/$paymentId": typeof AuthedFamilyBillingPaymentsPaymentIdRoute;
-  "/_authed/courses/$courseId/modules/$moduleId/edit": typeof AuthedCoursesCourseIdModulesModuleIdEditRoute;
+  __root__: typeof rootRouteImport
+  '/': typeof IndexRoute
+  '/_authed': typeof AuthedRouteWithChildren
+  '/accept-invite': typeof AcceptInviteRoute
+  '/confirm-delete-account': typeof ConfirmDeleteAccountRoute
+  '/forgot-password': typeof ForgotPasswordRoute
+  '/invite': typeof InviteRoute
+  '/login': typeof LoginRoute
+  '/magic-login': typeof MagicLoginRoute
+  '/pricing': typeof PricingRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/verify-email': typeof VerifyEmailRoute
+  '/_authed/assignment-notes': typeof AuthedAssignmentNotesRoute
+  '/_authed/assignments': typeof AuthedAssignmentsRouteWithChildren
+  '/_authed/billing': typeof AuthedBillingRouteWithChildren
+  '/_authed/book-lesson': typeof AuthedBookLessonRoute
+  '/_authed/dashboard': typeof AuthedDashboardRoute
+  '/_authed/family': typeof AuthedFamilyRouteWithChildren
+  '/_authed/lessons': typeof AuthedLessonsRoute
+  '/_authed/library': typeof AuthedLibraryRoute
+  '/_authed/messages': typeof AuthedMessagesRoute
+  '/_authed/my-lessons': typeof AuthedMyLessonsRoute
+  '/_authed/onboarding': typeof AuthedOnboardingRoute
+  '/_authed/settings': typeof AuthedSettingsRoute
+  '/_authed/submissions': typeof AuthedSubmissionsRoute
+  '/courses/$id': typeof CoursesIdRoute
+  '/_authed/assignments/$materialId': typeof AuthedAssignmentsMaterialIdRoute
+  '/_authed/billing/monthly': typeof AuthedBillingMonthlyRoute
+  '/_authed/family/billing': typeof AuthedFamilyBillingRouteWithChildren
+  '/_authed/people/$id': typeof AuthedPeopleIdRoute
+  '/_authed/subscribe/success': typeof AuthedSubscribeSuccessRoute
+  '/_authed/assignments/': typeof AuthedAssignmentsIndexRoute
+  '/_authed/billing/': typeof AuthedBillingIndexRoute
+  '/_authed/courses/': typeof AuthedCoursesIndexRoute
+  '/_authed/people/': typeof AuthedPeopleIndexRoute
+  '/_authed/billing/bills/$billId': typeof AuthedBillingBillsBillIdRoute
+  '/_authed/billing/payers/$payerId': typeof AuthedBillingPayersPayerIdRoute
+  '/_authed/family/billing/bills': typeof AuthedFamilyBillingBillsRouteWithChildren
+  '/_authed/family/billing/': typeof AuthedFamilyBillingIndexRoute
+  '/_authed/family/billing/bills/$billId': typeof AuthedFamilyBillingBillsBillIdRoute
+  '/_authed/family/billing/payments/$paymentId': typeof AuthedFamilyBillingPaymentsPaymentIdRoute
+  '/_authed/courses/$courseId/modules/$moduleId/edit': typeof AuthedCoursesCourseIdModulesModuleIdEditRoute
 }
 export interface FileRouteTypes {
-  fileRoutesByFullPath: FileRoutesByFullPath;
+  fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    | "/"
-    | "/accept-invite"
-    | "/confirm-delete-account"
-    | "/forgot-password"
-    | "/invite"
-    | "/login"
-    | "/magic-login"
-    | "/pricing"
-    | "/reset-password"
-    | "/verify-email"
-    | "/assignment-notes"
-    | "/assignments"
-    | "/billing"
-    | "/book-lesson"
-    | "/dashboard"
-    | "/family"
-    | "/lessons"
-    | "/library"
-    | "/messages"
-    | "/my-lessons"
-    | "/onboarding"
-    | "/settings"
-    | "/submissions"
-    | "/courses/$id"
-    | "/assignments/$materialId"
-    | "/billing/monthly"
-    | "/family/billing"
-    | "/people/$id"
-    | "/subscribe/success"
-    | "/assignments/"
-    | "/billing/"
-    | "/courses/"
-    | "/people/"
-    | "/billing/bills/$billId"
-    | "/billing/payers/$payerId"
-    | "/family/billing/bills"
-    | "/family/billing/"
-    | "/family/billing/bills/$billId"
-    | "/family/billing/payments/$paymentId"
-    | "/courses/$courseId/modules/$moduleId/edit";
-  fileRoutesByTo: FileRoutesByTo;
+    | '/'
+    | '/accept-invite'
+    | '/confirm-delete-account'
+    | '/forgot-password'
+    | '/invite'
+    | '/login'
+    | '/magic-login'
+    | '/pricing'
+    | '/reset-password'
+    | '/verify-email'
+    | '/assignment-notes'
+    | '/assignments'
+    | '/billing'
+    | '/book-lesson'
+    | '/dashboard'
+    | '/family'
+    | '/lessons'
+    | '/library'
+    | '/messages'
+    | '/my-lessons'
+    | '/onboarding'
+    | '/settings'
+    | '/submissions'
+    | '/courses/$id'
+    | '/assignments/$materialId'
+    | '/billing/monthly'
+    | '/family/billing'
+    | '/people/$id'
+    | '/subscribe/success'
+    | '/assignments/'
+    | '/billing/'
+    | '/courses/'
+    | '/people/'
+    | '/billing/bills/$billId'
+    | '/billing/payers/$payerId'
+    | '/family/billing/bills'
+    | '/family/billing/'
+    | '/family/billing/bills/$billId'
+    | '/family/billing/payments/$paymentId'
+    | '/courses/$courseId/modules/$moduleId/edit'
+  fileRoutesByTo: FileRoutesByTo
   to:
-    | "/"
-    | "/accept-invite"
-    | "/confirm-delete-account"
-    | "/forgot-password"
-    | "/invite"
-    | "/login"
-    | "/magic-login"
-    | "/pricing"
-    | "/reset-password"
-    | "/verify-email"
-    | "/assignment-notes"
-    | "/book-lesson"
-    | "/dashboard"
-    | "/family"
-    | "/lessons"
-    | "/library"
-    | "/messages"
-    | "/my-lessons"
-    | "/onboarding"
-    | "/settings"
-    | "/submissions"
-    | "/courses/$id"
-    | "/assignments/$materialId"
-    | "/billing/monthly"
-    | "/people/$id"
-    | "/subscribe/success"
-    | "/assignments"
-    | "/billing"
-    | "/courses"
-    | "/people"
-    | "/billing/bills/$billId"
-    | "/billing/payers/$payerId"
-    | "/family/billing/bills"
-    | "/family/billing"
-    | "/family/billing/bills/$billId"
-    | "/family/billing/payments/$paymentId"
-    | "/courses/$courseId/modules/$moduleId/edit";
+    | '/'
+    | '/accept-invite'
+    | '/confirm-delete-account'
+    | '/forgot-password'
+    | '/invite'
+    | '/login'
+    | '/magic-login'
+    | '/pricing'
+    | '/reset-password'
+    | '/verify-email'
+    | '/assignment-notes'
+    | '/book-lesson'
+    | '/dashboard'
+    | '/family'
+    | '/lessons'
+    | '/library'
+    | '/messages'
+    | '/my-lessons'
+    | '/onboarding'
+    | '/settings'
+    | '/submissions'
+    | '/courses/$id'
+    | '/assignments/$materialId'
+    | '/billing/monthly'
+    | '/people/$id'
+    | '/subscribe/success'
+    | '/assignments'
+    | '/billing'
+    | '/courses'
+    | '/people'
+    | '/billing/bills/$billId'
+    | '/billing/payers/$payerId'
+    | '/family/billing/bills'
+    | '/family/billing'
+    | '/family/billing/bills/$billId'
+    | '/family/billing/payments/$paymentId'
+    | '/courses/$courseId/modules/$moduleId/edit'
   id:
-    | "__root__"
-    | "/"
-    | "/_authed"
-    | "/accept-invite"
-    | "/confirm-delete-account"
-    | "/forgot-password"
-    | "/invite"
-    | "/login"
-    | "/magic-login"
-    | "/pricing"
-    | "/reset-password"
-    | "/verify-email"
-    | "/_authed/assignment-notes"
-    | "/_authed/assignments"
-    | "/_authed/billing"
-    | "/_authed/book-lesson"
-    | "/_authed/dashboard"
-    | "/_authed/family"
-    | "/_authed/lessons"
-    | "/_authed/library"
-    | "/_authed/messages"
-    | "/_authed/my-lessons"
-    | "/_authed/onboarding"
-    | "/_authed/settings"
-    | "/_authed/submissions"
-    | "/courses/$id"
-    | "/_authed/assignments/$materialId"
-    | "/_authed/billing/monthly"
-    | "/_authed/family/billing"
-    | "/_authed/people/$id"
-    | "/_authed/subscribe/success"
-    | "/_authed/assignments/"
-    | "/_authed/billing/"
-    | "/_authed/courses/"
-    | "/_authed/people/"
-    | "/_authed/billing/bills/$billId"
-    | "/_authed/billing/payers/$payerId"
-    | "/_authed/family/billing/bills"
-    | "/_authed/family/billing/"
-    | "/_authed/family/billing/bills/$billId"
-    | "/_authed/family/billing/payments/$paymentId"
-    | "/_authed/courses/$courseId/modules/$moduleId/edit";
-  fileRoutesById: FileRoutesById;
+    | '__root__'
+    | '/'
+    | '/_authed'
+    | '/accept-invite'
+    | '/confirm-delete-account'
+    | '/forgot-password'
+    | '/invite'
+    | '/login'
+    | '/magic-login'
+    | '/pricing'
+    | '/reset-password'
+    | '/verify-email'
+    | '/_authed/assignment-notes'
+    | '/_authed/assignments'
+    | '/_authed/billing'
+    | '/_authed/book-lesson'
+    | '/_authed/dashboard'
+    | '/_authed/family'
+    | '/_authed/lessons'
+    | '/_authed/library'
+    | '/_authed/messages'
+    | '/_authed/my-lessons'
+    | '/_authed/onboarding'
+    | '/_authed/settings'
+    | '/_authed/submissions'
+    | '/courses/$id'
+    | '/_authed/assignments/$materialId'
+    | '/_authed/billing/monthly'
+    | '/_authed/family/billing'
+    | '/_authed/people/$id'
+    | '/_authed/subscribe/success'
+    | '/_authed/assignments/'
+    | '/_authed/billing/'
+    | '/_authed/courses/'
+    | '/_authed/people/'
+    | '/_authed/billing/bills/$billId'
+    | '/_authed/billing/payers/$payerId'
+    | '/_authed/family/billing/bills'
+    | '/_authed/family/billing/'
+    | '/_authed/family/billing/bills/$billId'
+    | '/_authed/family/billing/payments/$paymentId'
+    | '/_authed/courses/$courseId/modules/$moduleId/edit'
+  fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
-  IndexRoute: typeof IndexRoute;
-  AuthedRoute: typeof AuthedRouteWithChildren;
-  AcceptInviteRoute: typeof AcceptInviteRoute;
-  ConfirmDeleteAccountRoute: typeof ConfirmDeleteAccountRoute;
-  ForgotPasswordRoute: typeof ForgotPasswordRoute;
-  InviteRoute: typeof InviteRoute;
-  LoginRoute: typeof LoginRoute;
-  MagicLoginRoute: typeof MagicLoginRoute;
-  PricingRoute: typeof PricingRoute;
-  ResetPasswordRoute: typeof ResetPasswordRoute;
-  VerifyEmailRoute: typeof VerifyEmailRoute;
-  CoursesIdRoute: typeof CoursesIdRoute;
+  IndexRoute: typeof IndexRoute
+  AuthedRoute: typeof AuthedRouteWithChildren
+  AcceptInviteRoute: typeof AcceptInviteRoute
+  ConfirmDeleteAccountRoute: typeof ConfirmDeleteAccountRoute
+  ForgotPasswordRoute: typeof ForgotPasswordRoute
+  InviteRoute: typeof InviteRoute
+  LoginRoute: typeof LoginRoute
+  MagicLoginRoute: typeof MagicLoginRoute
+  PricingRoute: typeof PricingRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
+  VerifyEmailRoute: typeof VerifyEmailRoute
+  CoursesIdRoute: typeof CoursesIdRoute
 }
 
-declare module "@tanstack/react-router" {
+declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    "/": {
-      id: "/";
-      path: "/";
-      fullPath: "/";
-      preLoaderRoute: typeof IndexRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/_authed": {
-      id: "/_authed";
-      path: "";
-      fullPath: "/";
-      preLoaderRoute: typeof AuthedRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/accept-invite": {
-      id: "/accept-invite";
-      path: "/accept-invite";
-      fullPath: "/accept-invite";
-      preLoaderRoute: typeof AcceptInviteRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/confirm-delete-account": {
-      id: "/confirm-delete-account";
-      path: "/confirm-delete-account";
-      fullPath: "/confirm-delete-account";
-      preLoaderRoute: typeof ConfirmDeleteAccountRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/forgot-password": {
-      id: "/forgot-password";
-      path: "/forgot-password";
-      fullPath: "/forgot-password";
-      preLoaderRoute: typeof ForgotPasswordRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/invite": {
-      id: "/invite";
-      path: "/invite";
-      fullPath: "/invite";
-      preLoaderRoute: typeof InviteRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/login": {
-      id: "/login";
-      path: "/login";
-      fullPath: "/login";
-      preLoaderRoute: typeof LoginRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/magic-login": {
-      id: "/magic-login";
-      path: "/magic-login";
-      fullPath: "/magic-login";
-      preLoaderRoute: typeof MagicLoginRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/pricing": {
-      id: "/pricing";
-      path: "/pricing";
-      fullPath: "/pricing";
-      preLoaderRoute: typeof PricingRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/reset-password": {
-      id: "/reset-password";
-      path: "/reset-password";
-      fullPath: "/reset-password";
-      preLoaderRoute: typeof ResetPasswordRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/verify-email": {
-      id: "/verify-email";
-      path: "/verify-email";
-      fullPath: "/verify-email";
-      preLoaderRoute: typeof VerifyEmailRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/_authed/assignment-notes": {
-      id: "/_authed/assignment-notes";
-      path: "/assignment-notes";
-      fullPath: "/assignment-notes";
-      preLoaderRoute: typeof AuthedAssignmentNotesRouteImport;
-      parentRoute: typeof AuthedRoute;
-    };
-    "/_authed/assignments": {
-      id: "/_authed/assignments";
-      path: "/assignments";
-      fullPath: "/assignments";
-      preLoaderRoute: typeof AuthedAssignmentsRouteImport;
-      parentRoute: typeof AuthedRoute;
-    };
-    "/_authed/billing": {
-      id: "/_authed/billing";
-      path: "/billing";
-      fullPath: "/billing";
-      preLoaderRoute: typeof AuthedBillingRouteImport;
-      parentRoute: typeof AuthedRoute;
-    };
-    "/_authed/book-lesson": {
-      id: "/_authed/book-lesson";
-      path: "/book-lesson";
-      fullPath: "/book-lesson";
-      preLoaderRoute: typeof AuthedBookLessonRouteImport;
-      parentRoute: typeof AuthedRoute;
-    };
-    "/_authed/dashboard": {
-      id: "/_authed/dashboard";
-      path: "/dashboard";
-      fullPath: "/dashboard";
-      preLoaderRoute: typeof AuthedDashboardRouteImport;
-      parentRoute: typeof AuthedRoute;
-    };
-    "/_authed/family": {
-      id: "/_authed/family";
-      path: "/family";
-      fullPath: "/family";
-      preLoaderRoute: typeof AuthedFamilyRouteImport;
-      parentRoute: typeof AuthedRoute;
-    };
-    "/_authed/lessons": {
-      id: "/_authed/lessons";
-      path: "/lessons";
-      fullPath: "/lessons";
-      preLoaderRoute: typeof AuthedLessonsRouteImport;
-      parentRoute: typeof AuthedRoute;
-    };
-    "/_authed/library": {
-      id: "/_authed/library";
-      path: "/library";
-      fullPath: "/library";
-      preLoaderRoute: typeof AuthedLibraryRouteImport;
-      parentRoute: typeof AuthedRoute;
-    };
-    "/_authed/messages": {
-      id: "/_authed/messages";
-      path: "/messages";
-      fullPath: "/messages";
-      preLoaderRoute: typeof AuthedMessagesRouteImport;
-      parentRoute: typeof AuthedRoute;
-    };
-    "/_authed/my-lessons": {
-      id: "/_authed/my-lessons";
-      path: "/my-lessons";
-      fullPath: "/my-lessons";
-      preLoaderRoute: typeof AuthedMyLessonsRouteImport;
-      parentRoute: typeof AuthedRoute;
-    };
-    "/_authed/onboarding": {
-      id: "/_authed/onboarding";
-      path: "/onboarding";
-      fullPath: "/onboarding";
-      preLoaderRoute: typeof AuthedOnboardingRouteImport;
-      parentRoute: typeof AuthedRoute;
-    };
-    "/_authed/settings": {
-      id: "/_authed/settings";
-      path: "/settings";
-      fullPath: "/settings";
-      preLoaderRoute: typeof AuthedSettingsRouteImport;
-      parentRoute: typeof AuthedRoute;
-    };
-    "/_authed/submissions": {
-      id: "/_authed/submissions";
-      path: "/submissions";
-      fullPath: "/submissions";
-      preLoaderRoute: typeof AuthedSubmissionsRouteImport;
-      parentRoute: typeof AuthedRoute;
-    };
-    "/courses/$id": {
-      id: "/courses/$id";
-      path: "/courses/$id";
-      fullPath: "/courses/$id";
-      preLoaderRoute: typeof CoursesIdRouteImport;
-      parentRoute: typeof rootRouteImport;
-    };
-    "/_authed/assignments/": {
-      id: "/_authed/assignments/";
-      path: "/";
-      fullPath: "/assignments/";
-      preLoaderRoute: typeof AuthedAssignmentsIndexRouteImport;
-      parentRoute: typeof AuthedAssignmentsRoute;
-    };
-    "/_authed/assignments/$materialId": {
-      id: "/_authed/assignments/$materialId";
-      path: "/$materialId";
-      fullPath: "/assignments/$materialId";
-      preLoaderRoute: typeof AuthedAssignmentsMaterialIdRouteImport;
-      parentRoute: typeof AuthedAssignmentsRoute;
-    };
-    "/_authed/billing/": {
-      id: "/_authed/billing/";
-      path: "/";
-      fullPath: "/billing/";
-      preLoaderRoute: typeof AuthedBillingIndexRouteImport;
-      parentRoute: typeof AuthedBillingRoute;
-    };
-    "/_authed/billing/monthly": {
-      id: "/_authed/billing/monthly";
-      path: "/monthly";
-      fullPath: "/billing/monthly";
-      preLoaderRoute: typeof AuthedBillingMonthlyRouteImport;
-      parentRoute: typeof AuthedBillingRoute;
-    };
-    "/_authed/courses/": {
-      id: "/_authed/courses/";
-      path: "/courses";
-      fullPath: "/courses/";
-      preLoaderRoute: typeof AuthedCoursesIndexRouteImport;
-      parentRoute: typeof AuthedRoute;
-    };
-    "/_authed/family/billing": {
-      id: "/_authed/family/billing";
-      path: "/billing";
-      fullPath: "/family/billing";
-      preLoaderRoute: typeof AuthedFamilyBillingRouteImport;
-      parentRoute: typeof AuthedFamilyRoute;
-    };
-    "/_authed/people/": {
-      id: "/_authed/people/";
-      path: "/people";
-      fullPath: "/people/";
-      preLoaderRoute: typeof AuthedPeopleIndexRouteImport;
-      parentRoute: typeof AuthedRoute;
-    };
-    "/_authed/people/$id": {
-      id: "/_authed/people/$id";
-      path: "/people/$id";
-      fullPath: "/people/$id";
-      preLoaderRoute: typeof AuthedPeopleIdRouteImport;
-      parentRoute: typeof AuthedRoute;
-    };
-    "/_authed/subscribe/success": {
-      id: "/_authed/subscribe/success";
-      path: "/subscribe/success";
-      fullPath: "/subscribe/success";
-      preLoaderRoute: typeof AuthedSubscribeSuccessRouteImport;
-      parentRoute: typeof AuthedRoute;
-    };
-    "/_authed/billing/bills/$billId": {
-      id: "/_authed/billing/bills/$billId";
-      path: "/bills/$billId";
-      fullPath: "/billing/bills/$billId";
-      preLoaderRoute: typeof AuthedBillingBillsBillIdRouteImport;
-      parentRoute: typeof AuthedBillingRoute;
-    };
-    "/_authed/billing/payers/$payerId": {
-      id: "/_authed/billing/payers/$payerId";
-      path: "/payers/$payerId";
-      fullPath: "/billing/payers/$payerId";
-      preLoaderRoute: typeof AuthedBillingPayersPayerIdRouteImport;
-      parentRoute: typeof AuthedBillingRoute;
-    };
-    "/_authed/family/billing/": {
-      id: "/_authed/family/billing/";
-      path: "/";
-      fullPath: "/family/billing/";
-      preLoaderRoute: typeof AuthedFamilyBillingIndexRouteImport;
-      parentRoute: typeof AuthedFamilyBillingRoute;
-    };
-    "/_authed/family/billing/bills": {
-      id: "/_authed/family/billing/bills";
-      path: "/bills";
-      fullPath: "/family/billing/bills";
-      preLoaderRoute: typeof AuthedFamilyBillingBillsRouteImport;
-      parentRoute: typeof AuthedFamilyBillingRoute;
-    };
-    "/_authed/family/billing/bills/$billId": {
-      id: "/_authed/family/billing/bills/$billId";
-      path: "/$billId";
-      fullPath: "/family/billing/bills/$billId";
-      preLoaderRoute: typeof AuthedFamilyBillingBillsBillIdRouteImport;
-      parentRoute: typeof AuthedFamilyBillingBillsRoute;
-    };
-    "/_authed/family/billing/payments/$paymentId": {
-      id: "/_authed/family/billing/payments/$paymentId";
-      path: "/payments/$paymentId";
-      fullPath: "/family/billing/payments/$paymentId";
-      preLoaderRoute: typeof AuthedFamilyBillingPaymentsPaymentIdRouteImport;
-      parentRoute: typeof AuthedFamilyBillingRoute;
-    };
-    "/_authed/courses/$courseId/modules/$moduleId/edit": {
-      id: "/_authed/courses/$courseId/modules/$moduleId/edit";
-      path: "/courses/$courseId/modules/$moduleId/edit";
-      fullPath: "/courses/$courseId/modules/$moduleId/edit";
-      preLoaderRoute: typeof AuthedCoursesCourseIdModulesModuleIdEditRouteImport;
-      parentRoute: typeof AuthedRoute;
-    };
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_authed': {
+      id: '/_authed'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof AuthedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/accept-invite': {
+      id: '/accept-invite'
+      path: '/accept-invite'
+      fullPath: '/accept-invite'
+      preLoaderRoute: typeof AcceptInviteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/confirm-delete-account': {
+      id: '/confirm-delete-account'
+      path: '/confirm-delete-account'
+      fullPath: '/confirm-delete-account'
+      preLoaderRoute: typeof ConfirmDeleteAccountRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/forgot-password': {
+      id: '/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof ForgotPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/invite': {
+      id: '/invite'
+      path: '/invite'
+      fullPath: '/invite'
+      preLoaderRoute: typeof InviteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/magic-login': {
+      id: '/magic-login'
+      path: '/magic-login'
+      fullPath: '/magic-login'
+      preLoaderRoute: typeof MagicLoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pricing': {
+      id: '/pricing'
+      path: '/pricing'
+      fullPath: '/pricing'
+      preLoaderRoute: typeof PricingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/verify-email': {
+      id: '/verify-email'
+      path: '/verify-email'
+      fullPath: '/verify-email'
+      preLoaderRoute: typeof VerifyEmailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_authed/assignment-notes': {
+      id: '/_authed/assignment-notes'
+      path: '/assignment-notes'
+      fullPath: '/assignment-notes'
+      preLoaderRoute: typeof AuthedAssignmentNotesRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/assignments': {
+      id: '/_authed/assignments'
+      path: '/assignments'
+      fullPath: '/assignments'
+      preLoaderRoute: typeof AuthedAssignmentsRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/billing': {
+      id: '/_authed/billing'
+      path: '/billing'
+      fullPath: '/billing'
+      preLoaderRoute: typeof AuthedBillingRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/book-lesson': {
+      id: '/_authed/book-lesson'
+      path: '/book-lesson'
+      fullPath: '/book-lesson'
+      preLoaderRoute: typeof AuthedBookLessonRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/dashboard': {
+      id: '/_authed/dashboard'
+      path: '/dashboard'
+      fullPath: '/dashboard'
+      preLoaderRoute: typeof AuthedDashboardRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/family': {
+      id: '/_authed/family'
+      path: '/family'
+      fullPath: '/family'
+      preLoaderRoute: typeof AuthedFamilyRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/lessons': {
+      id: '/_authed/lessons'
+      path: '/lessons'
+      fullPath: '/lessons'
+      preLoaderRoute: typeof AuthedLessonsRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/library': {
+      id: '/_authed/library'
+      path: '/library'
+      fullPath: '/library'
+      preLoaderRoute: typeof AuthedLibraryRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/messages': {
+      id: '/_authed/messages'
+      path: '/messages'
+      fullPath: '/messages'
+      preLoaderRoute: typeof AuthedMessagesRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/my-lessons': {
+      id: '/_authed/my-lessons'
+      path: '/my-lessons'
+      fullPath: '/my-lessons'
+      preLoaderRoute: typeof AuthedMyLessonsRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/onboarding': {
+      id: '/_authed/onboarding'
+      path: '/onboarding'
+      fullPath: '/onboarding'
+      preLoaderRoute: typeof AuthedOnboardingRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/settings': {
+      id: '/_authed/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof AuthedSettingsRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/submissions': {
+      id: '/_authed/submissions'
+      path: '/submissions'
+      fullPath: '/submissions'
+      preLoaderRoute: typeof AuthedSubmissionsRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/courses/$id': {
+      id: '/courses/$id'
+      path: '/courses/$id'
+      fullPath: '/courses/$id'
+      preLoaderRoute: typeof CoursesIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_authed/assignments/': {
+      id: '/_authed/assignments/'
+      path: '/'
+      fullPath: '/assignments/'
+      preLoaderRoute: typeof AuthedAssignmentsIndexRouteImport
+      parentRoute: typeof AuthedAssignmentsRoute
+    }
+    '/_authed/assignments/$materialId': {
+      id: '/_authed/assignments/$materialId'
+      path: '/$materialId'
+      fullPath: '/assignments/$materialId'
+      preLoaderRoute: typeof AuthedAssignmentsMaterialIdRouteImport
+      parentRoute: typeof AuthedAssignmentsRoute
+    }
+    '/_authed/billing/': {
+      id: '/_authed/billing/'
+      path: '/'
+      fullPath: '/billing/'
+      preLoaderRoute: typeof AuthedBillingIndexRouteImport
+      parentRoute: typeof AuthedBillingRoute
+    }
+    '/_authed/billing/monthly': {
+      id: '/_authed/billing/monthly'
+      path: '/monthly'
+      fullPath: '/billing/monthly'
+      preLoaderRoute: typeof AuthedBillingMonthlyRouteImport
+      parentRoute: typeof AuthedBillingRoute
+    }
+    '/_authed/courses/': {
+      id: '/_authed/courses/'
+      path: '/courses'
+      fullPath: '/courses/'
+      preLoaderRoute: typeof AuthedCoursesIndexRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/family/billing': {
+      id: '/_authed/family/billing'
+      path: '/billing'
+      fullPath: '/family/billing'
+      preLoaderRoute: typeof AuthedFamilyBillingRouteImport
+      parentRoute: typeof AuthedFamilyRoute
+    }
+    '/_authed/people/': {
+      id: '/_authed/people/'
+      path: '/people'
+      fullPath: '/people/'
+      preLoaderRoute: typeof AuthedPeopleIndexRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/people/$id': {
+      id: '/_authed/people/$id'
+      path: '/people/$id'
+      fullPath: '/people/$id'
+      preLoaderRoute: typeof AuthedPeopleIdRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/subscribe/success': {
+      id: '/_authed/subscribe/success'
+      path: '/subscribe/success'
+      fullPath: '/subscribe/success'
+      preLoaderRoute: typeof AuthedSubscribeSuccessRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/billing/bills/$billId': {
+      id: '/_authed/billing/bills/$billId'
+      path: '/bills/$billId'
+      fullPath: '/billing/bills/$billId'
+      preLoaderRoute: typeof AuthedBillingBillsBillIdRouteImport
+      parentRoute: typeof AuthedBillingRoute
+    }
+    '/_authed/billing/payers/$payerId': {
+      id: '/_authed/billing/payers/$payerId'
+      path: '/payers/$payerId'
+      fullPath: '/billing/payers/$payerId'
+      preLoaderRoute: typeof AuthedBillingPayersPayerIdRouteImport
+      parentRoute: typeof AuthedBillingRoute
+    }
+    '/_authed/family/billing/': {
+      id: '/_authed/family/billing/'
+      path: '/'
+      fullPath: '/family/billing/'
+      preLoaderRoute: typeof AuthedFamilyBillingIndexRouteImport
+      parentRoute: typeof AuthedFamilyBillingRoute
+    }
+    '/_authed/family/billing/bills': {
+      id: '/_authed/family/billing/bills'
+      path: '/bills'
+      fullPath: '/family/billing/bills'
+      preLoaderRoute: typeof AuthedFamilyBillingBillsRouteImport
+      parentRoute: typeof AuthedFamilyBillingRoute
+    }
+    '/_authed/family/billing/bills/$billId': {
+      id: '/_authed/family/billing/bills/$billId'
+      path: '/$billId'
+      fullPath: '/family/billing/bills/$billId'
+      preLoaderRoute: typeof AuthedFamilyBillingBillsBillIdRouteImport
+      parentRoute: typeof AuthedFamilyBillingBillsRoute
+    }
+    '/_authed/family/billing/payments/$paymentId': {
+      id: '/_authed/family/billing/payments/$paymentId'
+      path: '/payments/$paymentId'
+      fullPath: '/family/billing/payments/$paymentId'
+      preLoaderRoute: typeof AuthedFamilyBillingPaymentsPaymentIdRouteImport
+      parentRoute: typeof AuthedFamilyBillingRoute
+    }
+    '/_authed/courses/$courseId/modules/$moduleId/edit': {
+      id: '/_authed/courses/$courseId/modules/$moduleId/edit'
+      path: '/courses/$courseId/modules/$moduleId/edit'
+      fullPath: '/courses/$courseId/modules/$moduleId/edit'
+      preLoaderRoute: typeof AuthedCoursesCourseIdModulesModuleIdEditRouteImport
+      parentRoute: typeof AuthedRoute
+    }
   }
 }
 
 interface AuthedAssignmentsRouteChildren {
-  AuthedAssignmentsMaterialIdRoute: typeof AuthedAssignmentsMaterialIdRoute;
-  AuthedAssignmentsIndexRoute: typeof AuthedAssignmentsIndexRoute;
+  AuthedAssignmentsMaterialIdRoute: typeof AuthedAssignmentsMaterialIdRoute
+  AuthedAssignmentsIndexRoute: typeof AuthedAssignmentsIndexRoute
 }
 
 const AuthedAssignmentsRouteChildren: AuthedAssignmentsRouteChildren = {
   AuthedAssignmentsMaterialIdRoute: AuthedAssignmentsMaterialIdRoute,
   AuthedAssignmentsIndexRoute: AuthedAssignmentsIndexRoute,
-};
+}
 
-const AuthedAssignmentsRouteWithChildren = AuthedAssignmentsRoute._addFileChildren(
-  AuthedAssignmentsRouteChildren,
-);
+const AuthedAssignmentsRouteWithChildren =
+  AuthedAssignmentsRoute._addFileChildren(AuthedAssignmentsRouteChildren)
 
 interface AuthedBillingRouteChildren {
-  AuthedBillingMonthlyRoute: typeof AuthedBillingMonthlyRoute;
-  AuthedBillingIndexRoute: typeof AuthedBillingIndexRoute;
-  AuthedBillingBillsBillIdRoute: typeof AuthedBillingBillsBillIdRoute;
-  AuthedBillingPayersPayerIdRoute: typeof AuthedBillingPayersPayerIdRoute;
+  AuthedBillingMonthlyRoute: typeof AuthedBillingMonthlyRoute
+  AuthedBillingIndexRoute: typeof AuthedBillingIndexRoute
+  AuthedBillingBillsBillIdRoute: typeof AuthedBillingBillsBillIdRoute
+  AuthedBillingPayersPayerIdRoute: typeof AuthedBillingPayersPayerIdRoute
 }
 
 const AuthedBillingRouteChildren: AuthedBillingRouteChildren = {
@@ -843,69 +848,73 @@ const AuthedBillingRouteChildren: AuthedBillingRouteChildren = {
   AuthedBillingIndexRoute: AuthedBillingIndexRoute,
   AuthedBillingBillsBillIdRoute: AuthedBillingBillsBillIdRoute,
   AuthedBillingPayersPayerIdRoute: AuthedBillingPayersPayerIdRoute,
-};
+}
 
 const AuthedBillingRouteWithChildren = AuthedBillingRoute._addFileChildren(
   AuthedBillingRouteChildren,
-);
+)
 
 interface AuthedFamilyBillingBillsRouteChildren {
-  AuthedFamilyBillingBillsBillIdRoute: typeof AuthedFamilyBillingBillsBillIdRoute;
+  AuthedFamilyBillingBillsBillIdRoute: typeof AuthedFamilyBillingBillsBillIdRoute
 }
 
-const AuthedFamilyBillingBillsRouteChildren: AuthedFamilyBillingBillsRouteChildren = {
-  AuthedFamilyBillingBillsBillIdRoute: AuthedFamilyBillingBillsBillIdRoute,
-};
+const AuthedFamilyBillingBillsRouteChildren: AuthedFamilyBillingBillsRouteChildren =
+  {
+    AuthedFamilyBillingBillsBillIdRoute: AuthedFamilyBillingBillsBillIdRoute,
+  }
 
-const AuthedFamilyBillingBillsRouteWithChildren = AuthedFamilyBillingBillsRoute._addFileChildren(
-  AuthedFamilyBillingBillsRouteChildren,
-);
+const AuthedFamilyBillingBillsRouteWithChildren =
+  AuthedFamilyBillingBillsRoute._addFileChildren(
+    AuthedFamilyBillingBillsRouteChildren,
+  )
 
 interface AuthedFamilyBillingRouteChildren {
-  AuthedFamilyBillingBillsRoute: typeof AuthedFamilyBillingBillsRouteWithChildren;
-  AuthedFamilyBillingIndexRoute: typeof AuthedFamilyBillingIndexRoute;
-  AuthedFamilyBillingPaymentsPaymentIdRoute: typeof AuthedFamilyBillingPaymentsPaymentIdRoute;
+  AuthedFamilyBillingBillsRoute: typeof AuthedFamilyBillingBillsRouteWithChildren
+  AuthedFamilyBillingIndexRoute: typeof AuthedFamilyBillingIndexRoute
+  AuthedFamilyBillingPaymentsPaymentIdRoute: typeof AuthedFamilyBillingPaymentsPaymentIdRoute
 }
 
 const AuthedFamilyBillingRouteChildren: AuthedFamilyBillingRouteChildren = {
   AuthedFamilyBillingBillsRoute: AuthedFamilyBillingBillsRouteWithChildren,
   AuthedFamilyBillingIndexRoute: AuthedFamilyBillingIndexRoute,
-  AuthedFamilyBillingPaymentsPaymentIdRoute: AuthedFamilyBillingPaymentsPaymentIdRoute,
-};
+  AuthedFamilyBillingPaymentsPaymentIdRoute:
+    AuthedFamilyBillingPaymentsPaymentIdRoute,
+}
 
-const AuthedFamilyBillingRouteWithChildren = AuthedFamilyBillingRoute._addFileChildren(
-  AuthedFamilyBillingRouteChildren,
-);
+const AuthedFamilyBillingRouteWithChildren =
+  AuthedFamilyBillingRoute._addFileChildren(AuthedFamilyBillingRouteChildren)
 
 interface AuthedFamilyRouteChildren {
-  AuthedFamilyBillingRoute: typeof AuthedFamilyBillingRouteWithChildren;
+  AuthedFamilyBillingRoute: typeof AuthedFamilyBillingRouteWithChildren
 }
 
 const AuthedFamilyRouteChildren: AuthedFamilyRouteChildren = {
   AuthedFamilyBillingRoute: AuthedFamilyBillingRouteWithChildren,
-};
+}
 
-const AuthedFamilyRouteWithChildren = AuthedFamilyRoute._addFileChildren(AuthedFamilyRouteChildren);
+const AuthedFamilyRouteWithChildren = AuthedFamilyRoute._addFileChildren(
+  AuthedFamilyRouteChildren,
+)
 
 interface AuthedRouteChildren {
-  AuthedAssignmentNotesRoute: typeof AuthedAssignmentNotesRoute;
-  AuthedAssignmentsRoute: typeof AuthedAssignmentsRouteWithChildren;
-  AuthedBillingRoute: typeof AuthedBillingRouteWithChildren;
-  AuthedBookLessonRoute: typeof AuthedBookLessonRoute;
-  AuthedDashboardRoute: typeof AuthedDashboardRoute;
-  AuthedFamilyRoute: typeof AuthedFamilyRouteWithChildren;
-  AuthedLessonsRoute: typeof AuthedLessonsRoute;
-  AuthedLibraryRoute: typeof AuthedLibraryRoute;
-  AuthedMessagesRoute: typeof AuthedMessagesRoute;
-  AuthedMyLessonsRoute: typeof AuthedMyLessonsRoute;
-  AuthedOnboardingRoute: typeof AuthedOnboardingRoute;
-  AuthedSettingsRoute: typeof AuthedSettingsRoute;
-  AuthedSubmissionsRoute: typeof AuthedSubmissionsRoute;
-  AuthedPeopleIdRoute: typeof AuthedPeopleIdRoute;
-  AuthedSubscribeSuccessRoute: typeof AuthedSubscribeSuccessRoute;
-  AuthedCoursesIndexRoute: typeof AuthedCoursesIndexRoute;
-  AuthedPeopleIndexRoute: typeof AuthedPeopleIndexRoute;
-  AuthedCoursesCourseIdModulesModuleIdEditRoute: typeof AuthedCoursesCourseIdModulesModuleIdEditRoute;
+  AuthedAssignmentNotesRoute: typeof AuthedAssignmentNotesRoute
+  AuthedAssignmentsRoute: typeof AuthedAssignmentsRouteWithChildren
+  AuthedBillingRoute: typeof AuthedBillingRouteWithChildren
+  AuthedBookLessonRoute: typeof AuthedBookLessonRoute
+  AuthedDashboardRoute: typeof AuthedDashboardRoute
+  AuthedFamilyRoute: typeof AuthedFamilyRouteWithChildren
+  AuthedLessonsRoute: typeof AuthedLessonsRoute
+  AuthedLibraryRoute: typeof AuthedLibraryRoute
+  AuthedMessagesRoute: typeof AuthedMessagesRoute
+  AuthedMyLessonsRoute: typeof AuthedMyLessonsRoute
+  AuthedOnboardingRoute: typeof AuthedOnboardingRoute
+  AuthedSettingsRoute: typeof AuthedSettingsRoute
+  AuthedSubmissionsRoute: typeof AuthedSubmissionsRoute
+  AuthedPeopleIdRoute: typeof AuthedPeopleIdRoute
+  AuthedSubscribeSuccessRoute: typeof AuthedSubscribeSuccessRoute
+  AuthedCoursesIndexRoute: typeof AuthedCoursesIndexRoute
+  AuthedPeopleIndexRoute: typeof AuthedPeopleIndexRoute
+  AuthedCoursesCourseIdModulesModuleIdEditRoute: typeof AuthedCoursesCourseIdModulesModuleIdEditRoute
 }
 
 const AuthedRouteChildren: AuthedRouteChildren = {
@@ -926,10 +935,12 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedSubscribeSuccessRoute: AuthedSubscribeSuccessRoute,
   AuthedCoursesIndexRoute: AuthedCoursesIndexRoute,
   AuthedPeopleIndexRoute: AuthedPeopleIndexRoute,
-  AuthedCoursesCourseIdModulesModuleIdEditRoute: AuthedCoursesCourseIdModulesModuleIdEditRoute,
-};
+  AuthedCoursesCourseIdModulesModuleIdEditRoute:
+    AuthedCoursesCourseIdModulesModuleIdEditRoute,
+}
 
-const AuthedRouteWithChildren = AuthedRoute._addFileChildren(AuthedRouteChildren);
+const AuthedRouteWithChildren =
+  AuthedRoute._addFileChildren(AuthedRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
@@ -944,16 +955,16 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   VerifyEmailRoute: VerifyEmailRoute,
   CoursesIdRoute: CoursesIdRoute,
-};
+}
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
-  ._addFileTypes<FileRouteTypes>();
+  ._addFileTypes<FileRouteTypes>()
 
-import type { getRouter } from "./router.tsx";
-import type { createStart } from "@tanstack/react-start";
-declare module "@tanstack/react-start" {
+import type { getRouter } from './router.tsx'
+import type { createStart } from '@tanstack/react-start'
+declare module '@tanstack/react-start' {
   interface Register {
-    ssr: true;
-    router: Awaited<ReturnType<typeof getRouter>>;
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
   }
 }
