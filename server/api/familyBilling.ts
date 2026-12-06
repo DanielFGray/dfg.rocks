@@ -13,15 +13,11 @@ import {
 } from "../../shared/schemas.js";
 import { FamilyBilling } from "../services/familyBilling.js";
 import type { Selectable } from "kysely";
-import type {
-  AppPublicBills,
-  AppPublicPayments,
-  AppPublicCredits,
-  AppPublicBillAdjustments,
-} from "../../generated/db.js";
 import { Forbidden } from "@danielfgray/stompbox/http";
+import type { Schema } from "effect";
+import { BillRow, CreditRow, PaymentRow } from "../services/familyBilling.js";
 
-function serializeBill(bill: Selectable<AppPublicBills>): Bill {
+function serializeBill(bill: Schema.Schema.Type<typeof BillRow>): Bill {
   return {
     id: bill.id,
     payer_id: bill.payer_id,
@@ -44,12 +40,12 @@ function serializeBill(bill: Selectable<AppPublicBills>): Bill {
   };
 }
 
-function serializeFamilyBill(bill: Selectable<AppPublicBills>): FamilyBill {
+function serializeFamilyBill(bill: Schema.Schema.Type<typeof BillRow>): FamilyBill {
   const { notes: _notes, ...publicBill } = serializeBill(bill);
   return publicBill;
 }
 
-function serializePayment(p: Selectable<AppPublicPayments>): Payment {
+function serializePayment(p: Schema.Schema.Type<typeof PaymentRow>): Payment {
   return {
     id: p.id,
     payer_id: p.payer_id,
@@ -64,12 +60,12 @@ function serializePayment(p: Selectable<AppPublicPayments>): Payment {
   };
 }
 
-function serializeFamilyPayment(p: Selectable<AppPublicPayments>): FamilyPayment {
+function serializeFamilyPayment(p: Schema.Schema.Type<typeof PaymentRow>): FamilyPayment {
   const { notes: _notes, ...publicPayment } = serializePayment(p);
   return publicPayment;
 }
 
-function serializeCredit(c: Selectable<AppPublicCredits>): Credit {
+function serializeCredit(c: Schema.Schema.Type<typeof CreditRow>): Credit {
   return {
     id: c.id,
     payer_id: c.payer_id,
@@ -135,7 +131,7 @@ export const FamilyBillingApiGroupLive = HttpApiBuilder.group(
           return {
             ...serializeFamilyBill(result),
             line_items: result.lineItems,
-            adjustments: result.adjustments.map((adj: Selectable<AppPublicBillAdjustments>) => ({
+            adjustments: result.adjustments.map((adj) => ({
               id: adj.id,
               bill_id: adj.bill_id,
               amount_cents: adj.amount_cents,

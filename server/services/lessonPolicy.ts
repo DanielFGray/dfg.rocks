@@ -7,7 +7,8 @@ import {
   type FeePolicyOutcome,
   type LessonCancellationPolicy,
 } from "../../shared/schemas.js";
-import { ownerDb } from "@danielfgray/stompbox/visitor";
+import { OwnerPool } from "@danielfgray/stompbox/visitor";
+import { runnerOn } from "@danielfgray/stompbox/db";
 import type { DB } from "../../generated/db.js";
 import { sql } from "kysely";
 
@@ -55,7 +56,6 @@ function numberSetting(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
-const owner = ownerDb<DB>();
 
 const AdminSettingColumns = S.Struct({
   key: S.String,
@@ -68,6 +68,9 @@ const OverlapCountColumns = S.Struct({
 
 export class LessonPolicy extends Context.Service<LessonPolicy>()("dfg-rocks/lessonPolicy", {
   make: Effect.gen(function* () {
+    // The pool is bound here, so the service's methods stay free of
+    // OwnerPool in their context: handlers call them where no pool is provided.
+    const owner = runnerOn<DB, never>(Effect.succeed(yield* OwnerPool));
     const getSettings = Effect.fn("getCancellationPolicySettings")(function* () {
       const rows = yield* owner.all(AdminSettingColumns, (k) =>
         k

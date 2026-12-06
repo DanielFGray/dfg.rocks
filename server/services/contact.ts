@@ -1,7 +1,8 @@
 import { Effect, Config, Context, Layer, Option } from "effect";
-import { addJob } from "../addJob.js";
+import { makeAddJob } from "../addJob.js";
 import type { ContactPayload } from "../../shared/api/public.js";
-import { ownerDb } from "@danielfgray/stompbox/visitor";
+import { OwnerPool } from "@danielfgray/stompbox/visitor";
+import { runnerOn, toDatabaseError } from "@danielfgray/stompbox/db";
 import { Geolocation, type GeoLocation } from "./geolocation.js";
 import { Forbidden } from "@danielfgray/stompbox/http";
 import { Denied } from "../../shared/api/errors.js";
@@ -10,6 +11,14 @@ import type { DB } from "../../generated/db.js";
 /** The site's contact form. */
 export class Contact extends Context.Service<Contact>()("dfg-rocks/contact", {
   make: Effect.gen(function* () {
+    // The pool is bound here, so the service's methods stay free of
+    // OwnerPool in their context: the public handler calls them where no pool
+    // is provided.
+    const pool = yield* OwnerPool;
+    const owner = runnerOn<DB, never>(Effect.succeed(pool));
+    const addJob = makeAddJob(pool);
+    const inOwnerTransaction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      pool.withTransaction(effect).pipe(toDatabaseError);
     const geolocation = yield* Geolocation;
     const adminEmail = yield* Config.NonEmptyString("ADMIN_EMAIL");
     return {
@@ -56,7 +65,7 @@ export class Contact extends Context.Service<Contact>()("dfg-rocks/contact", {
           });
         }
         // One transaction: the submission and its notification email exist together or not at all.
-        yield* owner.withTransaction(
+        yield* inOwnerTransaction(
           Effect.gen(function* () {
             yield* owner.exec(
               (k) =>
@@ -113,4 +122,3 @@ const locationField = (
     ),
   );
 
-const owner = ownerDb<DB>();

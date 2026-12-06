@@ -1,6 +1,7 @@
 import { Effect, Context, Layer, Option, Schema } from "effect";
 import { User, UserRole } from "../../shared/schemas.js";
-import { ownerDb } from "@danielfgray/stompbox/visitor";
+import { OwnerPool } from "@danielfgray/stompbox/visitor";
+import { runnerOn } from "@danielfgray/stompbox/db";
 import type { DB } from "../../generated/db.js";
 import { Sessions } from "./sessions.js";
 
@@ -11,13 +12,14 @@ export type UserResponse = Pick<
 >;
 
 /** This file's owner queries; row-level security does not limit the owner. */
-const owner = ownerDb<DB>();
-
 const PrimaryEmail = Schema.Struct({ email: Schema.NullOr(Schema.String) });
 
 export class Users extends Context.Service<Users>()("dfg-rocks/users", {
   make: Effect.gen(function* () {
     const sessions = yield* Sessions;
+    // The pool is bound here: the login handler calls these methods where no
+    // pool is provided.
+    const owner = runnerOn<DB, never>(Effect.succeed(yield* OwnerPool));
 
     const primaryEmailForUser = (userId: string) =>
       owner.maybe(PrimaryEmail, (k) =>

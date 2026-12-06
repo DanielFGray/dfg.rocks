@@ -1,5 +1,5 @@
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import { Effect } from "effect";
+import { Effect, Option, Schema as S } from "effect";
 import { withAuthContext } from "../visitor.js";
 import { Contract } from "../../shared/httpApi.js";
 import { CurrentSession } from "../../shared/api/guards.js";
@@ -104,7 +104,9 @@ export const LessonsApiGroupLive = HttpApiBuilder.group(Contract, "lessons", (ha
         );
         return rows.map((row) => ({
           ...row,
-          material_ids: row.material_ids ?? null,
+          material_ids: Option.getOrNull(
+            S.decodeUnknownOption(S.NullOr(S.Array(S.String)))(row.material_ids),
+          ),
         }));
       }),
     )

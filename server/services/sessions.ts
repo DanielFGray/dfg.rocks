@@ -3,7 +3,8 @@ import { Effect, Option, Context, Layer } from "effect";
 import * as S from "effect/Schema";
 import { sql } from "kysely";
 import { UserRole } from "../../shared/schemas.js";
-import { ownerDb } from "@danielfgray/stompbox/visitor";
+import { OwnerPool } from "@danielfgray/stompbox/visitor";
+import { runnerOn } from "@danielfgray/stompbox/db";
 import type { DB } from "../../generated/db.js";
 import type { SignedIn } from "../../shared/api/guards.js";
 import { Forbidden, Unauthorized } from "@danielfgray/stompbox/http";
@@ -89,22 +90,11 @@ class SessionNotFoundError extends S.TaggedError<
   }
 }
 
-type LiveSessionRecord = {
-  session_id: string;
-  cookie_id: string;
-  secret_hash_hex: string;
-  user_id: string;
-  username: string;
-  name: string | null;
-  role: UserRole;
-  expires_at: Date;
-  active_student_id: string | null;
-};
-
-const owner = ownerDb<DB>();
-
 export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", {
   make: Effect.gen(function* () {
+    // The pool is bound here, so the session methods stay free of OwnerPool in
+    // their context: guards and handlers call them where no pool is provided.
+    const owner = runnerOn<DB, never>(Effect.succeed(yield* OwnerPool));
     const loadLiveSessionByCookieIdEffect = Effect.fnUntraced(function* (cookieId: string) {
       const row = yield* owner.maybe(
         LiveSessionColumns,
@@ -201,7 +191,7 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
           (k) =>
             k.selectFrom("app_public.users").select(["id"]).where("id", "=", userId),
         );
-        const user = yield* Option.match(row, {
+        yield* Option.match(row, {
           // The caller names a user it just read; a miss is a defect.
           onNone: () => Effect.die(new SessionUserNotFoundError({ userId })),
           onSome: Effect.succeed,

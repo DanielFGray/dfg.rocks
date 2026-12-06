@@ -1,15 +1,16 @@
 import { Array as Arr, Config, Context, Effect, Layer, Match, Option, Schema } from "effect";
-import { ownerDb } from "@danielfgray/stompbox/visitor";
-import { addJob } from "../server/addJob.js";
-import type { DB } from "../../generated/db.js";
+import { OwnerPool } from "@danielfgray/stompbox/visitor";
+import { runnerOn } from "@danielfgray/stompbox/db";
+import { makeAddJob } from "../server/addJob.js";
+import type { DB } from "../generated/db.js";
 import type { QueuedEmail } from "./email/mailKinds.js";
-
-/** This file's owner queries; row-level security does not limit the owner. */
-const owner = ownerDb<DB>();
 
 /** Account notifications from the database's queued events. */
 export class AccountMail extends Context.Service<AccountMail>()("dfg-rocks/accountMail", {
   make: Effect.gen(function* () {
+    const pool = yield* OwnerPool;
+    const owner = runnerOn<DB, never>(Effect.succeed(pool));
+    const addJob = makeAddJob(pool);
     const queue = (email: QueuedEmail) => addJob("send_email", email).pipe(Effect.asVoid);
     const user = (id: string) =>
       owner.maybe(UserColumns, (k) =>

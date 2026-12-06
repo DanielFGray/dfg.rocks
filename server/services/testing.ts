@@ -7,16 +7,19 @@ import type { SubscriptionPlan } from "../../shared/api/subscriptions.js";
 import { extractNotationTracksFromBytes, resolveAssignedTrackIndex } from "./notationService.js";
 import { Sessions } from "./sessions.js";
 import { Storage } from "./storage.js";
-import { ownerDb } from "@danielfgray/stompbox/visitor";
+import { OwnerPool } from "@danielfgray/stompbox/visitor";
+import { runnerOn } from "@danielfgray/stompbox/db";
 import type { DB } from "../../generated/db.js";
 
 /** This file's owner queries; the seeding API runs outside any request transaction. */
-const owner = ownerDb<DB>();
 
 const IdColumns = Schema.Struct({ id: Schema.String });
 
 export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
   make: Effect.gen(function* () {
+    // The pool is bound here, so the service's methods stay free of
+    // OwnerPool in their context: handlers call them where no pool is provided.
+    const owner = runnerOn<DB, never>(Effect.succeed(yield* OwnerPool));
     const storage = yield* Storage;
     const sessions = yield* Sessions;
 

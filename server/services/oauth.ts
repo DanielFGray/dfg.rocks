@@ -9,8 +9,10 @@ import {
 import { Config, Context, Option, Duration, Effect, Layer, Redacted } from "effect";
 import * as S from "effect/Schema";
 import { sql } from "kysely";
+import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { UserRow } from "./users.js";
-import { ownerDb } from "@danielfgray/stompbox/visitor";
+import { OwnerPool } from "@danielfgray/stompbox/visitor";
+import { runnerOn } from "@danielfgray/stompbox/db";
 import { BooleanFromString } from "../../shared/schemas.js";
 import { ServiceUnavailable } from "@danielfgray/stompbox/http";
 import { BadGateway, Denied } from "../../shared/api/errors.js";
@@ -27,15 +29,16 @@ const OAuthUserRow = S.Struct({
   id: S.String,
   username: S.String,
   name: S.NullOr(S.String),
-  role: S.NullOr(UserRoleSchema),
-  is_verified: S.NullOr(S.Boolean),
+  role: UserRoleSchema,
+  is_verified: S.Boolean,
 });
-
-const owner = ownerDb<DB>();
 
 /** Accounts that sign in through an OAuth provider. */
 export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
   make: Effect.gen(function* () {
+    // The pool is bound here, so the OAuth methods stay free of OwnerPool in
+    // their context: the public handlers call them where no pool is provided.
+    const owner = runnerOn<DB, never>(Effect.succeed(yield* OwnerPool));
     return {
       createAuthorizationRequest: Effect.fnUntraced(function* (
         provider: OAuthProvider,

@@ -1,5 +1,5 @@
 import { Effect, Option, Context, Layer } from "effect";
-import { addJob } from "../addJob.js";
+import { makeAddJob } from "../addJob.js";
 import { sql } from "kysely";
 import { needsOnboarding } from "./onboarding.js";
 import type { UserRow } from "./users.js";
@@ -7,12 +7,12 @@ import { Users } from "./users.js";
 import { Unauthorized } from "@danielfgray/stompbox/http";
 import { Denied } from "../../shared/api/errors.js";
 import { Sessions } from "./sessions.js";
-import { ownerDb, visitorDb } from "@danielfgray/stompbox/visitor";
+import { OwnerPool, visitorDb } from "@danielfgray/stompbox/visitor";
+import { runnerOn, toDatabaseError } from "@danielfgray/stompbox/db";
 import * as S from "effect/Schema";
-import { UserRole, ContentVisibility } from "../../shared/schemas.js";
+import { UserRole } from "../../shared/schemas.js";
 import type { DB } from "../../generated/db.js";
 
-const owner = ownerDb<DB>();
 const visitor = visitorDb<DB>();
 
 /**
@@ -20,6 +20,13 @@ const visitor = visitorDb<DB>();
  */
 export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
   make: Effect.gen(function* () {
+    // The pool is bound here, so the service's methods stay free of
+    // OwnerPool in their context: handlers call them where no pool is provided.
+    const pool = yield* OwnerPool;
+    const owner = runnerOn<DB, never>(Effect.succeed(pool));
+    const addJob = makeAddJob(pool);
+    const inOwnerTransaction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      pool.withTransaction(effect).pipe(toDatabaseError);
     const users = yield* Users;
     const sessions = yield* Sessions;
 
@@ -104,25 +111,26 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
                     .select("active_student_id")
                     .where("id", "=", sessionId),
               ),
-            );
+            )?.active_student_id;
 
-      const activeStudent =
+      const activeStudentRow =
         activeStudentId && isParent
-          ? Option.getOrUndefined(
-              yield* visitor.maybe(
-                ActiveStudentRow,
-                (k) =>
-                  k
-                    .selectFrom("app_public.users")
-                    .select(["id", "username", "name"])
-                    .where("id", "=", activeStudentId),
-              ),
+          ? yield* visitor.maybe(
+              ActiveStudentRow,
+              (k) =>
+                k
+                  .selectFrom("app_public.users")
+                  .select(["id", "username", "name"])
+                  .where("id", "=", activeStudentId),
             )
-          : null;
+          : Option.none<typeof ActiveStudentRow.Type>();
 
       return {
         user: userResult,
-        needsOnboarding: profile ? needsOnboarding(profile) : false,
+        needsOnboarding: Option.match(profile, {
+          onNone: () => false,
+          onSome: (p) => needsOnboarding(p),
+        }),
         isParent,
         familyStudents: familyStudents.map((s) => ({
           id: s.id,
@@ -133,20 +141,20 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
           is_verified: s.is_verified,
         })),
         activeStudentId,
-        activeStudent:
-          activeStudent !== null
-            ? {
-                id: activeStudent.id,
-                username: activeStudent.username,
-                name: activeStudent.name ?? "",
-              }
-            : null,
+        activeStudent: Option.match(activeStudentRow, {
+          onNone: () => null,
+          onSome: (student) => ({
+            id: student.id,
+            username: student.username,
+            name: student.name ?? "",
+          }),
+        }),
       };
     });
 
     return {
       login: Effect.fnUntraced(function* ({ id, password }: { id: string; password: string }) {
-        const session = yield* owner.one(
+        const session = yield* owner.maybe(
           LoginRow,
           (k) =>
             k
@@ -171,9 +179,9 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
           return yield* new Unauthorized({ message: "Invalid credentials" });
         }
 
-        const createdSession = yield* sessions.issueTokenForSession(session.id);
+        const createdSession = yield* sessions.issueTokenForSession(session.value.id);
 
-        return { user: session, ...createdSession };
+        return { user: session.value, ...createdSession };
       }),
 
       logout: Effect.fnUntraced(function* (cookieId?: string) {
@@ -200,7 +208,7 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
         token: string;
         password: string;
       }) {
-        const session = yield* owner.one(
+        const session = yield* owner.maybe(
           ResetPasswordRow,
           (k) =>
             k
@@ -234,7 +242,7 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
           return yield* new Denied({ message: "Invalid or expired token" });
         }
 
-        const freshSession = yield* sessions.issueTokenForSession(session.id);
+        const freshSession = yield* sessions.issueTokenForSession(session.value.id);
 
         return { token: freshSession.token, expiresAt: freshSession.expiresAt };
       }),
@@ -250,7 +258,7 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
       }),
 
       consumeMagicLink: Effect.fn("consumeMagicLink")(function* (token: string) {
-        return yield* owner.withTransaction(
+        return yield* inOwnerTransaction(
           Effect.gen(function* () {
             const user = yield* Effect.fromOption(
               yield* owner.maybe(
@@ -264,7 +272,7 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
             );
             // generate_magic_link only mails a verified address, so the account is already
             // verified. The user's other addresses stay as they are: this link proves none of them.
-            return yield* users.sessionFromUser(user);
+            return yield* users.sessionFromUser({ ...user, name: user.name ?? "" });
           }),
         );
       }),

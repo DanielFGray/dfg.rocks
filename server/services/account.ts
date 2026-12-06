@@ -1,7 +1,8 @@
 import { Effect, Option, Context, Layer } from "effect";
 import { Sessions } from "./sessions.js";
 import { sql } from "kysely";
-import { ownerDb, visitorDb } from "@danielfgray/stompbox/visitor";
+import { OwnerPool, visitorDb } from "@danielfgray/stompbox/visitor";
+import { runnerOn } from "@danielfgray/stompbox/db";
 import { Forbidden, NotFound } from "@danielfgray/stompbox/http";
 import { Denied } from "../../shared/api/errors.js";
 import * as S from "effect/Schema";
@@ -10,6 +11,9 @@ import type { DB } from "../../generated/db.js";
 /** A signed-in user's own account: email addresses, deletion, and the active student. */
 export class Account extends Context.Service<Account>()("dfg-rocks/account", {
   make: Effect.gen(function* () {
+    // The pool is bound here, so the service's methods stay free of
+    // OwnerPool in their context: handlers call them where no pool is provided.
+    const owner = runnerOn<DB, never>(Effect.succeed(yield* OwnerPool));
     const sessions = yield* Sessions;
     return {
       requestDeleteAccount: Effect.fn("requestDeleteAccount")(function* () {
@@ -205,5 +209,4 @@ const UserEmailColumns = S.Struct({
   created_at: S.Date,
 });
 
-const owner = ownerDb<DB>();
 const visitor = visitorDb<DB>();

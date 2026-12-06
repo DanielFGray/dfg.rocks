@@ -9,7 +9,8 @@ import { Config, Duration, Effect, Option, Context, Layer, Redacted } from "effe
 import * as S from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpBody from "effect/http/HttpBody";
-import { ownerDb } from "@danielfgray/stompbox/visitor";
+import { OwnerPool } from "@danielfgray/stompbox/visitor";
+import { runnerOn } from "@danielfgray/stompbox/db";
 import type { DB } from "../../generated/db.js";
 import { AvailableSlots } from "../../shared/api/lessons.js";
 import { type TimeSlot, WorkingHours } from "../../shared/schemas.js";
@@ -129,10 +130,12 @@ function mapGoogleCalendarAuthError(error: unknown): Denied | BadGateway {
 
 // === admin_settings helpers (Effect-native) ===
 /** Google Calendar integration and stored calendar settings. */
-const owner = ownerDb<DB>();
 
 export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks/googleCalendar", {
   make: Effect.gen(function* () {
+    // The pool is bound here, so the service's methods stay free of
+    // OwnerPool in their context: handlers call them where no pool is provided.
+    const owner = runnerOn<DB, never>(Effect.succeed(yield* OwnerPool));
     const client = yield* HttpClient.HttpClient;
 
     const getSettingEffect = Effect.fnUntraced(function* (key: string) {
@@ -331,10 +334,9 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
       return slots;
     }
 
-    const calId = yield* getCalendarIdEffect();
-
     // === Core implementations (Effect-native) ===
     const listEventsEffect = Effect.fnUntraced(function* (timeMin: string, timeMax: string) {
+      const calid = yield* getCalendarIdEffect();
       const all: GcalEvent[] = [];
       let pageToken: string | undefined;
       while (true) {
@@ -347,7 +349,7 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
         });
         if (pageToken) params.set("pageToken", pageToken);
         const res = yield* gcalFetchEffect(
-          `/calendars/${encodeURIComponent(calId)}/events?${params.toString()}`,
+          `/calendars/${encodeURIComponent(calid)}/events?${params.toString()}`,
         );
         const json = yield* res.json.pipe(
           Effect.catch(
@@ -376,6 +378,7 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
      * `nextSyncToken` only after applying the returned changes.
      */
     const syncAllPages = Effect.fnUntraced(function* (query: URLSearchParams) {
+      const calid = yield* getCalendarIdEffect();
       const events: GcalChange[] = [];
       let nextSyncToken: string | undefined;
       let pageToken: string | undefined;
@@ -383,7 +386,7 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
         const params = new URLSearchParams(query);
         if (pageToken) params.set("pageToken", pageToken);
         const res = yield* gcalFetchEffect(
-          `/calendars/${encodeURIComponent(calId)}/events?${params.toString()}`,
+          `/calendars/${encodeURIComponent(calid)}/events?${params.toString()}`,
         );
         const json = yield* res.json.pipe(
           Effect.catch(
@@ -494,6 +497,7 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
         start: string;
         end: string;
       }) {
+        const calid = yield* getCalendarIdEffect();
         const body = {
           id: params.id,
           summary: params.summary,
@@ -501,14 +505,14 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
           start: { dateTime: params.start },
           end: { dateTime: params.end },
         };
-        const res = yield* gcalFetchEffect(`/calendars/${encodeURIComponent(calId)}/events`, {
+        const res = yield* gcalFetchEffect(`/calendars/${encodeURIComponent(calid)}/events`, {
           method: "POST",
           body,
         }).pipe(
           Effect.catchTag("BadGateway", (error) =>
             error.upstreamStatus === 409
               ? gcalFetchEffect(
-                  `/calendars/${encodeURIComponent(calId)}/events/${encodeURIComponent(params.id)}`,
+                  `/calendars/${encodeURIComponent(calid)}/events/${encodeURIComponent(params.id)}`,
                 )
               : Effect.fail(error),
           ),
@@ -531,8 +535,9 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
       }),
 
       deleteEvent: Effect.fnUntraced(function* (eventId: string) {
+        const calid = yield* getCalendarIdEffect();
         yield* gcalFetchEffect(
-          `/calendars/${encodeURIComponent(calId)}/events/${encodeURIComponent(eventId)}`,
+          `/calendars/${encodeURIComponent(calid)}/events/${encodeURIComponent(eventId)}`,
           { method: "DELETE" },
         ).pipe(
           Effect.catchTag("BadGateway", (error) =>
@@ -552,13 +557,14 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
           end?: string;
         },
       ) {
+        const calid = yield* getCalendarIdEffect();
         const body: Record<string, unknown> = {};
         if (params.summary !== undefined) body.summary = params.summary;
         if (params.description !== undefined) body.description = params.description;
         if (params.start !== undefined) body.start = { dateTime: params.start };
         if (params.end !== undefined) body.end = { dateTime: params.end };
         yield* gcalFetchEffect(
-          `/calendars/${encodeURIComponent(calId)}/events/${encodeURIComponent(eventId)}`,
+          `/calendars/${encodeURIComponent(calid)}/events/${encodeURIComponent(eventId)}`,
           { method: "PATCH", body },
         );
       }),

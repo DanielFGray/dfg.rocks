@@ -180,7 +180,9 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
             tokens: tokens.data,
           }),
         );
-        const session = yield* Users.use((userService) => userService.sessionFromUser(user));
+        const session = yield* Users.use((userService) =>
+          userService.sessionFromUser({ ...user, name: user.name ?? "" }),
+        );
         let response = HttpServerResponse.redirect(
           new URL(getOAuthRedirectTarget(redirectTarget), rootUrl).toString(),
         );
@@ -293,7 +295,9 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
             tokens: tokens.data,
           }),
         );
-        const session = yield* Users.use((userService) => userService.sessionFromUser(linkedUser));
+        const session = yield* Users.use((userService) =>
+          userService.sessionFromUser({ ...linkedUser, name: linkedUser.name ?? "" }),
+        );
         let response = HttpServerResponse.redirect(
           new URL(getOAuthRedirectTarget(redirectTarget), rootUrl).toString(),
         );

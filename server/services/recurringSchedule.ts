@@ -360,7 +360,8 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
           active: input.active,
         };
         let scheduleId = input.id;
-        if (scheduleId) {
+        if (scheduleId !== undefined) {
+          const id = scheduleId;
           const existing = yield* visitor.maybe(
             ScheduleIdColumns,
             (k) =>
@@ -368,7 +369,7 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
                 .selectFrom("app_public.recurring_schedules as rs")
                 .innerJoin("app_public.student_rates as sr", "sr.id", "rs.student_rate_id")
                 .select("rs.id")
-                .where("rs.id", "=", scheduleId)
+                .where("rs.id", "=", id)
                 .where("sr.student_id", "=", studentId),
           );
           if (Option.isNone(existing)) {
@@ -378,7 +379,7 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
             k
               .updateTable("app_public.recurring_schedules")
               .set(scheduleValues)
-              .where("id", "=", scheduleId),
+              .where("id", "=", id),
           );
         } else {
           const inserted = yield* visitor.one(
@@ -519,7 +520,7 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
               .returning(paymentColumns),
         );
 
-        let payment;
+        let payment: typeof PaymentRow.Type;
         let shouldEnqueue = false;
         if (Option.isSome(inserted)) {
           payment = inserted.value;

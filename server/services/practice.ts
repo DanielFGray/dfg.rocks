@@ -118,6 +118,34 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
         return q;
       });
     }),
+      createPracticeTake: Effect.fn("createPracticeTake")(function* (values: {
+        studentId: string;
+        materialId: string;
+        bpm: number;
+        subdivision: number;
+        notesHeard: number;
+        onTimePct: number;
+        meanOffsetMs: number;
+        spreadMs: number;
+      }) {
+        return yield* visitor.one(
+          PracticeTakeColumns,
+          (k) =>
+            k
+              .insertInto("app_public.practice_takes")
+              .values({
+                student_id: values.studentId,
+                material_id: values.materialId,
+                bpm: values.bpm,
+                subdivision: values.subdivision,
+                notes_heard: values.notesHeard,
+                on_time_pct: values.onTimePct,
+                mean_offset_ms: values.meanOffsetMs,
+                spread_ms: values.spreadMs,
+              })
+              .returningAll(),
+        );
+      }),
     /** The inbox leaves spam out; `spam: true` lists only the rows saved as spam. */
     listSubmissions: Effect.fn("listSubmissions")(function* (
       limit: number,
@@ -196,10 +224,22 @@ const PracticeTakeColumns = S.Struct({
   on_time_pct: S.Number,
   mean_offset_ms: S.Number,
   spread_ms: S.Number,
+  taken_at: S.Date,
 });
 
 const ContactSubmissionColumns = S.Struct({
   id: S.String,
+  name: S.String,
+  email: S.String,
+  phone: S.NullOr(S.String),
+  instrument: S.String,
+  format: S.String,
+  message: S.String,
+  ip_address: S.NullOr(S.String),
+  location_city: S.NullOr(S.String),
+  location_country: S.NullOr(S.String),
+  location_region: S.NullOr(S.String),
+  is_read: S.Boolean,
   spam_reason: S.NullOr(S.String),
   created_at: S.Date,
 });

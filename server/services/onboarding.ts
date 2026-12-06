@@ -4,6 +4,7 @@ import { sql } from "kysely";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
 import { StudentProfiles } from "./studentProfiles.js";
 import { FinishOnboardingPayload, OnboardingState } from "../../shared/api/onboarding.js";
+import { UserRole } from "../../shared/schemas.js";
 import { Conflict } from "@danielfgray/stompbox/http";
 import * as S from "effect/Schema";
 import type { DB } from "../../generated/db.js";
@@ -24,7 +25,7 @@ export class Onboarding extends Context.Service<Onboarding>()("dfg-rocks/onboard
 
     /** The staff invitation that made the account, when one did. */
     const invitationFor = Effect.fn("Onboarding.invitationFor")(function* (userId: string) {
-      const [invitation] = yield* visitor.maybe(
+      const invitation = yield* visitor.maybe(
         InvitationRow,
         (k) =>
           k
@@ -34,13 +35,13 @@ export class Onboarding extends Context.Service<Onboarding>()("dfg-rocks/onboard
             .where("invitation.user_id", "=", userId)
             .where("invitation.family_id", "is", null),
       );
-      return invitation ?? null;
+      return Option.getOrNull(invitation);
     });
 
     return {
       state: Effect.fn("Onboarding.state")(function* (userId: string) {
         const user = yield* visitor.one(
-          UserRowSchema,
+          UserStateRow,
           (k) =>
             k
               .selectFrom("app_public.users as u")
@@ -69,13 +70,15 @@ export class Onboarding extends Context.Service<Onboarding>()("dfg-rocks/onboard
         userId: string,
         answers: FinishOnboardingPayload,
       ) {
-        const [user] = yield* visitor.maybe(
-          UserRowSchema,
-          (k) =>
-            k
-              .selectFrom("app_public.users")
-              .select(["role", "onboarded_at"])
-              .where("id", "=", userId),
+        const user = Option.getOrNull(
+          yield* visitor.maybe(
+            UserOnboardRow,
+            (k) =>
+              k
+                .selectFrom("app_public.users")
+                .select(["role", "onboarded_at"])
+                .where("id", "=", userId),
+          ),
         );
         // Settings is where a finished account edits itself.
         if (!user || !needsOnboarding(user)) {
@@ -84,13 +87,13 @@ export class Onboarding extends Context.Service<Onboarding>()("dfg-rocks/onboard
             reason: "already_exists",
           });
         }
-        yield* visitor.execute(
-          (k) =>
+        yield* visitor
+          .exec((k) =>
             k
               .updateTable("app_public.users")
               .set({ name: answers.name.trim(), username: answers.username })
               .where("id", "=", userId),
-        )
+          )
           .pipe(
             Effect.catchIf(
               // The database's unique-constraint refusal is the username being taken.
@@ -102,13 +105,16 @@ export class Onboarding extends Context.Service<Onboarding>()("dfg-rocks/onboard
           );
 
         if (answers.password !== undefined) {
-          const [row] = yield* visitor.execute(
-            (k) =>
-              k.selectNoFrom((eb) =>
-                eb
-                  .fn<boolean>("app_public.set_initial_password", [eb.val(answers.password)])
-                  .as("set"),
-              ),
+          const row = Option.getOrNull(
+            yield* visitor.maybe(
+              SetPasswordRow,
+              (k) =>
+                k.selectNoFrom((eb) =>
+                  eb
+                    .fn<boolean>("app_public.set_initial_password", [eb.val(answers.password)])
+                    .as("set"),
+                ),
+            ),
           );
           if (!row?.set) {
             return yield* new Conflict({
@@ -118,8 +124,8 @@ export class Onboarding extends Context.Service<Onboarding>()("dfg-rocks/onboard
           }
         }
         if (answers.profile !== undefined) yield* profiles.save(userId, answers.profile);
-        yield* visitor.execute(
-          (k) => k.selectNoFrom((eb) => eb.fn<void>("app_public.finish_onboarding", []).as("finish")),
+        yield* visitor.exec((k) =>
+          k.selectNoFrom((eb) => eb.fn<void>("app_public.finish_onboarding", []).as("finish")),
         );
       }),
     };
@@ -129,15 +135,22 @@ export class Onboarding extends Context.Service<Onboarding>()("dfg-rocks/onboard
 }
 
 const InvitationRow = S.Struct({
-  inviterName: S.String,
-  message: S.String,
+  inviterName: S.NullOr(S.String),
+  message: S.NullOr(S.String),
 });
 
-const UserRowSchema = S.Struct({
-  id: S.String,
-  username: S.String,
+const UserStateRow = S.Struct({
   name: S.NullOr(S.String),
-  role: S.NullOr(S.Literal("admin") | S.Literal("student") | S.Literal("parent") | S.Literal("teacher")),
-  is_verified: S.Boolean,
-  onboarded_at: S.Date,
+  username: S.String,
+  role: UserRole,
+  hasPassword: S.Boolean,
+});
+
+const UserOnboardRow = S.Struct({
+  role: UserRole,
+  onboarded_at: S.NullOr(S.Date),
+});
+
+const SetPasswordRow = S.Struct({
+  set: S.Boolean,
 });

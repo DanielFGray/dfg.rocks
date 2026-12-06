@@ -30,6 +30,7 @@ export class CalendarSync extends Context.Service<CalendarSync>()("dfg-rocks/cal
             changes.events,
             (event) =>
               Effect.gen(function* () {
+                const start = event.start?.dateTime;
                 if (event.status === "cancelled") {
                   yield* owner.exec((k) =>
                     k
@@ -42,11 +43,11 @@ export class CalendarSync extends Context.Service<CalendarSync>()("dfg-rocks/cal
                       .where("gcal_event_id", "=", event.id)
                       .where("status", "=", "scheduled"),
                   );
-                } else if (event.start?.dateTime) {
+                } else if (start) {
                   yield* owner.exec((k) =>
                     k
                       .updateTable("app_public.lessons")
-                      .set({ scheduled_at: new Date(event.start.dateTime) })
+                      .set({ scheduled_at: new Date(start) })
                       .where("gcal_event_id", "=", event.id),
                   );
                 }

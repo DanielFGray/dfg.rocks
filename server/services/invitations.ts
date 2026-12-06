@@ -1,12 +1,16 @@
 import { Config, Context, Effect, Layer, Option, Schema } from "effect";
 import { sql } from "kysely";
-import { addJob } from "../db.js";
+import { makeAddJob } from "../addJob.js";
 import type { FamilyInviteRole } from "../../shared/schemas.js";
+import { UserRole } from "../../shared/schemas.js";
 import type { InviteAccountResult } from "../../shared/api/invitations.js";
 import { type UserRow, Users } from "./users.js";
-import { OwnerDatabase, VisitorDatabase } from "../databases.js";
+import { OwnerPool, visitorDb } from "@danielfgray/stompbox/visitor";
+import { runnerOn, toDatabaseError } from "@danielfgray/stompbox/db";
+import type { DB } from "../../generated/db.js";
 import { Denied } from "../../shared/api/errors.js";
-import { oneRow } from "../db.js";
+
+const visitor = visitorDb<DB>();
 
 /**
  * Invitations and their email. An account invitation (a family_invitations row with no family)
@@ -16,7 +20,13 @@ import { oneRow } from "../db.js";
 export class Invitations extends Context.Service<Invitations>()("dfg-rocks/invitations", {
   make: Effect.gen(function* () {
     const users = yield* Users;
-    const rootDb = yield* OwnerDatabase;
+    // The pool is bound here: the worker task runs where no pool is provided,
+    // and `claim` queues its session on the same pool's transaction.
+    const pool = yield* OwnerPool;
+    const owner = runnerOn<DB, never>(Effect.succeed(pool));
+    const addJob = makeAddJob(pool);
+    const inOwnerTransaction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      pool.withTransaction(effect).pipe(toDatabaseError);
     const rootUrl = Config.NonEmptyString("VITE_ROOT_URL");
 
     /**
@@ -24,9 +34,10 @@ export class Invitations extends Context.Service<Invitations>()("dfg-rocks/invit
      * it: the account is claimed or the invitation has expired.
      */
     const accountInvitationMail = (id: string) =>
-      rootDb
-        .execute(
-          rootDb
+      owner.maybe(
+        AccountInvitationMailRow,
+        (k) =>
+          k
             .selectFrom("app_public.family_invitations as invitation")
             .innerJoin("app_public.users as invitee", "invitee.id", "invitation.user_id")
             .innerJoin("app_public.user_emails as address", "address.user_id", "invitee.id")
@@ -49,13 +60,13 @@ export class Invitations extends Context.Service<Invitations>()("dfg-rocks/invit
             .where("invitee.is_verified", "=", false)
             .where("address.is_verified", "=", false)
             .where("secret.verification_token", "is not", null),
-        )
-        .pipe(Effect.head, Effect.option);
+      );
 
     const sendFamilyInvitation = Effect.fnUntraced(function* (id: string) {
-      const invitation = yield* rootDb
-        .execute(
-          rootDb
+      const invitation = yield* owner.maybe(
+        FamilyInviteRow,
+        (k) =>
+          k
             .selectFrom("app_public.family_invitations as invitation")
             .leftJoinLateral(
               (eb) =>
@@ -74,12 +85,11 @@ export class Invitations extends Context.Service<Invitations>()("dfg-rocks/invit
               eb.fn.coalesce("invitation.email", "address.email").as("email"),
             ])
             .where("invitation.id", "=", id),
-        )
-        .pipe(Effect.head, Effect.option);
+      );
       if (Option.isNone(invitation) || !invitation.value.email) return;
       const query = new URLSearchParams({ id });
       if (invitation.value.code) query.set("code", invitation.value.code);
-      yield* addJob(rootDb, "send_email", {
+      yield* addJob("send_email", {
         options: { to: invitation.value.email, subject: "You've been invited to DFG Portal" },
         template: "invitation.mjml",
         variables: { inviteLink: `${yield* rootUrl}/accept-invite?${query}` },
@@ -91,15 +101,17 @@ export class Invitations extends Context.Service<Invitations>()("dfg-rocks/invit
       sendInvitation: Effect.fn("Invitations.sendInvitation")(function* ({
         id,
       }: typeof SendInvitation.Type) {
-        const isAccount = yield* rootDb
-          .execute(
-            rootDb
-              .selectFrom("app_public.family_invitations")
-              .select("id")
-              .where("id", "=", id)
-              .where("family_id", "is", null),
-          )
-          .pipe(Effect.map((rows) => rows.length > 0));
+        const isAccount = Option.isSome(
+          yield* owner.maybe(
+            IdRow,
+            (k) =>
+              k
+                .selectFrom("app_public.family_invitations")
+                .select("id")
+                .where("id", "=", id)
+                .where("family_id", "is", null),
+          ),
+        );
         if (!isAccount) return yield* sendFamilyInvitation(id);
         const mail = yield* accountInvitationMail(id);
         if (Option.isNone(mail))
@@ -107,7 +119,7 @@ export class Invitations extends Context.Service<Invitations>()("dfg-rocks/invit
         const { email, token, invitee_name, inviter_name, message } = mail.value;
         const link = new URL("/invite", yield* rootUrl);
         link.search = new URLSearchParams({ id, token: token ?? "" }).toString();
-        yield* addJob(rootDb, "send_email", {
+        yield* addJob("send_email", {
           options: {
             to: email,
             subject: inviter_name
@@ -135,26 +147,26 @@ export class Invitations extends Context.Service<Invitations>()("dfg-rocks/invit
         familyId?: string;
         message?: string;
       }) {
-        const db = yield* VisitorDatabase;
-        const holder = yield* db
-          .execute(
-            db
+        const holder = yield* visitor.maybe(
+          InvitedPersonRow,
+          (k) =>
+            k
               .selectFrom("app_public.user_emails as address")
               .innerJoin("app_public.users as u", "u.id", "address.user_id")
               .select(["u.id", "u.username", "u.name"])
               .where("address.email", "=", sql<string>`${values.email.trim()}::citext`)
               .limit(1),
-          )
-          .pipe(Effect.head, Effect.option);
+        );
         if (Option.isSome(holder)) {
           return {
             _tag: "EmailTaken",
             person: { ...holder.value, name: holder.value.name ?? null },
           } satisfies InviteAccountResult;
         }
-        const person = yield* db
-          .execute(
-            db
+        const person = yield* visitor.one(
+          InvitedPersonRow,
+          (k) =>
+            k
               .selectFrom(
                 sql<{
                   id: string;
@@ -165,16 +177,14 @@ export class Invitations extends Context.Service<Invitations>()("dfg-rocks/invit
                 ),
               )
               .select(["u.id", "u.username", "u.name"]),
-          )
-          .pipe(oneRow);
+        );
         return { _tag: "Invited", person } satisfies InviteAccountResult;
       }),
 
       /** Invited accounts whose owner has not followed the link, newest first. */
       pendingInvitations: Effect.fn("Invitations.pendingInvitations")(function* () {
-        const db = yield* VisitorDatabase;
-        return yield* db.execute(
-          db
+        return yield* visitor.all(PendingInvitationRow, (k) =>
+          k
             .selectFrom("app_public.family_invitations as invitation")
             .innerJoin("app_public.users as invitee", "invitee.id", "invitation.user_id")
             .leftJoin("app_public.users as inviter", "inviter.id", "invitation.invited_by")
@@ -201,9 +211,8 @@ export class Invitations extends Context.Service<Invitations>()("dfg-rocks/invit
       }),
 
       resendInvitation: Effect.fn("Invitations.resendInvitation")(function* (id: string) {
-        const db = yield* VisitorDatabase;
-        yield* db.execute(
-          db.selectNoFrom((eb) =>
+        yield* visitor.exec((k) =>
+          k.selectNoFrom((eb) =>
             eb.fn<unknown>("app_public.resend_account_invitation", [eb.val(id)]).as("resend"),
           ),
         );
@@ -222,29 +231,27 @@ export class Invitations extends Context.Service<Invitations>()("dfg-rocks/invit
 
       /** Verifies the invited address and starts a session for its account. */
       claim: Effect.fn("Invitations.claim")(function* (id: string, token: string) {
-        return yield* rootDb.withTransaction(
+        return yield* inOwnerTransaction(
           Effect.gen(function* () {
-            const user = yield* rootDb
-              .execute(
-                rootDb
-                  .selectFrom(
-                    sql<UserRow>`app_private.claim_account_invitation(${id}::uuid, ${token})`.as(
-                      "u",
-                    ),
-                  )
-                  .selectAll()
-                  .where("u.id", "is not", null),
-              )
-              .pipe(
-                Effect.head,
-                Effect.catchTags({
-                  NoSuchElementError: () =>
-                    new Denied({
-                      message: "This invitation link is invalid, expired, or already used",
-                    }),
+            const user = yield* Effect.fromOption(
+              yield* owner.maybe(
+                ClaimedUserRow,
+                (k) =>
+                  k
+                    .selectFrom(
+                      sql<UserRow>`app_private.claim_account_invitation(${id}::uuid, ${token})`.as(
+                        "u",
+                      ),
+                    )
+                    .selectAll()
+                    .where("u.id", "is not", null),
+              ),
+              () =>
+                new Denied({
+                  message: "This invitation link is invalid, expired, or already used",
                 }),
-              );
-            return yield* users.sessionFromUser(user);
+            );
+            return yield* users.sessionFromUser({ ...user, name: user.name ?? "" });
           }),
         );
       }),
@@ -255,3 +262,45 @@ export class Invitations extends Context.Service<Invitations>()("dfg-rocks/invit
 }
 
 export const SendInvitation = Schema.Struct({ id: Schema.String });
+
+const AccountInvitationMailRow = Schema.Struct({
+  email: Schema.String,
+  token: Schema.NullOr(Schema.String),
+  invitee_name: Schema.NullOr(Schema.String),
+  inviter_name: Schema.NullOr(Schema.String),
+  message: Schema.NullOr(Schema.String),
+});
+
+const FamilyInviteRow = Schema.Struct({
+  code: Schema.NullOr(Schema.String),
+  email: Schema.NullOr(Schema.String),
+});
+
+const IdRow = Schema.Struct({
+  id: Schema.String,
+});
+
+const InvitedPersonRow = Schema.Struct({
+  id: Schema.String,
+  username: Schema.String,
+  name: Schema.NullOr(Schema.String),
+});
+
+const PendingInvitationRow = Schema.Struct({
+  id: Schema.String,
+  user_id: Schema.String,
+  name: Schema.NullOr(Schema.String),
+  username: Schema.String,
+  invited_by_name: Schema.NullOr(Schema.String),
+  created_at: Schema.Date,
+  expires_at: Schema.NullOr(Schema.Date),
+  email: Schema.NullOr(Schema.String),
+});
+
+const ClaimedUserRow = Schema.Struct({
+  id: Schema.String,
+  username: Schema.String,
+  name: Schema.NullOr(Schema.String),
+  role: UserRole,
+  is_verified: Schema.Boolean,
+});

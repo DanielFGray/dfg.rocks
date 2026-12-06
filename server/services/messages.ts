@@ -55,8 +55,11 @@ export class Messages extends Context.Service<Messages>()("dfg-rocks/messages", 
               .select("id")
               .where((eb) => eb.or([eb("role", "=", "admin"), eb("role", "=", "teacher")]))
               .limit(1),
-        ).pipe(Effect.fromOption(() => new Denied({ message: "No staff user found" })));
-        recipientId = admin.id;
+        );
+        const staff = yield* Effect.fromOption(admin, () =>
+          new Denied({ message: "No staff user found" }),
+        );
+        recipientId = staff.id;
       }
       return yield* visitor.one(
         MessageColumns,

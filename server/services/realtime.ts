@@ -15,7 +15,8 @@ import { ConnectionError, SqlError } from "effect/sql/SqlError";
 import { sql } from "kysely";
 import * as S from "effect/Schema";
 import pg from "pg";
-import { ownerDb } from "@danielfgray/stompbox/visitor";
+import { OwnerPool } from "@danielfgray/stompbox/visitor";
+import { runnerOn } from "@danielfgray/stompbox/db";
 import type { DB } from "../../generated/db.js";
 type QueryKey = readonly string[];
 
@@ -67,10 +68,12 @@ function dedupe(values: Iterable<string>): string[] {
   return [...new Set([...values].filter((value) => value.length > 0))];
 }
 
-const owner = ownerDb<DB>();
 
 export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", {
   make: Effect.gen(function* () {
+    // The pool is bound here, so the service's methods stay free of
+    // OwnerPool in their context: handlers call them where no pool is provided.
+    const owner = runnerOn<DB, never>(Effect.succeed(yield* OwnerPool));
     const databaseUrl = yield* Config.Redacted("DATABASE_URL");
     const hub = yield* PubSub.unbounded<RealtimeMessage>();
 
@@ -185,23 +188,18 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
     });
 
     const usersForLesson = Effect.fnUntraced(function* (lessonId: string) {
-      return yield* owner
-        .maybe(
-          StudentIdColumns,
-          (k) =>
-            k
-              .selectFrom("app_public.lessons")
-              .select("student_id")
-              .where("id", "=", lessonId),
-        )
-        .pipe(
-          Effect.map(
-            Option.match({
-              onNone: getStaffIds,
-              onSome: (value) => studentScopedUserIds(value.student_id),
-            }),
-        ),
+      const row = yield* owner.maybe(
+        StudentIdColumns,
+        (k) =>
+          k
+            .selectFrom("app_public.lessons")
+            .select("student_id")
+            .where("id", "=", lessonId),
       );
+      return yield* Option.match(row, {
+        onNone: getStaffIds,
+        onSome: (value) => studentScopedUserIds(value.student_id),
+      });
     });
 
     const resolveUserIds = Effect.fnUntraced(function* (channel: string, subject: string) {

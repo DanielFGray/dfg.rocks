@@ -5,7 +5,8 @@ import { UserRole } from "../../shared/schemas.js";
 import { TestimonialReminder } from "./testimonialReminder.js";
 import { serializeTestimonial } from "../../shared/responseMappers.js";
 import type { Testimonial } from "../../shared/schemas.js";
-import { ownerDb, visitorDb } from "@danielfgray/stompbox/visitor";
+import { OwnerPool, visitorDb } from "@danielfgray/stompbox/visitor";
+import { runnerOn } from "@danielfgray/stompbox/db";
 import type { DB } from "../../generated/db.js";
 
 /**
@@ -16,11 +17,13 @@ import type { DB } from "../../generated/db.js";
 const visitor = visitorDb<DB>();
 
 /** Owner queries; row-level security does not limit the owner. */
-const owner = ownerDb<DB>();
 
 /** Testimonials: a user's own, the approved ones on the home page, and their approval. */
 export class Testimonials extends Context.Service<Testimonials>()("dfg-rocks/testimonials", {
   make: Effect.gen(function* () {
+    // The pool is bound here, so the service's methods stay free of
+    // OwnerPool in their context: handlers call them where no pool is provided.
+    const owner = runnerOn<DB, never>(Effect.succeed(yield* OwnerPool));
     const testimonialReminder = yield* TestimonialReminder;
     return {
       testimonial: Effect.fn("testimonial")(function* (userId: string) {
@@ -73,7 +76,11 @@ export class Testimonials extends Context.Service<Testimonials>()("dfg-rocks/tes
             .where("t.user_id", "=", userId)
             .limit(1),
         );
-        return yield* Effect.fromOption(row, () => new Error("Failed to save testimonial"));
+        return yield* Option.match(row, {
+          // The upsert just ran; a missing row is a defect.
+          onNone: () => Effect.die(new Error("Failed to save testimonial")),
+          onSome: Effect.succeed,
+        });
       }),
       deleteTestimonial: Effect.fn("deleteTestimonial")(function* (userId: string) {
         const row = yield* visitor.maybe(TestimonialIdColumns, (k) =>

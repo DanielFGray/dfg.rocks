@@ -63,24 +63,26 @@ function toMaterialResponse(material: MaterialRecord): MaterialRecord {
 }
 
 const findMaterialByContentHashEffect = Effect.fnUntraced(function* (contentHash: string) {
-  return yield* visitor.maybe(
-    StoredMaterialColumns,
-    (k) =>
-      k
-        .selectFrom("app_public.materials")
-        .select((eb) => [
-          "id",
-          "title",
-          "original_filename",
-          "mime_type",
-          eb.cast<number>("file_size", "integer").as("file_size"),
-          "visibility",
-          "notation_tracks",
-          "storage_backend",
-          "storage_key",
-        ])
-        .where("content_hash", "=", contentHash),
-  ).pipe(Option.getOrUndefined);
+  return Option.getOrUndefined(
+    yield* visitor.maybe(
+      StoredMaterialColumns,
+      (k) =>
+        k
+          .selectFrom("app_public.materials")
+          .select((eb) => [
+            "id",
+            "title",
+            "original_filename",
+            "mime_type",
+            eb.cast<number>("file_size", "integer").as("file_size"),
+            "visibility",
+            "notation_tracks",
+            "storage_backend",
+            "storage_key",
+          ])
+          .where("content_hash", "=", contentHash),
+    ),
+  );
 });
 
 /**
@@ -193,12 +195,11 @@ export class Files extends Context.Service<Files>()("dfg-rocks/files", {
                 const concurrent = yield* findMaterialByContentHashEffect(contentHash);
                 if (concurrent) {
                   yield* ensureStoredBlobEffect(concurrent, bytes);
-                  return [toMaterialResponse(concurrent)] as const;
+                  return toMaterialResponse(concurrent);
                 }
                 return yield* Effect.fail(refused);
               }),
             ),
-            Effect.map((rows) => rows[0]!),
           );
       }),
 

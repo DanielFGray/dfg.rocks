@@ -1,8 +1,9 @@
 import { sql } from "kysely";
 import { Schema, Config, Effect, Option, Context, Layer } from "effect";
-import { ownerDb } from "@danielfgray/stompbox/visitor";
+import { OwnerPool } from "@danielfgray/stompbox/visitor";
+import { runnerOn } from "@danielfgray/stompbox/db";
 import type { DB } from "../../generated/db.js";
-import { addJob } from "../addJob.js";
+import { makeAddJob } from "../addJob.js";
 
 const DEFAULT_INTERVAL_DAYS = 30;
 
@@ -15,7 +16,6 @@ function normalizeIntervalDays(value: unknown): number {
 }
 
 /** This file's owner queries; row-level security does not limit the owner. */
-const owner = ownerDb<DB>();
 
 /**
  * Testimonial reminder scheduling service backed by the root database.
@@ -24,6 +24,11 @@ export class TestimonialReminder extends Context.Service<TestimonialReminder>()(
   "dfg-rocks/testimonialReminder",
   {
     make: Effect.gen(function* () {
+    // The pool is bound here, so the service's methods stay free of
+    // OwnerPool in their context: handlers call them where no pool is provided.
+    const pool = yield* OwnerPool;
+    const owner = runnerOn<DB, never>(Effect.succeed(pool));
+    const addJob = makeAddJob(pool);
       const upsertUserReminderState = Effect.fnUntraced(function* (
         userId: string,
         values: {
