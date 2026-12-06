@@ -35,7 +35,7 @@
   },
   "dependencies": {
     "@coderline/alphatab": "1.9.0",
-    "@danielfgray/stompbox": "github:DanielFGray/effect-stompbox#v0.4.0",
+    "@danielfgray/stompbox": "github:DanielFGray/effect-stompbox#v0.6.2",
     "@effect/platform-bun": "4.2.0",
     "@effect/platform-node": "4.2.0",
     "@effect/sql-pg": "4.2.0",
