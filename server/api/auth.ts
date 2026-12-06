@@ -1,7 +1,7 @@
 import { signedOutMe } from "../../shared/api/auth.js";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { withAuthContext } from "../visitor.js";
 import { Contract } from "../../shared/httpApi.js";
 import { checkRateLimit } from "../rateLimit.js";
@@ -21,9 +21,13 @@ export const AuthApiGroupLive = HttpApiBuilder.group(Contract, "auth", (handlers
       Effect.fnUntraced(function* ({ request, payload }) {
         yield* checkRateLimit("login", request.headers);
         const result = yield* Auth.use((authService) => authService.login(payload));
-        const { email } = yield* Users.use((userService) =>
+        const primaryEmail = yield* Users.use((userService) =>
           userService.primaryEmailForUser(result.user.user_id),
         );
+        const email = Option.match(primaryEmail, {
+          onNone: () => "",
+          onSome: (row) => row.email ?? "",
+        });
         let response = HttpServerResponse.jsonUnsafe({
           id: result.user.user_id,
           username: result.user.username,

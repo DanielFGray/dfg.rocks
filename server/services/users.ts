@@ -1,7 +1,7 @@
-import { Effect, Context, Layer } from "effect";
-import type { User } from "../../shared/schemas.js";
-import { OwnerDatabase } from "../databases.js";
-import { oneRow } from "../db.js";
+import { Effect, Context, Layer, Option, Schema } from "effect";
+import { User, UserRole } from "../../shared/schemas.js";
+import { ownerDb } from "@danielfgray/stompbox/visitor";
+import type { DB } from "../../generated/db.js";
 import { Sessions } from "./sessions.js";
 
 export type UserRow = Readonly<Pick<User, "id" | "username" | "name" | "role" | "is_verified">>;
@@ -10,14 +10,18 @@ export type UserResponse = Pick<
   "id" | "username" | "name" | "email" | "role" | "is_verified"
 >;
 
+/** This file's owner queries; row-level security does not limit the owner. */
+const owner = ownerDb<DB>();
+
+const PrimaryEmail = Schema.Struct({ email: Schema.NullOr(Schema.String) });
+
 export class Users extends Context.Service<Users>()("dfg-rocks/users", {
   make: Effect.gen(function* () {
     const sessions = yield* Sessions;
-    const db = yield* OwnerDatabase;
 
     const primaryEmailForUser = (userId: string) =>
-      db.execute(
-        db
+      owner.maybe(PrimaryEmail, (k) =>
+        k
           .selectFrom("app_public.user_emails")
           .select("email")
           .where("user_id", "=", userId)
@@ -27,38 +31,37 @@ export class Users extends Context.Service<Users>()("dfg-rocks/users", {
       );
 
     return {
-      primaryEmailForUser: Effect.fn("primaryEmailForUser")(primaryEmailForUser, oneRow),
+      primaryEmailForUser,
 
       profileById: Effect.fn("profileById")(function* (userId: string) {
-        return yield* db.execute(
-          db
-            .selectFrom("app_public.users")
-            .select(["id", "username", "name", "role", "is_verified"])
-            .select((eb) =>
-              eb
-                .selectFrom("app_public.user_emails")
-                .select("email")
-                .whereRef("app_public.user_emails.user_id", "=", "app_public.users.id")
-                .orderBy("is_primary", "desc")
-                .orderBy("is_verified", "desc")
-                .orderBy("id", "desc")
-                .limit(1)
-                .as("email"),
-            )
-            .where("id", "=", userId)
-            .limit(1),
+        return yield* owner.one(
+          ProfileRow,
+          (k) =>
+            k
+              .selectFrom("app_public.users")
+              .select(["id", "username", "name", "role", "is_verified"])
+              .select((eb) =>
+                eb
+                  .selectFrom("app_public.user_emails")
+                  .select("email")
+                  .whereRef("app_public.user_emails.user_id", "=", "app_public.users.id")
+                  .orderBy("is_primary", "desc")
+                  .orderBy("is_verified", "desc")
+                  .orderBy("id", "desc")
+                  .limit(1)
+                  .as("email"),
+              )
+              .where("id", "=", userId)
+              .limit(1),
         );
-      }, oneRow),
+      }),
 
       sessionFromUser: Effect.fn("sessionFromUser")(function* (user: UserRow) {
         const { token, expiresAt } = yield* sessions.createSession(user.id);
-        const emailResult = yield* primaryEmailForUser(user.id).pipe(
-          Effect.head,
-          Effect.catchTags({
-            NoSuchElementError: () => Effect.succeed({ email: "" }),
-          }),
+        const email = Option.getOrElse(
+          Option.map(yield* primaryEmailForUser(user.id), (row) => row.email ?? ""),
+          () => "",
         );
-        const email = emailResult.email;
 
         return {
           response: {
@@ -78,3 +81,12 @@ export class Users extends Context.Service<Users>()("dfg-rocks/users", {
 }) {
   static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(Sessions.layer));
 }
+
+const ProfileRow = Schema.Struct({
+  id: Schema.String,
+  username: Schema.String,
+  name: Schema.NullOr(Schema.String),
+  role: UserRole,
+  is_verified: Schema.Boolean,
+  email: Schema.NullOr(Schema.String),
+});
