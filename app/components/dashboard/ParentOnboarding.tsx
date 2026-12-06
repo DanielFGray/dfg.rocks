@@ -24,7 +24,9 @@ export function ParentOnboarding({ onSuccess }: { onSuccess?: () => void }) {
           </div>
 
           <div className="rounded-2xl border border-overlay/8 bg-overlay/3 p-4">
-            <p className="text-sm font-medium text-primary">What happens next</p>
+            <p className="text-sm font-medium text-primary">
+              What happens next
+            </p>
             <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-muted">
               <li>Your child gets a student profile in this family.</li>
               <li>They won{"’"}t have a password or direct login by default.</li>

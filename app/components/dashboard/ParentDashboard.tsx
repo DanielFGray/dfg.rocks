@@ -37,7 +37,9 @@ export function ParentDashboard() {
               <Card key={student.id} data-testid={`student-card-${student.id}`}>
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="font-medium text-primary">{student.name ?? student.username}</p>
+                    <p className="font-medium text-primary">
+                      {student.name ?? student.username}
+                    </p>
                     <p className="text-sm text-muted">@{student.username}</p>
                   </div>
                   <Button

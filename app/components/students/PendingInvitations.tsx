@@ -50,7 +50,9 @@ export function PendingInvitations({
                   >
                     {invitation.name ?? invitation.username}
                   </Link>
-                  <span className="ml-3 text-sm text-muted">{invitation.email}</span>
+                  <span className="ml-3 text-sm text-muted">
+                    {invitation.email}
+                  </span>
                   <p className="mt-1 text-xs text-muted">
                     Sent {dateFormat.format(invitation.created_at)}
                     {invitation.invited_by_name ? ` by ${invitation.invited_by_name}` : ""}

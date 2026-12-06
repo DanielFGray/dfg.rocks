@@ -63,7 +63,7 @@ export const ConfirmDialog = ({
         if (!isOpen && !pending) onCancel();
       }}
       isDismissable={false}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs data-[entering]:animate-in data-[entering]:fade-in data-[exiting]:animate-out data-[exiting]:fade-out"
+      className="data-[entering]:animate-in data-[entering]:fade-in data-[exiting]:animate-out data-[exiting]:fade-out fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs"
     >
       <Modal className="w-full max-w-lg outline-hidden">
         <Dialog

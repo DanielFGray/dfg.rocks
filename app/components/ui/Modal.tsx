@@ -15,14 +15,7 @@ type ModalProps = {
   isDismissable?: boolean;
 };
 
-export const Modal = ({
-  open,
-  onClose,
-  title,
-  children,
-  className,
-  isDismissable = true,
-}: ModalProps) => (
+export const Modal = ({ open, onClose, title, children, className, isDismissable = true }: ModalProps) => (
   <ModalOverlay
     isOpen={open}
     onOpenChange={(isOpen) => {
@@ -31,7 +24,7 @@ export const Modal = ({
       if (!isOpen && isDismissable) onClose();
     }}
     isDismissable={isDismissable}
-    className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs duration-500 data-[entering]:animate-in data-[entering]:fade-in data-[exiting]:animate-out data-[exiting]:fade-out"
+    className="data-[entering]:animate-in data-[entering]:fade-in data-[exiting]:animate-out data-[exiting]:fade-out fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs duration-500"
   >
     <AriaModal className={className ?? "w-full max-w-lg outline-hidden"}>
       <Dialog className="relative rounded-xl border border-overlay/6 bg-card p-6 shadow-2xl outline-hidden">
@@ -39,13 +32,7 @@ export const Modal = ({
           <Heading slot="title" className="text-lg font-semibold text-primary">
             {title}
           </Heading>
-          <Button
-            variant="ghost"
-            onClick={onClose}
-            aria-label="Close"
-            size="icon"
-            disabled={!isDismissable}
-          >
+          <Button variant="ghost" onClick={onClose} aria-label="Close" size="icon" disabled={!isDismissable}>
             <svg
               xmlns="http://www.w3.org/2000/svg"
               width="18"

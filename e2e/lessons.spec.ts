@@ -119,7 +119,9 @@ test.describe("lesson management", () => {
       const otherDialog = otherPage.getByRole("alertdialog", { name: "Delete Lesson" });
       await otherDialog.getByRole("button", { name: "Delete Forever" }).click();
       await expect(otherPage.getByTestId("lessons")).toBeVisible();
-      await expect(otherPage.getByText("Stale Delete Student", { exact: true })).not.toBeVisible();
+      await expect(
+        otherPage.getByText("Stale Delete Student", { exact: true }),
+      ).not.toBeVisible();
       await otherPage.close();
 
       // The first tab's row is now stale: the delete misses, and the refusal

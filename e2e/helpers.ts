@@ -168,8 +168,7 @@ export const test = base.extend<{
           // same way, at the endpoint's URL. Only the suffixes the test names are allowed.
           if (
             expectRefusedApi.some(
-              (suffix) =>
-                url.includes(suffix) && /the server responded with a status of 4\d\d/.test(text),
+              (suffix) => url.includes(suffix) && /the server responded with a status of 4\d\d/.test(text),
             )
           )
             return;

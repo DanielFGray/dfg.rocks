@@ -88,10 +88,7 @@ export function CourseFormModal({ open, onClose, course, onSuccess }: CourseForm
         onSuccess();
       } catch (cause) {
         setSubmitError(
-          getErrorMessage(
-            cause,
-            course ? "Could not save the course" : "Could not create the course",
-          ),
+          getErrorMessage(cause, course ? "Could not save the course" : "Could not create the course"),
         );
       }
     },

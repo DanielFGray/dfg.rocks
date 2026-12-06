@@ -11,7 +11,8 @@ const AlphaTabPlayer = lazy(() =>
   })),
 );
 
-const card = "rounded-lg overflow-hidden bg-overlay/5 border border-overlay/6";
+const card =
+  "rounded-lg overflow-hidden bg-overlay/5 border border-overlay/6";
 
 export const MaterialPreview = ({
   material,
@@ -76,7 +77,9 @@ export const MaterialPreview = ({
                 {null}
               </StaticScoreFrame>
             ) : (
-              <div className="p-6 text-center text-sm text-muted">Loading...</div>
+              <div className="p-6 text-center text-sm text-muted">
+                Loading...
+              </div>
             )
           }
         >
@@ -90,7 +93,9 @@ export const MaterialPreview = ({
     default:
       return (
         <div className={embedded ? "text-center" : `${card} p-6 text-center`}>
-          <p className="text-sm text-muted">Preview not available for this file type.</p>
+          <p className="text-sm text-muted">
+            Preview not available for this file type.
+          </p>
           <a
             href={src}
             download

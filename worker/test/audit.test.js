@@ -73,9 +73,7 @@ describe("security audit mail", () => {
       [identifier],
     );
     expect(queued.rows).toHaveLength(1);
-    await pool.query("delete from graphile_worker._private_jobs where id = $1", [
-      queued.rows[0].id,
-    ]);
+    await pool.query("delete from graphile_worker._private_jobs where id = $1", [queued.rows[0].id]);
     expect(Schema.decodeUnknownSync(AuditEvent)(queued.rows[0].payload)).toMatchObject({
       type: "linked_account",
       user_id: userId,

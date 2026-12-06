@@ -10,7 +10,9 @@ export function MaterialEmbedView({ node }: NodeViewProps) {
     <NodeViewWrapper className="my-4">
       {material ? (
         <div>
-          <div className="mb-2 text-sm font-medium text-primary">{material.title}</div>
+          <div className="mb-2 text-sm font-medium text-primary">
+            {material.title}
+          </div>
           <MaterialPreview material={material} embedded />
         </div>
       ) : (

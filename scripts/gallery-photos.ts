@@ -24,9 +24,7 @@ const consentArgIndex = process.argv.indexOf("--consent");
 const consent = consentArgIndex === -1 ? "parent" : process.argv[consentArgIndex + 1];
 
 if (!sourceFolder || !existsSync(sourceFolder)) {
-  console.error(
-    "Usage: bun scripts/gallery-photos.ts <folder> [--consent parent|teacher] [--leading]",
-  );
+  console.error("Usage: bun scripts/gallery-photos.ts <folder> [--consent parent|teacher] [--leading]");
   console.error(`No such folder: ${sourceFolder ?? "(none given)"}`);
   process.exit(1);
 }

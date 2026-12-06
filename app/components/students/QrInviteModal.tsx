@@ -78,7 +78,9 @@ export function QrInviteModal({ open, onClose, families, onSuccess }: QrInviteMo
             Have the student or parent scan this code with their phone camera to create their
             account and join the family.
           </p>
-          <p className="text-center text-xs text-muted/60">This code expires in 24 hours.</p>
+          <p className="text-center text-xs text-muted/60">
+            This code expires in 24 hours.
+          </p>
           <Button variant="ghost" onClick={handleClose} data-testid="qr-invite-done">
             Done
           </Button>

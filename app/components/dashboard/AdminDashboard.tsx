@@ -126,7 +126,9 @@ export function AdminDashboard({
           <div className="flex flex-col gap-3">
             {todayScheduled.map((lesson) => {
               const student = studentMap.get(lesson.student_id);
-              const badge = statusBadgeClass[lesson.status] ?? "bg-overlay/10 text-muted";
+              const badge =
+                statusBadgeClass[lesson.status] ??
+                "bg-overlay/10 text-muted";
               const label = statusLabels[lesson.status] ?? lesson.status;
               const location = locationLabels[lesson.location_type] ?? lesson.location_type;
 
@@ -134,7 +136,9 @@ export function AdminDashboard({
                 <Card key={lesson.id}>
                   <div className="flex items-center justify-between">
                     <div>
-                      <p className="font-medium text-primary">{student?.name ?? "Unknown"}</p>
+                      <p className="font-medium text-primary">
+                        {student?.name ?? "Unknown"}
+                      </p>
                       <p className="text-sm text-muted">
                         {formatTime(lesson.scheduled_at)} &middot; {String(lesson.duration_minutes)}{" "}
                         min &middot; {location}
@@ -156,7 +160,9 @@ export function AdminDashboard({
         <h2 className="mb-4 text-lg font-semibold">This Week</h2>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Card>
-            <p className="text-2xl font-bold text-primary">{String(weekScheduledCount)}</p>
+            <p className="text-2xl font-bold text-primary">
+              {String(weekScheduledCount)}
+            </p>
             <p className="text-xs text-muted">Scheduled</p>
           </Card>
           <Card>
@@ -201,8 +207,12 @@ export function AdminDashboard({
                   <Card>
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <p className="font-medium text-primary">{course.title}</p>
-                        <p className="mt-1 text-sm text-muted">{course.description}</p>
+                        <p className="font-medium text-primary">
+                          {course.title}
+                        </p>
+                        <p className="mt-1 text-sm text-muted">
+                          {course.description}
+                        </p>
                       </div>
                       <span className="shrink-0 rounded-full bg-accent/12 px-2 py-0.5 text-xs font-semibold text-accent">
                         {course.instrument}
@@ -263,7 +273,9 @@ export function AdminDashboard({
                               </span>
                             ) : null}
                           </p>
-                          <p className="line-clamp-1 text-sm text-muted">{g.latest.body}</p>
+                          <p className="line-clamp-1 text-sm text-muted">
+                            {g.latest.body}
+                          </p>
                         </div>
                         <span className="ml-3 shrink-0 text-xs text-muted">
                           {g.latest.created_at.toLocaleDateString("en-US", {
