@@ -1,12 +1,19 @@
 import { expect, it, vi } from "@effect/vitest";
-import { Effect, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
+import { applicationLayer } from "../runtime.js";
+import { Worker } from "../../worker/worker.js";
 import { sql } from "kysely";
 import { ownerDb } from "@danielfgray/stompbox/visitor";
 import type { DB } from "../../generated/db.js";
-import { handleApiRequest, testServices } from "./apiHandler.js";
+import { handleApiRequest } from "./apiHandler.js";
 import { Sessions } from "../services/sessions.js";
 
 const owner = ownerDb<DB>();
+
+// The application's services, with no job runner, as the API test bridge provides them.
+const testServices = applicationLayer.pipe(
+  Layer.provideMerge(Layer.succeed(Worker, { isRunning: Effect.succeed(true) })),
+);
 const IdRow = Schema.Struct({ id: Schema.String });
 
 // The calendar settings the service reads before it calls Google: a refresh token that marks the

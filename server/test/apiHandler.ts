@@ -5,7 +5,7 @@ import { applicationLayer, HttpApiLive } from "../runtime.js";
 import { Worker } from "../../worker/worker.js";
 
 // The application services with no job runner, so the API tests run no jobs.
-export const testServices = applicationLayer.pipe(
+const testServices = applicationLayer.pipe(
   Layer.provideMerge(Layer.succeed(Worker, { isRunning: Effect.succeed(true) })),
 );
 

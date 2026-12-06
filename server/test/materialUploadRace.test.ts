@@ -1,14 +1,21 @@
 import { expect, it } from "@effect/vitest";
-import { Effect, Fiber, Schema } from "effect";
+import { Effect, Fiber, Layer, Schema } from "effect";
+import { applicationLayer } from "../runtime.js";
+import { Worker } from "../../worker/worker.js";
 import pg from "pg";
 import { sql } from "kysely";
 import { ownerDb } from "@danielfgray/stompbox/visitor";
 import type { DB } from "../../generated/db.js";
-import { handleApiRequest, testServices } from "./apiHandler.js";
+import { handleApiRequest } from "./apiHandler.js";
 import { Sessions } from "../services/sessions.js";
 import { Storage } from "../services/storage.js";
 
 const owner = ownerDb<DB>();
+
+// The application's services, with no job runner, as the API test bridge provides them.
+const testServices = applicationLayer.pipe(
+  Layer.provideMerge(Layer.succeed(Worker, { isRunning: Effect.succeed(true) })),
+);
 const IdRow = Schema.Struct({ id: Schema.String });
 const MaterialIdRow = Schema.Struct({ id: Schema.String });
 
