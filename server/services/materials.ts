@@ -1,124 +1,108 @@
 import { Effect, Option, Context, Layer } from "effect";
-import type { Database } from "../db.js";
-import { VisitorDatabase } from "../databases.js";
-import { resolveAssignedTrackIndex } from "./notationService.js";
+import { visitorDb } from "@danielfgray/stompbox/visitor";
 import { sql } from "kysely";
+import * as S from "effect/Schema";
+import { ContentVisibility } from "../../shared/schemas.js";
 import { NotFound } from "@danielfgray/stompbox/http";
-import { oneRow } from "../db.js";
+import type { DB } from "../../generated/db.js";
+import { resolveAssignedTrackIndex } from "./notationService.js";
+
+const visitor = visitorDb<DB>();
 
 /** The material library, student assignments, playback and reviews. */
 export class Materials extends Context.Service<Materials>()("dfg-rocks/materials", {
   make: Effect.sync(() => ({
     library: Effect.fn("library")(function* (values: { limit: number; offset: number }) {
-      const db = yield* VisitorDatabase;
-      return yield* db.execute(
-        db
+      return yield* visitor.all(MaterialColumns, (k) =>
+        k
           .selectFrom("app_public.materials")
-          .select((eb) => [
-            "id",
-            "title",
-            "original_filename",
-            "mime_type",
-            eb.cast("file_size", "integer").as("file_size"),
-            "visibility",
-            "notation_tracks",
-          ])
+          .select(["id", "title", "original_filename", "mime_type", "file_size", "visibility", "notation_tracks"])
           .orderBy("created_at", "desc")
           .limit(values.limit)
           .offset(values.offset),
       );
     }),
     assignments: Effect.fn("assignments")(function* (studentId?: string) {
-      const db = yield* VisitorDatabase;
-      let q = db
-        .selectFrom("app_public.student_materials as sm")
-        .innerJoin("app_public.materials as m", "m.id", "sm.material_id")
-        .select((eb) => [
-          "m.id",
-          "m.title",
-          "m.original_filename",
-          "m.mime_type",
-          eb.cast("m.file_size", "integer").as("file_size"),
-          "m.visibility",
-          "m.notation_tracks",
-          "sm.assigned_track_index",
-        ]);
-      if (studentId) {
-        q = q.where("sm.student_id", "=", studentId);
-      }
-      return yield* db.execute(q);
+      return yield* visitor.all(AssignmentMaterialColumns, (k) => {
+        let q = k
+          .selectFrom("app_public.student_materials as sm")
+          .innerJoin("app_public.materials as m", "m.id", "sm.material_id")
+          .select((eb) => [
+            "m.id",
+            "m.title",
+            "m.original_filename",
+            "m.mime_type",
+            eb.cast("m.file_size", "integer").as("file_size"),
+            "m.visibility",
+            "m.notation_tracks",
+            "sm.assigned_track_index",
+          ]);
+        if (studentId) {
+          q = q.where("sm.student_id", "=", studentId);
+        }
+        return q;
+      });
     }),
     assignStudentMaterial: Effect.fn("assignStudentMaterial")(function* (values: {
       studentId: string;
       materialId: string;
       assignedTrackIndex?: number | null;
     }) {
-      const db = yield* VisitorDatabase;
-      const material = yield* db
-        .execute(
-          db
+      const material = yield* visitor.maybe(
+        S.Struct({
+          id: S.String,
+          notation_tracks: S.NullOr(S.Unknown),
+        }),
+        (k) =>
+          k
             .selectFrom("app_public.materials")
             .select(["id", "notation_tracks"])
             .where("id", "=", values.materialId),
-        )
-        .pipe(
-          Effect.head,
-          Effect.catchTag(
-            "NoSuchElementError",
-            () => new NotFound({ message: "Material not found" }),
-          ),
-        );
-      const assignedTrackIndex = yield* resolveAssignedTrackIndex(
+      );
+      const resolvedTrackIndex = yield* resolveAssignedTrackIndex(
         material.notation_tracks,
         values.assignedTrackIndex,
       );
-      yield* db.execute(
-        db
+      yield* visitor.exec((k) =>
+        k
           .insertInto("app_public.student_materials")
           .values({
             student_id: values.studentId,
             material_id: values.materialId,
-            assigned_track_index: assignedTrackIndex,
+            assigned_track_index: resolvedTrackIndex,
           })
           .onConflict((oc) =>
             oc.columns(["student_id", "material_id"]).doUpdateSet({
-              assigned_track_index: assignedTrackIndex,
+              assigned_track_index: resolvedTrackIndex,
             }),
           ),
       );
     }),
-    unassignStudentMaterial: Effect.fn("unassignStudentMaterial")(function* (
-      studentId: string,
-      materialId: string,
-    ) {
-      const db = yield* VisitorDatabase;
-      yield* db.execute(
-        db
+    unassignStudentMaterial: Effect.fn("unassignStudentMaterial")(function* (studentId: string, materialId: string) {
+      yield* visitor.exec((k) =>
+        k
           .deleteFrom("app_public.student_materials")
           .where("student_id", "=", studentId)
           .where("material_id", "=", materialId),
       );
     }),
-    /**
-     * The student's listening time and self-reviews for one assignment. RLS also shows a
-     * parent every child's rows, so the student is chosen here.
-     */
     assignmentTracking: Effect.fn("assignmentTracking")(function* (values: {
       studentId: string;
       materialId: string;
     }) {
-      const db = yield* VisitorDatabase;
-      const [progress] = yield* db.execute(
-        db
-          .selectFrom("app_public.assignment_progress")
-          .select("listened_seconds")
-          .where("student_id", "=", values.studentId)
-          .where("material_id", "=", values.materialId),
+      const progress = yield* visitor.maybe(
+        S.Struct({ listened_seconds: S.Finite }),
+        (k) =>
+          k
+            .selectFrom("app_public.assignment_progress")
+            .select("listened_seconds")
+            .where("student_id", "=", values.studentId)
+            .where("material_id", "=", values.materialId),
       );
-      const reviews = yield* db.execute(
-        db
+      const reviews = yield* visitor.all(AssignmentReviewColumns, (k) =>
+        k
           .selectFrom("app_public.assignment_reviews")
-          .select(["id", "material_id", "stars", "listened_seconds", "created_at"])
+          .selectAll()
           .where("student_id", "=", values.studentId)
           .where("material_id", "=", values.materialId)
           .orderBy("created_at", "desc"),
@@ -130,11 +114,10 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
       materialId: string;
       seconds: number;
     }) {
-      const db = yield* VisitorDatabase;
-      yield* assertAssignedMaterial(db, values.materialId);
-      return yield* db
-        .execute(
-          db
+      const row = yield* visitor.maybe(
+        S.Struct({ material_id: S.String }),
+        (k) =>
+          k
             .insertInto("app_public.assignment_progress")
             .values((eb) => ({
               student_id: values.studentId,
@@ -155,18 +138,21 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
               })),
             )
             .returning(["material_id", "listened_seconds", "updated_at"]),
-        )
-        .pipe(oneRow);
+      );
+      return Option.getOrUndefined(row);
     }),
     createAssignmentReview: Effect.fn("createAssignmentReview")(function* (values: {
       studentId: string;
       materialId: string;
       stars: number;
     }) {
-      const db = yield* VisitorDatabase;
-      const row = yield* db
-        .execute(
-          db
+      const row = yield* visitor.maybe(
+        S.Struct({
+          material_id: S.String,
+          listened_seconds: S.NullOr(S.Finite),
+        }),
+        (k) =>
+          k
             .selectFrom("app_public.student_materials as sm")
             .leftJoin("app_public.assignment_progress as ap", (join) =>
               join
@@ -176,48 +162,40 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
             .select(["sm.material_id", "ap.listened_seconds"])
             .where("sm.student_id", "=", values.studentId)
             .where("sm.material_id", "=", values.materialId),
-        )
-        .pipe(
-          Effect.head,
-          Effect.catchTags({
-            NoSuchElementError: () => new NotFound({ message: "Assignment not found" }),
-          }),
-        );
-
-      return yield* db
-        .execute(
-          db
+      );
+      return yield* visitor.one(
+        CreateAssignmentReviewRow,
+        (k) =>
+          k
             .insertInto("app_public.assignment_reviews")
             .values({
               student_id: values.studentId,
               material_id: values.materialId,
               stars: values.stars,
-              listened_seconds: row.listened_seconds ?? 0,
+              listened_seconds: row?.listened_seconds ?? 0,
             })
             .returning(["id", "material_id", "stars", "listened_seconds", "created_at"]),
-        )
-        .pipe(oneRow);
+      );
     }),
     assignmentNotes: Effect.fn("assignmentNotes")(function* (materialId: string) {
-      const db = yield* VisitorDatabase;
-      return yield* db
-        .execute(
-          db
+      return yield* visitor.maybe(
+        AssignmentNotesRow,
+        (k) =>
+          k
             .selectFrom("app_public.assignment_notes")
             .selectAll()
             .where("material_id", "=", materialId),
-        )
-        .pipe(Effect.head, Effect.option, Effect.map(Option.getOrNull));
+      ).pipe(Option.getOrNull);
     }),
     upsertAssignmentNotes: Effect.fn("upsertAssignmentNotes")(function* (values: {
       studentId: string;
       materialId: string;
       body: string;
     }) {
-      const db = yield* VisitorDatabase;
-      return yield* db
-        .execute(
-          db
+      return yield* visitor.one(
+        AssignmentNotesRow,
+        (k) =>
+          k
             .insertInto("app_public.assignment_notes")
             .values({
               student_id: values.studentId,
@@ -231,35 +209,30 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
               }),
             )
             .returning(["id", "student_id", "material_id", "body", "created_at", "updated_at"]),
-        )
-        .pipe(oneRow);
+      );
     }),
     assignMaterial: Effect.fn("assignMaterial")(function* (values: {
       studentId: string;
       materialId: string;
       assignedTrackIndex: number | string | null | undefined;
     }) {
-      const db = yield* VisitorDatabase;
-      const material = yield* db
-        .execute(
-          db
+      const material = yield* visitor.maybe(
+        S.Struct({
+          id: S.String,
+          notation_tracks: S.NullOr(S.Unknown),
+        }),
+        (k) =>
+          k
             .selectFrom("app_public.materials")
             .select(["id", "notation_tracks"])
             .where("id", "=", values.materialId),
-        )
-        .pipe(
-          Effect.head,
-          Effect.catchTag(
-            "NoSuchElementError",
-            () => new NotFound({ message: "Material not found" }),
-          ),
-        );
+      );
       const resolvedTrackIndex = yield* resolveAssignedTrackIndex(
         material.notation_tracks,
         values.assignedTrackIndex,
       );
-      yield* db.execute(
-        db
+      yield* visitor.exec((k) =>
+        k
           .insertInto("app_public.student_materials")
           .values({
             student_id: values.studentId,
@@ -273,46 +246,87 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
           ),
       );
     }),
-    unassignMaterial: Effect.fn("unassignMaterial")(function* (
-      studentId: string,
-      materialId: string,
-    ) {
-      const db = yield* VisitorDatabase;
-      yield* db.execute(
-        db
+    unassignMaterial: Effect.fn("unassignMaterial")(function* (studentId: string, materialId: string) {
+      yield* visitor.exec((k) =>
+        k
           .deleteFrom("app_public.student_materials")
           .where("student_id", "=", studentId)
           .where("material_id", "=", materialId),
       );
     }),
     deleteMaterial: Effect.fn("deleteMaterial")(function* (id: string) {
-      const db = yield* VisitorDatabase;
-      return yield* db
-        .execute(db.deleteFrom("app_public.materials").where("id", "=", id).returning("id"))
-        .pipe(
-          Effect.head,
-          Effect.catchTags({
-            NoSuchElementError: () => new NotFound({ message: "Material not found" }),
-          }),
-        );
+      return yield* visitor.maybe(
+        S.Struct({ id: S.String }),
+        (k) =>
+          k
+            .deleteFrom("app_public.materials")
+            .where("id", "=", id)
+            .returning(["id"]),
+      ).pipe(Effect.fromOption(() => new NotFound({ message: "Material not found" })));
+    }),
+    assertAssignedMaterial: Effect.fn("assertAssignedMaterial")(function* (materialId: string) {
+      return yield* visitor.maybe(
+        S.Struct({ material_id: S.String }),
+        (k) =>
+          k
+            .selectFrom("app_public.student_materials")
+            .select("material_id")
+            .where("material_id", "=", materialId),
+      ).pipe(Effect.fromOption(() => new NotFound({ message: "Assignment not found" })));
     }),
   })),
 }) {
   static readonly layer = Layer.effect(this, this.make);
 }
 
-function assertAssignedMaterial(db: Database, materialId: string) {
-  return db
-    .execute(
-      db
-        .selectFrom("app_public.student_materials")
-        .select("material_id")
-        .where("material_id", "=", materialId),
-    )
-    .pipe(
-      Effect.head,
-      Effect.catchTags({
-        NoSuchElementError: () => new NotFound({ message: "Assignment not found" }),
-      }),
-    );
-}
+const MaterialColumns = S.Struct({
+  id: S.String,
+  title: S.String,
+  original_filename: S.String,
+  mime_type: S.String,
+  file_size: S.Finite,
+  visibility: ContentVisibility,
+  notation_tracks: S.NullOr(S.Unknown),
+});
+
+const AssignmentMaterialColumns = S.Struct({
+  id: S.String,
+  title: S.String,
+  original_filename: S.String,
+  mime_type: S.String,
+  file_size: S.Finite,
+  visibility: ContentVisibility,
+  notation_tracks: S.NullOr(S.Unknown),
+  assigned_track_index: S.NullOr(S.Finite),
+});
+
+const AssignmentReviewColumns = S.Struct({
+  id: S.String,
+  material_id: S.String,
+  stars: S.Number,
+  listened_seconds: S.Finite,
+  created_at: S.Date,
+});
+
+const AssignmentProgressReturnRow = S.Struct({
+  material_id: S.String,
+  listened_seconds: S.Finite,
+  updated_at: S.Date,
+});
+
+const AssignmentNotesRow = S.Struct({
+  id: S.String,
+  student_id: S.String,
+  material_id: S.String,
+  body: S.String,
+  created_at: S.Date,
+  updated_at: S.Date,
+});
+
+const CreateAssignmentReviewRow = S.Struct({
+  id: S.String,
+  material_id: S.String,
+  stars: S.Number,
+  listened_seconds: S.NullOr(S.Finite),
+  created_at: S.Date,
+});
