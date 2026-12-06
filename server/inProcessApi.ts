@@ -38,10 +38,7 @@ export class InProcessApi extends Context.Service<InProcessApi>()("dfg-rocks/inP
               HttpClient.mapRequest(forwardedHeaders(incoming.headers)),
               HttpClient.transformResponse(
                 Effect.tap((response) =>
-                  Ref.update(
-                    responseCookies,
-                    Cookies.setAllCookie(response.cookies.cookies),
-                  ),
+                  Ref.update(responseCookies, Cookies.merge(response.cookies)),
                 ),
               ),
             ),
