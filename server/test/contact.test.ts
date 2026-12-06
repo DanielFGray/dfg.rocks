@@ -149,7 +149,7 @@ describe("contact form", () => {
         const error = yield* contact
           .submitContact(submission(email), Option.some("198.51.100.30"))
           .pipe(Effect.flip);
-        expect(error).toMatchObject({ _tag: "HttpError", status: 403 });
+        expect(error).toMatchObject({ _tag: "Forbidden" });
         expect(yield* savedRow(email)).toEqual(Option.none());
       }),
     );
@@ -177,7 +177,7 @@ describe("contact form", () => {
         const error = yield* contact
           .submitContact({ ...submission(email), website: "http://spam.example" }, Option.none())
           .pipe(Effect.flip);
-        expect(error).toMatchObject({ _tag: "HttpError", status: 400 });
+        expect(error).toMatchObject({ _tag: "Denied" });
         expect(yield* savedRow(email)).toEqual(Option.none());
       }),
     );

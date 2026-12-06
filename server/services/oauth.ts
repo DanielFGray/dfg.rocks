@@ -9,11 +9,13 @@ import {
 import { Config, Context, Option, Duration, Effect, Layer, Redacted } from "effect";
 import * as S from "effect/Schema";
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { catchPgErrors, HttpError } from "../pgErrors.js";
 import { sql } from "kysely";
 import type { UserRow } from "./users.js";
 import { OwnerDatabase } from "../databases.js";
 import { BooleanFromString } from "../../shared/schemas.js";
+import { ServiceUnavailable } from "@danielfgray/stompbox/http";
+import { BadGateway, Denied } from "../../shared/api/errors.js";
+import { oneRow } from "../db.js";
 
 /** Accounts that sign in through an OAuth provider. */
 export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
@@ -57,7 +59,7 @@ export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
         provider: OAuthProvider,
         rootUrl: string,
       ) {
-        const isProduction = (yield* Config.String("NODE_ENV")) === "production";
+        const isProduction = (yield* Config.String("NODE_ENV").pipe(Effect.orDie)) === "production";
         const rootOrigin = getRootOrigin(rootUrl);
         const isLocalhost =
           rootOrigin.hostname === "localhost" || rootOrigin.hostname === "127.0.0.1";
@@ -97,7 +99,7 @@ export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
               issuer: appleIssuer,
               audience: appleConfig.clientId,
             }).then((verified) => verified.payload),
-          catch: () => new HttpError({ status: 400, message: "Invalid Apple id_token" }),
+          catch: () => new Denied({ message: "Invalid Apple id_token" }),
         });
       }),
       linkOrRegisterOAuthUser: Effect.fn("linkOrRegisterOAuthUser")(function* (values: {
@@ -120,14 +122,7 @@ export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
               )
               .selectAll(),
           )
-          .pipe(
-            catchPgErrors,
-            Effect.head,
-            Effect.catchTags({
-              NoSuchElementError: () =>
-                new HttpError({ status: 500, message: "Failed to link account" }),
-            }),
-          );
+          .pipe(oneRow);
       }),
     };
   }),
@@ -187,7 +182,13 @@ const googleConfig = Effect.gen(function* () {
     clientSecret: yield* Config.Redacted("GOOGLE_CLIENT_SECRET"),
   };
 }).pipe(
-  Effect.mapError(() => new HttpError({ status: 503, message: "Google OAuth is not configured" })),
+  Effect.mapError(
+    () =>
+      new ServiceUnavailable({
+        message: "Google OAuth is not configured",
+        reason: "misconfigured",
+      }),
+  ),
 );
 
 const appleConfigEffect = Effect.gen(function* () {
@@ -198,20 +199,26 @@ const appleConfigEffect = Effect.gen(function* () {
     privateKey: yield* Config.Redacted("APPLE_PRIVATE_KEY"),
   };
 }).pipe(
-  Effect.mapError(() => new HttpError({ status: 503, message: "Apple OAuth is not configured" })),
+  Effect.mapError(
+    () =>
+      new ServiceUnavailable({ message: "Apple OAuth is not configured", reason: "misconfigured" }),
+  ),
 );
 
 const normalizeApplePrivateKey = Effect.fnUntraced(function* (privateKey: string) {
   const normalizedPem = privateKey.replaceAll("\\n", "\n").trim();
   if (!normalizedPem) {
-    return yield* new HttpError({ status: 503, message: "Apple OAuth is not configured" });
+    return yield* new ServiceUnavailable({
+      message: "Apple OAuth is not configured",
+      reason: "misconfigured",
+    });
   }
   const base64 = normalizedPem
     .replace("-----BEGIN PRIVATE KEY-----", "")
     .replace("-----END PRIVATE KEY-----", "")
     .replace(/\s+/g, "");
   if (!base64) {
-    return yield* new HttpError({ status: 500, message: "Apple OAuth private key is invalid" });
+    return yield* Effect.die(new Error("Apple OAuth private key is invalid"));
   }
   return Uint8Array.from(Buffer.from(base64, "base64"));
 });
@@ -275,21 +282,16 @@ export function getOAuthRedirectTarget(value: unknown): string {
   return normalizeRedirect(value) ?? "/dashboard";
 }
 
-function mapOAuthError(provider: OAuthProvider, error: unknown): HttpError {
-  if (error instanceof HttpError) {
-    return error;
-  }
+function mapOAuthError(provider: OAuthProvider, error: unknown): Denied | BadGateway {
+  // The provider callback can only refuse the exchange (a protocol error) or fail
+  // to reach the provider; both are the provider's fault, not a stored error.
   if (error instanceof OAuth2RequestError) {
-    return new HttpError({
-      status: 400,
+    return new Denied({
       message: `${providerName(provider)} OAuth request failed (${error.code})`,
     });
   }
   if (error instanceof ArcticFetchError) {
-    return new HttpError({
-      status: 502,
-      message: `${providerName(provider)} OAuth request failed`,
-    });
+    return new BadGateway({ message: `${providerName(provider)} OAuth request failed` });
   }
-  return new HttpError({ status: 502, message: `${providerName(provider)} OAuth failed` });
+  return new BadGateway({ message: `${providerName(provider)} OAuth failed` });
 }

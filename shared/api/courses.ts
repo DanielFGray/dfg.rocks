@@ -12,7 +12,6 @@ import {
   SuccessResponse,
 } from "../schemas.js";
 import { params } from "./fields.js";
-import { signedInErrors, adminErrors } from "../httpApiErrors.js";
 
 const CreateCoursePayload = S.Struct({
   title: S.String,
@@ -46,13 +45,11 @@ const EnrollStudentPayload = S.Struct({
 export const coursesGroup = HttpApiGroup.make("courses")
   .add(
     HttpApiEndpoint.get("courses", "/courses", {
-      error: signedInErrors,
       success: S.Array(Course),
     }),
   )
   .add(
     HttpApiEndpoint.get("courseById", "/courses/:id", {
-      error: signedInErrors,
       params: params("id"),
       success: CourseDetail,
     }),
@@ -63,27 +60,23 @@ export const coursesGroup = HttpApiGroup.make("courses")
 export const coursesAdminGroup = HttpApiGroup.make("coursesAdmin")
   .add(
     HttpApiEndpoint.get("courses", "/courses", {
-      error: adminErrors,
       success: S.Array(Course),
     }),
   )
   .add(
     HttpApiEndpoint.get("courseStudents", "/courses/:id/students", {
-      error: adminErrors,
       params: params("id"),
       success: S.Array(User),
     }),
   )
   .add(
     HttpApiEndpoint.post("createCourse", "/courses", {
-      error: adminErrors,
       payload: CreateCoursePayload,
       success: Course,
     }),
   )
   .add(
     HttpApiEndpoint.patch("updateCourse", "/courses/:id", {
-      error: adminErrors,
       params: params("id"),
       payload: UpdateCoursePayload,
       success: Course,
@@ -91,14 +84,12 @@ export const coursesAdminGroup = HttpApiGroup.make("coursesAdmin")
   )
   .add(
     HttpApiEndpoint.delete("deleteCourse", "/courses/:id", {
-      error: adminErrors,
       params: params("id"),
       success: SuccessResponse,
     }),
   )
   .add(
     HttpApiEndpoint.post("createModule", "/courses/:id/modules", {
-      error: adminErrors,
       params: params("id"),
       payload: CreateModulePayload,
       success: Module,
@@ -106,7 +97,6 @@ export const coursesAdminGroup = HttpApiGroup.make("coursesAdmin")
   )
   .add(
     HttpApiEndpoint.patch("updateModule", "/modules/:id", {
-      error: adminErrors,
       params: params("id"),
       payload: UpdateModulePayload,
       success: Module,
@@ -114,14 +104,12 @@ export const coursesAdminGroup = HttpApiGroup.make("coursesAdmin")
   )
   .add(
     HttpApiEndpoint.delete("deleteModule", "/modules/:id", {
-      error: adminErrors,
       params: params("id"),
       success: SuccessResponse,
     }),
   )
   .add(
     HttpApiEndpoint.post("enrollStudent", "/students/:id/enroll", {
-      error: adminErrors,
       params: params("id"),
       payload: EnrollStudentPayload,
       success: SuccessResponse,
@@ -129,7 +117,6 @@ export const coursesAdminGroup = HttpApiGroup.make("coursesAdmin")
   )
   .add(
     HttpApiEndpoint.delete("unenrollStudent", "/students/:id/enroll/:courseId", {
-      error: adminErrors,
       params: params("id", "courseId"),
       success: SuccessResponse,
     }),

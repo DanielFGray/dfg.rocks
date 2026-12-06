@@ -4,7 +4,6 @@ import { Admin, Csrf, Session } from "./guards.js";
 import { Schema as S } from "effect";
 import { Payment, PaymentMethod, Refund } from "../schemas.js";
 import { params } from "./fields.js";
-import { adminErrors } from "../httpApiErrors.js";
 
 const PaymentAllocationPayload = S.Struct({
   bill_id: S.String,
@@ -29,14 +28,12 @@ const RefundPaymentPayload = S.Struct({
 export const paymentsAdminGroup = HttpApiGroup.make("paymentsAdmin")
   .add(
     HttpApiEndpoint.post("recordPayment", "/billing/payments", {
-      error: adminErrors,
       payload: RecordPaymentPayload,
       success: Payment,
     }),
   )
   .add(
     HttpApiEndpoint.post("refundPayment", "/billing/payments/:id/refund", {
-      error: adminErrors,
       params: params("id"),
       payload: RefundPaymentPayload,
       success: Refund,

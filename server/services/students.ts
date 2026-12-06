@@ -1,7 +1,7 @@
 import { Effect, Context, Layer } from "effect";
 import type { BillingModel, LocationType } from "../../shared/schemas.js";
 import { VisitorDatabase } from "../databases.js";
-import { HttpError } from "../pgErrors.js";
+import { oneRow } from "../db.js";
 
 /** Learner-only work: the rates a learner is billed at. Accounts in general live in People. */
 export class Students extends Context.Service<Students>()("dfg-rocks/students", {
@@ -46,13 +46,7 @@ export class Students extends Context.Service<Students>()("dfg-rocks/students", 
               "created_at",
             ]),
         )
-        .pipe(
-          Effect.head,
-          Effect.catchTags({
-            NoSuchElementError: () =>
-              new HttpError({ status: 500, message: "Failed to save student rate" }),
-          }),
-        );
+        .pipe(oneRow);
     }),
     listStudentRates: Effect.fn("listStudentRates")(function* (
       studentId: string,

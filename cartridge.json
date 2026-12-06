@@ -38,7 +38,12 @@
             "login": "api",
             "urlEnv": "AUTH_DATABASE_URL"
           },
-          { "_tag": "KvSecret", "path": "secret/data/dfg-rocks", "key": "admin_email", "env": "ADMIN_EMAIL" }
+          {
+            "_tag": "KvSecret",
+            "path": "secret/data/dfg-rocks",
+            "key": "admin_email",
+            "env": "ADMIN_EMAIL"
+          }
         ]
       },
       "routes": [{ "host": "dfg.rocks" }],
@@ -77,14 +82,54 @@
           "secretAccessKeyEnv": "S3_SECRET_ACCESS_KEY"
         },
         { "_tag": "ValkeyCredentials", "urlEnv": "VALKEY_URL" },
-        { "_tag": "KvSecret", "path": "secret/data/dfg-rocks", "key": "admin_email", "env": "ADMIN_EMAIL" },
-        { "_tag": "KvSecret", "path": "secret/data/dfg-rocks", "key": "google_client_id", "env": "GOOGLE_CLIENT_ID" },
-        { "_tag": "KvSecret", "path": "secret/data/dfg-rocks", "key": "google_client_secret", "env": "GOOGLE_CLIENT_SECRET" },
-        { "_tag": "KvSecret", "path": "secret/data/dfg-rocks", "key": "google_calendar_client_id", "env": "GOOGLE_CALENDAR_CLIENT_ID" },
-        { "_tag": "KvSecret", "path": "secret/data/dfg-rocks", "key": "google_calendar_client_secret", "env": "GOOGLE_CALENDAR_CLIENT_SECRET" },
-        { "_tag": "KvSecret", "path": "secret/data/dfg-rocks", "key": "cloudflare_email_api_token", "env": "CLOUDFLARE_EMAIL_API_TOKEN" },
-        { "_tag": "KvSecret", "path": "secret/data/dfg-rocks", "key": "stripe_secret_key", "env": "STRIPE_SECRET_KEY" },
-        { "_tag": "KvSecret", "path": "secret/data/dfg-rocks", "key": "stripe_webhook_secret", "env": "STRIPE_WEBHOOK_SECRET" }
+        {
+          "_tag": "KvSecret",
+          "path": "secret/data/dfg-rocks",
+          "key": "admin_email",
+          "env": "ADMIN_EMAIL"
+        },
+        {
+          "_tag": "KvSecret",
+          "path": "secret/data/dfg-rocks",
+          "key": "google_client_id",
+          "env": "GOOGLE_CLIENT_ID"
+        },
+        {
+          "_tag": "KvSecret",
+          "path": "secret/data/dfg-rocks",
+          "key": "google_client_secret",
+          "env": "GOOGLE_CLIENT_SECRET"
+        },
+        {
+          "_tag": "KvSecret",
+          "path": "secret/data/dfg-rocks",
+          "key": "google_calendar_client_id",
+          "env": "GOOGLE_CALENDAR_CLIENT_ID"
+        },
+        {
+          "_tag": "KvSecret",
+          "path": "secret/data/dfg-rocks",
+          "key": "google_calendar_client_secret",
+          "env": "GOOGLE_CALENDAR_CLIENT_SECRET"
+        },
+        {
+          "_tag": "KvSecret",
+          "path": "secret/data/dfg-rocks",
+          "key": "cloudflare_email_api_token",
+          "env": "CLOUDFLARE_EMAIL_API_TOKEN"
+        },
+        {
+          "_tag": "KvSecret",
+          "path": "secret/data/dfg-rocks",
+          "key": "stripe_secret_key",
+          "env": "STRIPE_SECRET_KEY"
+        },
+        {
+          "_tag": "KvSecret",
+          "path": "secret/data/dfg-rocks",
+          "key": "stripe_webhook_secret",
+          "env": "STRIPE_WEBHOOK_SECRET"
+        }
       ]
     }
   ]

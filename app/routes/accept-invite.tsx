@@ -76,9 +76,7 @@ function AcceptInvitePage() {
         <div className="w-full max-w-md">
           <Card className="text-center">
             <h1 className="text-3xl font-bold tracking-tight">Invalid Invitation</h1>
-            <p className="mt-3 text-sm text-muted">
-              This invitation link is incomplete.
-            </p>
+            <p className="mt-3 text-sm text-muted">This invitation link is incomplete.</p>
             <div className="mt-6 flex justify-center">
               <Link to="/" className="text-sm font-medium text-accent hover:underline">
                 Back to home
@@ -128,15 +126,10 @@ function AcceptInvitePage() {
             <h1 className="text-3xl font-bold tracking-tight">Accept Invitation</h1>
             <p className="mt-2 text-sm text-muted">
               Create your DFG Portal account and join{" "}
-              <span className="font-semibold text-primary">
-                {invitation.name}
-              </span>
-              .
+              <span className="font-semibold text-primary">{invitation.name}</span>.
             </p>
             {invitation.description ? (
-              <p className="mt-3 text-sm text-muted">
-                {invitation.description}
-              </p>
+              <p className="mt-3 text-sm text-muted">{invitation.description}</p>
             ) : null}
             {invitedRole ? (
               <p className="mt-2 text-sm text-muted">
@@ -226,9 +219,7 @@ function AcceptInvitePage() {
             </form.Field>
 
             {emailLocked ? (
-              <p className="text-xs text-muted">
-                This invitation was sent to {invitedEmail}.
-              </p>
+              <p className="text-xs text-muted">This invitation was sent to {invitedEmail}.</p>
             ) : null}
 
             <form.Field name="password" validators={passwordValidator}>

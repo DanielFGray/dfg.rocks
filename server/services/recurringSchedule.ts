@@ -4,8 +4,10 @@ import type { ColumnType, Generated } from "kysely";
 import type { DB } from "../../generated/db.js";
 import type { PaymentGenerationStatus } from "../../shared/schemas.js";
 import type { Database } from "../db.js";
-import { HttpError } from "../pgErrors.js";
 import { OwnerDatabase, VisitorDatabase } from "../databases.js";
+import { Conflict, NotFound } from "@danielfgray/stompbox/http";
+import { Denied } from "../../shared/api/errors.js";
+import { oneRow } from "../db.js";
 
 type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
@@ -315,7 +317,7 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
         };
         const validationErrors = validateRecurringSchedule(input);
         if (validationErrors.length > 0) {
-          return yield* new HttpError({ status: 400, message: validationErrors.join("; ") });
+          return yield* new Denied({ message: validationErrors.join("; ") });
         }
         return yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (baseDb) {
@@ -331,12 +333,12 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
               .pipe(Effect.head, Effect.option);
             const studentRate = Option.getOrNull(rate);
             if (!studentRate) {
-              return yield* new HttpError({ status: 404, message: "Student rate not found" });
+              return yield* new NotFound({ message: "Student rate not found" });
             }
             if (studentRate.billing_model !== "monthly_prepaid") {
-              return yield* new HttpError({
-                status: 409,
+              return yield* new Conflict({
                 message: "Recurring schedules require a monthly prepaid rate",
+                reason: "related_data",
               });
             }
 
@@ -362,10 +364,7 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
                 )
                 .pipe(Effect.head, Effect.option);
               if (Option.isNone(existing)) {
-                return yield* new HttpError({
-                  status: 404,
-                  message: "Recurring schedule not found",
-                });
+                return yield* new NotFound({ message: "Recurring schedule not found" });
               }
               yield* db.execute(
                 db
@@ -378,7 +377,7 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
                 .execute(
                   db.insertInto("app_public.recurring_schedules").values(values).returning("id"),
                 )
-                .pipe(Effect.head);
+                .pipe(oneRow);
               scheduleId = inserted.id;
             }
             return yield* db
@@ -389,7 +388,7 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
                   .select(scheduleColumns)
                   .where("rs.id", "=", scheduleId),
               )
-              .pipe(Effect.head);
+              .pipe(oneRow);
           }),
         );
       }),
@@ -409,8 +408,7 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
 
       listMonth: Effect.fn("listMonthlyPaymentStatus")(function* (billingMonth: string) {
         if (!isFirstOfMonth(billingMonth)) {
-          return yield* new HttpError({
-            status: 400,
+          return yield* new Denied({
             message: "month must be the first day of a month (YYYY-MM-01)",
           });
         }
@@ -472,22 +470,15 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
         input: RecordMonthlyPaymentInput,
       ) {
         if (!isFirstOfMonth(input.billingMonth)) {
-          return yield* new HttpError({
-            status: 400,
+          return yield* new Denied({
             message: "billing_month must be the first day of a month (YYYY-MM-01)",
           });
         }
         if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
-          return yield* new HttpError({
-            status: 400,
-            message: "amount_cents must be a positive integer",
-          });
+          return yield* new Denied({ message: "amount_cents must be a positive integer" });
         }
         if (Number.isNaN(input.paidAt.getTime())) {
-          return yield* new HttpError({
-            status: 400,
-            message: "paid_at must be a valid timestamp",
-          });
+          return yield* new Denied({ message: "paid_at must be a valid timestamp" });
         }
 
         return yield* VisitorDatabase.use(
@@ -501,10 +492,10 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
               )
               .pipe(Effect.head, Effect.option);
             if (Option.isNone(eligible)) {
-              return yield* new HttpError({
-                status: 409,
+              return yield* new Conflict({
                 message:
                   "Student has no active monthly prepaid recurring schedule for this billing month",
+                reason: "related_data",
               });
             }
 
@@ -542,16 +533,16 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
                     .where("billing_month", "=", input.billingMonth)
                     .forUpdate(),
                 )
-                .pipe(Effect.head);
+                .pipe(oneRow);
               if (
                 payment.amount_cents !== input.amountCents ||
                 payment.paid_at.getTime() !== input.paidAt.getTime() ||
                 (payment.notes ?? null) !== input.notes
               ) {
-                return yield* new HttpError({
-                  status: 409,
+                return yield* new Conflict({
                   message:
                     "A payment already exists for this month with different immutable details",
+                  reason: "already_exists",
                 });
               }
               if (payment.generation_status === "failed") {
@@ -567,7 +558,7 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
                       .where("id", "=", payment.id)
                       .returning(paymentColumns),
                   )
-                  .pipe(Effect.head);
+                  .pipe(oneRow);
                 shouldEnqueue = true;
               }
             }

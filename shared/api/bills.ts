@@ -4,7 +4,6 @@ import { Admin, Csrf, Session } from "./guards.js";
 import { Schema as S } from "effect";
 import { Adjustment, LessonBill, BillDetailResponse } from "../schemas.js";
 import { params, BillingMonthQuery } from "./fields.js";
-import { adminErrors } from "../httpApiErrors.js";
 
 const CreateBillLineItemPayload = S.Struct({
   student_id: S.String,
@@ -42,42 +41,36 @@ const AdjustBillPayload = S.Struct({
 export const billsAdminGroup = HttpApiGroup.make("billsAdmin")
   .add(
     HttpApiEndpoint.get("lessonBills", "/billing/lesson-bills", {
-      error: adminErrors,
       query: BillingMonthQuery,
       success: S.Array(LessonBill),
     }),
   )
   .add(
     HttpApiEndpoint.post("createBill", "/billing/bills", {
-      error: adminErrors,
       payload: CreateBillPayload,
       success: BillDetailResponse,
     }),
   )
   .add(
     HttpApiEndpoint.get("getBill", "/billing/bills/:id", {
-      error: adminErrors,
       params: params("id"),
       success: BillDetailResponse,
     }),
   )
   .add(
     HttpApiEndpoint.post("issueBill", "/billing/bills/:id/issue", {
-      error: adminErrors,
       params: params("id"),
       success: BillDetailResponse,
     }),
   )
   .add(
     HttpApiEndpoint.post("cancelBill", "/billing/bills/:id/cancel", {
-      error: adminErrors,
       params: params("id"),
       success: BillDetailResponse,
     }),
   )
   .add(
     HttpApiEndpoint.post("voidBill", "/billing/bills/:id/void", {
-      error: adminErrors,
       params: params("id"),
       payload: VoidBillPayload,
       success: BillDetailResponse,
@@ -85,7 +78,6 @@ export const billsAdminGroup = HttpApiGroup.make("billsAdmin")
   )
   .add(
     HttpApiEndpoint.post("adjustBill", "/billing/bills/:id/adjust", {
-      error: adminErrors,
       params: params("id"),
       payload: AdjustBillPayload,
       success: Adjustment,

@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer, Ref, Schema } from "effect";
+import { BadGateway } from "../../shared/api/errors.js";
 import { sql } from "kysely";
 import { Database } from "../db.js";
 import { databaseLayer } from "../databaseLayer.js";
@@ -12,7 +13,6 @@ import { CalendarSync, CalendarSyncJob } from "../../worker/calendar/calendarSyn
 import { effectTask } from "@danielfgray/stompbox/worker";
 import { jobRun, JobTestError } from "../../worker/test/jobs.js";
 
-import { HttpError } from "../pgErrors.js";
 import * as HttpClient from "effect/http/HttpClient";
 
 const forbidden = () => Effect.die(new Error("Google must not run in a lesson transaction"));
@@ -272,7 +272,7 @@ it.layer(services)("lesson calendar queue", (test) => {
   test.effect("worker failures stay failed for retry", () =>
     Effect.gen(function* () {
       const fixture = yield* makeFixture;
-      const error = new HttpError({ status: 503, message: "Google unavailable" });
+      const error = new BadGateway({ message: "Google unavailable" });
       const calendar = {
         ...forbiddenGoogle,
         isConnected: () => Effect.succeed(true),
@@ -559,15 +559,12 @@ const runPoll = (
     Effect.flatMap((calendarSync) => calendarSync.poll()),
     Effect.provide(
       Layer.mergeAll(
-        Layer.succeed(
-          GoogleCalendar,
-          {
-            ...forbiddenGoogle,
-            isConnected: () => Effect.succeed(true),
-            syncChanges: () => Effect.succeed(changes),
-            saveSyncToken: (token: string) => Ref.update(saved, (all) => [...all, token]),
-          } as unknown as GoogleCalendar["Service"],
-        ),
+        Layer.succeed(GoogleCalendar, {
+          ...forbiddenGoogle,
+          isConnected: () => Effect.succeed(true),
+          syncChanges: () => Effect.succeed(changes),
+          saveSyncToken: (token: string) => Ref.update(saved, (all) => [...all, token]),
+        } as unknown as GoogleCalendar["Service"]),
         Layer.succeed(OwnerDatabase, db as unknown as OwnerDatabase["Service"]),
       ),
     ),
@@ -579,7 +576,9 @@ const pollSuccessors = Effect.fnUntraced(function* () {
   return yield* db.execute(
     db
       .selectFrom(
-        sql<{ run_at: Date }>`(select j.run_at from graphile_worker._private_jobs j join graphile_worker._private_tasks t on t.id = j.task_id where t.identifier = 'gcal__sync')`.as(
+        sql<{
+          run_at: Date;
+        }>`(select j.run_at from graphile_worker._private_jobs j join graphile_worker._private_tasks t on t.id = j.task_id where t.identifier = 'gcal__sync')`.as(
           "successors",
         ),
       )

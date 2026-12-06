@@ -1,8 +1,8 @@
 import { Effect, Option, Context, Layer } from "effect";
 import { VisitorDatabase } from "../databases.js";
-import { HttpError } from "../pgErrors.js";
 import { Pdf } from "./pdf.js";
 import { BillingLedger, getPayer } from "./billingLedger.js";
+import { NotFound } from "@danielfgray/stompbox/http";
 
 /**
  * The member-facing billing views. Every query runs under the caller's RLS,
@@ -85,7 +85,7 @@ export class FamilyBilling extends Context.Service<FamilyBilling>()("dfg-rocks/f
             .pipe(Effect.head, Effect.option),
         );
         if (Option.isNone(bill)) {
-          return yield* new HttpError({ status: 404, message: "Bill not found" });
+          return yield* new NotFound({ message: "Bill not found" });
         }
 
         const lineItems = yield* VisitorDatabase.use((db) =>
@@ -136,7 +136,7 @@ export class FamilyBilling extends Context.Service<FamilyBilling>()("dfg-rocks/f
             .pipe(Effect.head, Effect.option),
         );
         if (Option.isNone(payment)) {
-          return yield* new HttpError({ status: 404, message: "Payment not found" });
+          return yield* new NotFound({ message: "Payment not found" });
         }
         const allocations = yield* VisitorDatabase.use((db) =>
           db.execute(
@@ -175,7 +175,7 @@ export class FamilyBilling extends Context.Service<FamilyBilling>()("dfg-rocks/f
             .pipe(Effect.head, Effect.option),
         );
         if (Option.isNone(bill)) {
-          return yield* new HttpError({ status: 404, message: "Bill not found" });
+          return yield* new NotFound({ message: "Bill not found" });
         }
         const payer = yield* VisitorDatabase.use((db) => getPayer(db, bill.value.payer_id));
 
@@ -226,7 +226,7 @@ export class FamilyBilling extends Context.Service<FamilyBilling>()("dfg-rocks/f
             .pipe(Effect.head, Effect.option),
         );
         if (Option.isNone(payment)) {
-          return yield* new HttpError({ status: 404, message: "Payment not found" });
+          return yield* new NotFound({ message: "Payment not found" });
         }
         const payer = yield* VisitorDatabase.use((db) => getPayer(db, payment.value.payer_id));
 

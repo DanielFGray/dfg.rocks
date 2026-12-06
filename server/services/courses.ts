@@ -1,7 +1,6 @@
 import { Effect, Option, Context, Layer } from "effect";
 import { VisitorDatabase } from "../databases.js";
 import { sql } from "kysely";
-import { HttpError } from "../pgErrors.js";
 import * as S from "effect/Schema";
 import {
   Module,
@@ -11,6 +10,8 @@ import {
 } from "../../shared/schemas.js";
 import { extractMaterialIds } from "../../shared/content.js";
 import * as Struct from "effect/Struct";
+import { NotFound } from "@danielfgray/stompbox/http";
+import { oneRow } from "../db.js";
 
 /** Courses, their modules and enrollments. */
 export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
@@ -79,14 +80,16 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
         .pipe(
           Effect.head,
           Effect.catchTags({
-            NoSuchElementError: () => new HttpError({ status: 404, message: "Course not found" }),
+            NoSuchElementError: () => new NotFound({ message: "Course not found" }),
           }),
         );
 
-      const modulesJson = yield* S.decodeUnknownEffect(S.Array(Module))(rows.modules_json);
+      const modulesJson = yield* S.decodeUnknownEffect(S.Array(Module))(rows.modules_json).pipe(
+        Effect.orDie,
+      );
       const materialsJson = yield* S.decodeUnknownEffect(S.Array(CourseMaterial))(
         rows.materials_json,
-      );
+      ).pipe(Effect.orDie);
 
       const matsByModule = new Map<string, S.Schema.Type<typeof CourseMaterial>[]>();
       for (const mat of materialsJson) {
@@ -155,13 +158,7 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
             .values(values)
             .returning(["id", "title", "description", "instrument", "visibility"]),
         )
-        .pipe(
-          Effect.head,
-          Effect.catchTags({
-            NoSuchElementError: () =>
-              new HttpError({ status: 500, message: "Failed to create course" }),
-          }),
-        );
+        .pipe(oneRow);
     }),
     updateCourse: Effect.fn("updateCourse")(function* (
       id: string,
@@ -199,9 +196,9 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
         .pipe(
           Effect.head,
           Effect.catchTags({
-            NoSuchElementError: () => new HttpError({ status: 404, message: "Module not found" }),
+            NoSuchElementError: () => new NotFound({ message: "Module not found" }),
           }),
-          Effect.flatMap(S.decodeUnknownEffect(Module)),
+          Effect.flatMap((row) => S.decodeUnknownEffect(Module)(row).pipe(Effect.orDie)),
         );
     }),
     createModule: Effect.fn("createModule")(function* (
@@ -224,12 +221,8 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
             .returning(["id", "course_id", "title", "content", "sort_order"]),
         )
         .pipe(
-          Effect.head,
-          Effect.catchTags({
-            NoSuchElementError: () =>
-              new HttpError({ status: 500, message: "Failed to create module" }),
-          }),
-          Effect.flatMap(S.decodeUnknownEffect(Module)),
+          oneRow,
+          Effect.flatMap((row) => S.decodeUnknownEffect(Module)(row).pipe(Effect.orDie)),
         );
     }),
     updateModule: Effect.fn("updateModule")(function* (
@@ -262,9 +255,9 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
         .pipe(
           Effect.head,
           Effect.catchTags({
-            NoSuchElementError: () => new HttpError({ status: 404, message: "Module not found" }),
+            NoSuchElementError: () => new NotFound({ message: "Module not found" }),
           }),
-          Effect.flatMap(S.decodeUnknownEffect(Module)),
+          Effect.flatMap((row) => S.decodeUnknownEffect(Module)(row).pipe(Effect.orDie)),
         );
       if (updates.content !== undefined) {
         const materialIds = updates.content === null ? [] : extractMaterialIds(updates.content);

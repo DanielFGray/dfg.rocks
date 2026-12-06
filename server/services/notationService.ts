@@ -2,7 +2,7 @@ import { importer } from "@coderline/alphatab";
 import { Effect } from "effect";
 import type { MaterialNotationTrack } from "../../shared/schemas.js";
 import { toMaterialNotationTrack } from "../../shared/notationTracks.js";
-import { HttpError } from "../pgErrors.js";
+import { Denied } from "../../shared/api/errors.js";
 
 const NOTATION_EXTENSIONS = new Set([".gp", ".gp3", ".gp4", ".gp5", ".gpx", ".musicxml", ".mxl"]);
 
@@ -65,29 +65,23 @@ export const resolveAssignedTrackIndex = Effect.fnUntraced(function* (
   const normalizedAssignedTrackIndex = parseTrackIndex(assignedTrackIndex);
   if (!tracks) {
     if (normalizedAssignedTrackIndex !== null) {
-      return yield* new HttpError({
-        status: 400,
-        message: "This material does not have notation tracks",
-      });
+      return yield* new Denied({ message: "This material does not have notation tracks" });
     }
     return null;
   }
   if (tracks.length === 1) {
     const onlyTrackIndex = tracks[0]!.index;
     if (normalizedAssignedTrackIndex !== null && normalizedAssignedTrackIndex !== onlyTrackIndex) {
-      return yield* new HttpError({ status: 400, message: "Invalid assigned track" });
+      return yield* new Denied({ message: "Invalid assigned track" });
     }
     return onlyTrackIndex;
   }
   if (normalizedAssignedTrackIndex === null) {
-    return yield* new HttpError({
-      status: 400,
-      message: "Choose a track for multi-track notation material",
-    });
+    return yield* new Denied({ message: "Choose a track for multi-track notation material" });
   }
   const assignedTrack = tracks.find((track) => track.index === normalizedAssignedTrackIndex);
   if (!assignedTrack) {
-    return yield* new HttpError({ status: 400, message: "Invalid assigned track" });
+    return yield* new Denied({ message: "Invalid assigned track" });
   }
   return assignedTrack.index;
 });

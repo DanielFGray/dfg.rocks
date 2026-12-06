@@ -27,10 +27,7 @@ function PayerBillingPage() {
   return (
     <Main>
       <div className="mb-6">
-        <Link
-          to="/billing"
-          className="text-sm text-muted hover:text-accent dark:hover:text-accent"
-        >
+        <Link to="/billing" className="text-sm text-muted hover:text-accent dark:hover:text-accent">
           &larr; Back to billing
         </Link>
       </div>

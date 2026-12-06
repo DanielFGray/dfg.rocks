@@ -1,10 +1,21 @@
 import { Clock, Effect, Option, Context, Layer, Schema } from "effect";
 import { sql } from "kysely";
 import type { Database } from "../db.js";
-import { catchPgErrors, HttpError } from "../pgErrors.js";
 import { allocatePayment } from "./billingCalculation.js";
 import { isFirstOfMonth } from "./recurringSchedule.js";
 import { OwnerDatabase, VisitorDatabase } from "../databases.js";
+import {
+  BillNotFoundError,
+  CreditNotFoundError,
+  CrossPayerError,
+  InvalidStateError,
+  PaymentNotFoundError,
+  RefundExceedsPaymentError,
+  ValidationError,
+} from "../../shared/api/errors.js";
+import { NotFound } from "@danielfgray/stompbox/http";
+import { Denied } from "../../shared/api/errors.js";
+import { oneRow } from "../db.js";
 
 export interface CreateBillInput {
   payerId: string;
@@ -104,51 +115,6 @@ export interface TaxExemptionInput {
   effectiveUntil?: string | null;
 }
 
-export class BillNotFoundError extends HttpError {
-  static new() {
-    return new BillNotFoundError({ status: 404, message: "Bill not found" });
-  }
-}
-
-export class PaymentNotFoundError extends HttpError {
-  static new() {
-    return new PaymentNotFoundError({ status: 404, message: "Payment not found" });
-  }
-}
-
-export class CreditNotFoundError extends HttpError {
-  static new() {
-    return new CreditNotFoundError({ status: 404, message: "Credit not found" });
-  }
-}
-
-export class InvalidStateError extends HttpError {
-  static new(message: string) {
-    return new InvalidStateError({ status: 409, message: message });
-  }
-}
-
-export class CrossPayerError extends HttpError {
-  static new() {
-    return new CrossPayerError({ status: 409, message: "Cannot allocate across different payers" });
-  }
-}
-
-export class RefundExceedsPaymentError extends HttpError {
-  static new() {
-    return new RefundExceedsPaymentError({
-      status: 409,
-      message: "Refund exceeds unrefunded payment portion",
-    });
-  }
-}
-
-export class ValidationError extends HttpError {
-  static new(message: string) {
-    return new ValidationError({ status: 400, message: message });
-  }
-}
-
 export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/billingLedger", {
   make: Effect.gen(function* () {
     yield* Effect.void;
@@ -174,7 +140,9 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
             ),
           ),
         );
-        const result = yield* Schema.decodeUnknownEffect(MonthlyBillingResult)(rows[0]?.result);
+        const result = yield* Schema.decodeUnknownEffect(MonthlyBillingResult)(
+          rows[0]?.result,
+        ).pipe(Effect.orDie);
         yield* Effect.logInfo("Monthly billing completed", result);
         if (result.errors > 0) yield* Effect.logWarning("Monthly billing reported errors", result);
         return result;
@@ -186,7 +154,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         const totalCents = subtotalCents - discountCents + taxCents;
 
         if (totalCents < 0) {
-          return yield* InvalidStateError.new("Bill total cannot be negative");
+          return yield* new InvalidStateError({ message: "Bill total cannot be negative" });
         }
 
         const bill = yield* VisitorDatabase.use(
@@ -202,7 +170,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   .select(sql<number>`t.n`.as("n")),
               )
               .pipe(
-                Effect.head,
+                oneRow,
                 Effect.map((r) => r.n),
               );
 
@@ -245,25 +213,23 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                     "voided_at",
                   ]),
               )
-              .pipe(Effect.head, catchPgErrors);
+              .pipe(oneRow);
 
             if (input.lineItems.length > 0) {
-              yield* db
-                .execute(
-                  db.insertInto("app_public.bill_line_items").values(
-                    input.lineItems.map((li) => ({
-                      bill_id: b.id,
-                      student_id: li.studentId,
-                      line_type: li.lineType,
-                      description: li.description,
-                      quantity: li.quantity,
-                      unit_price_cents: li.unitPriceCents,
-                      amount_cents: li.amountCents,
-                      lesson_id: li.lessonId ?? null,
-                    })),
-                  ),
-                )
-                .pipe(catchPgErrors);
+              yield* db.execute(
+                db.insertInto("app_public.bill_line_items").values(
+                  input.lineItems.map((li) => ({
+                    bill_id: b.id,
+                    student_id: li.studentId,
+                    line_type: li.lineType,
+                    description: li.description,
+                    quantity: li.quantity,
+                    unit_price_cents: li.unitPriceCents,
+                    amount_cents: li.amountCents,
+                    lesson_id: li.lessonId ?? null,
+                  })),
+                ),
+              );
             }
 
             return b;
@@ -304,11 +270,11 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
               )
               .pipe(Effect.head, Effect.option);
             if (Option.isNone(existing)) {
-              return yield* BillNotFoundError.new();
+              return yield* new BillNotFoundError({ message: "Bill not found" });
             }
-            return yield* InvalidStateError.new(
-              `Cannot issue bill in status: ${existing.value.status}`,
-            );
+            return yield* new InvalidStateError({
+              message: `Cannot issue bill in status: ${existing.value.status}`,
+            });
           }),
         );
 
@@ -388,8 +354,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
       // and voided bills are left out: nobody owes them.
       listLessonBills: Effect.fn("listLessonBills")(function* (billingMonth: string) {
         if (!isFirstOfMonth(billingMonth)) {
-          return yield* new HttpError({
-            status: 400,
+          return yield* new Denied({
             message: "month must be the first day of a month (YYYY-MM-01)",
           });
         }
@@ -445,16 +410,18 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
               )
               .pipe(Effect.head, Effect.option);
             if (Option.isNone(bill)) {
-              return yield* BillNotFoundError.new();
+              return yield* new BillNotFoundError({ message: "Bill not found" });
             }
             if (bill.value.status === "draft") {
-              return yield* InvalidStateError.new("Cannot void a draft bill; cancel it instead");
+              return yield* new InvalidStateError({
+                message: "Cannot void a draft bill; cancel it instead",
+              });
             }
             if (bill.value.status === "void") {
-              return yield* InvalidStateError.new("Bill is already voided");
+              return yield* new InvalidStateError({ message: "Bill is already voided" });
             }
             if (bill.value.status === "cancelled") {
-              return yield* InvalidStateError.new("Bill is already cancelled");
+              return yield* new InvalidStateError({ message: "Bill is already cancelled" });
             }
 
             return yield* db
@@ -469,7 +436,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   .where("id", "=", input.billId)
                   .returningAll(),
               )
-              .pipe(Effect.head, catchPgErrors);
+              .pipe(oneRow);
           }),
         );
         return result;
@@ -497,11 +464,11 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
               .execute(db.selectFrom("app_public.bills").select("status").where("id", "=", billId))
               .pipe(Effect.head, Effect.option);
             if (Option.isNone(existing)) {
-              return yield* BillNotFoundError.new();
+              return yield* new BillNotFoundError({ message: "Bill not found" });
             }
-            return yield* InvalidStateError.new(
-              `Cannot cancel bill in status: ${existing.value.status}`,
-            );
+            return yield* new InvalidStateError({
+              message: `Cannot cancel bill in status: ${existing.value.status}`,
+            });
           }),
         );
         return result;
@@ -509,20 +476,24 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
 
       recordPayment: Effect.fn("recordPayment")(function* (input: RecordPaymentInput) {
         if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
-          return yield* ValidationError.new("Payment amount must be a positive number of cents");
+          return yield* new ValidationError({
+            message: "Payment amount must be a positive number of cents",
+          });
         }
         if (input.receivedAt && input.receivedAt > new Date()) {
-          return yield* ValidationError.new("Payment date cannot be in the future");
+          return yield* new ValidationError({ message: "Payment date cannot be in the future" });
         }
 
         const totalAllocated = input.allocations.reduce((sum, a) => sum + a.amountCents, 0);
         if (input.allocations.some((a) => !Number.isInteger(a.amountCents) || a.amountCents <= 0)) {
-          return yield* ValidationError.new("Allocation amounts must be positive numbers of cents");
+          return yield* new ValidationError({
+            message: "Allocation amounts must be positive numbers of cents",
+          });
         }
         if (input.allocations.length > 0 && totalAllocated > input.amountCents) {
-          return yield* InvalidStateError.new(
-            `Allocation total (${totalAllocated}) cannot exceed payment amount (${input.amountCents})`,
-          );
+          return yield* new InvalidStateError({
+            message: `Allocation total (${totalAllocated}) cannot exceed payment amount (${input.amountCents})`,
+          });
         }
 
         const payment = yield* VisitorDatabase.use(
@@ -553,15 +524,17 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                 )
                 .pipe(Effect.head, Effect.option);
               if (Option.isNone(bill)) {
-                return yield* BillNotFoundError.new();
+                return yield* new BillNotFoundError({ message: "Bill not found" });
               }
               if (bill.value.payer_id !== input.payerId) {
-                return yield* CrossPayerError.new();
+                return yield* new CrossPayerError({
+                  message: "Cannot allocate across different payers",
+                });
               }
               if (bill.value.status !== "issued" && bill.value.status !== "paid") {
-                return yield* InvalidStateError.new(
-                  "Payments can only be allocated to issued bills",
-                );
+                return yield* new InvalidStateError({
+                  message: "Payments can only be allocated to issued bills",
+                });
               }
               const outstanding = Math.max(
                 0,
@@ -571,9 +544,9 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   Number(bill.value.payments),
               );
               if (requested > outstanding) {
-                return yield* InvalidStateError.new(
-                  `Allocation exceeds bill outstanding balance (${outstanding})`,
-                );
+                return yield* new InvalidStateError({
+                  message: `Allocation exceeds bill outstanding balance (${outstanding})`,
+                });
               }
             }
 
@@ -605,7 +578,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   .select(sql<number>`t.n`.as("n")),
               )
               .pipe(
-                Effect.head,
+                oneRow,
                 Effect.map((r) => r.n),
               );
 
@@ -624,20 +597,18 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   })
                   .returningAll(),
               )
-              .pipe(Effect.head, catchPgErrors);
+              .pipe(oneRow);
 
             if (allocations.length > 0) {
-              yield* db
-                .execute(
-                  db.insertInto("app_public.payment_allocations").values(
-                    allocations.map((a) => ({
-                      payment_id: p.id,
-                      bill_id: a.billId,
-                      amount_cents: a.amountCents,
-                    })),
-                  ),
-                )
-                .pipe(catchPgErrors);
+              yield* db.execute(
+                db.insertInto("app_public.payment_allocations").values(
+                  allocations.map((a) => ({
+                    payment_id: p.id,
+                    bill_id: a.billId,
+                    amount_cents: a.amountCents,
+                  })),
+                ),
+              );
             }
 
             const allocatedCents = allocations.reduce(
@@ -646,20 +617,18 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
             );
             const excessCents = input.amountCents - allocatedCents;
             if (excessCents > 0) {
-              yield* db
-                .execute(
-                  db.insertInto("app_public.credits").values({
-                    payer_id: input.payerId,
-                    student_id: null,
-                    amount_cents: excessCents,
-                    reason: `Excess payment credit from payment ${p.payment_number}`,
-                    created_by: sql<string>`app_public.current_user_id()`,
-                    source_payment_id: p.id,
-                    expires_at: null,
-                    consumed_at: null,
-                  }),
-                )
-                .pipe(catchPgErrors);
+              yield* db.execute(
+                db.insertInto("app_public.credits").values({
+                  payer_id: input.payerId,
+                  student_id: null,
+                  amount_cents: excessCents,
+                  reason: `Excess payment credit from payment ${p.payment_number}`,
+                  created_by: sql<string>`app_public.current_user_id()`,
+                  source_payment_id: p.id,
+                  expires_at: null,
+                  consumed_at: null,
+                }),
+              );
             }
 
             for (const billId of requestedByBill.keys()) {
@@ -670,7 +639,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                     .select(["b.total_cents", "b.status", ...billBalanceColumns])
                     .where("b.id", "=", billId),
                 )
-                .pipe(Effect.head);
+                .pipe(oneRow);
               const outstanding =
                 balance.total_cents +
                 Number(balance.adjustments) -
@@ -685,7 +654,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                       .where("id", "=", billId)
                       .returning("id"),
                   )
-                  .pipe(Effect.head);
+                  .pipe(oneRow);
               }
             }
 
@@ -713,9 +682,9 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         const app = yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db: Database) {
             if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
-              return yield* ValidationError.new(
-                "Credit application must be a positive number of cents",
-              );
+              return yield* new ValidationError({
+                message: "Credit application must be a positive number of cents",
+              });
             }
             const bill = yield* db
               .execute(
@@ -739,10 +708,12 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
               )
               .pipe(Effect.head, Effect.option);
             if (Option.isNone(bill)) {
-              return yield* BillNotFoundError.new();
+              return yield* new BillNotFoundError({ message: "Bill not found" });
             }
             if (bill.value.status !== "issued" && bill.value.status !== "paid") {
-              return yield* InvalidStateError.new("Credits can only be applied to issued bills");
+              return yield* new InvalidStateError({
+                message: "Credits can only be applied to issued bills",
+              });
             }
 
             const credit = yield* db
@@ -755,13 +726,17 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
               )
               .pipe(Effect.head, Effect.option);
             if (Option.isNone(credit)) {
-              return yield* CreditNotFoundError.new();
+              return yield* new CreditNotFoundError({ message: "Credit not found" });
             }
             if (credit.value.consumed_at !== null) {
-              return yield* InvalidStateError.new("Credit has already been fully consumed");
+              return yield* new InvalidStateError({
+                message: "Credit has already been fully consumed",
+              });
             }
             if (credit.value.payer_id !== bill.value.payer_id) {
-              return yield* CrossPayerError.new();
+              return yield* new CrossPayerError({
+                message: "Cannot allocate across different payers",
+              });
             }
 
             const alreadyApplied = yield* db
@@ -772,15 +747,15 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   .where("credit_id", "=", input.creditId),
               )
               .pipe(
-                Effect.head,
+                oneRow,
                 Effect.map((r) => Number(r.total_applied)),
               );
 
             const remaining = credit.value.amount_cents - alreadyApplied;
             if (input.amountCents > remaining) {
-              return yield* InvalidStateError.new(
-                `Credit remaining (${remaining}) is less than requested application (${input.amountCents})`,
-              );
+              return yield* new InvalidStateError({
+                message: `Credit remaining (${remaining}) is less than requested application (${input.amountCents})`,
+              });
             }
             const outstanding = Math.max(
               0,
@@ -790,9 +765,9 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                 Number(bill.value.payments),
             );
             if (input.amountCents > outstanding) {
-              return yield* InvalidStateError.new(
-                `Credit application exceeds bill outstanding balance (${outstanding})`,
-              );
+              return yield* new InvalidStateError({
+                message: `Credit application exceeds bill outstanding balance (${outstanding})`,
+              });
             }
 
             const application = yield* db
@@ -806,7 +781,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   })
                   .returningAll(),
               )
-              .pipe(Effect.head, catchPgErrors);
+              .pipe(oneRow);
             if (outstanding - input.amountCents <= 0 && bill.value.status === "issued") {
               yield* db
                 .execute(
@@ -816,7 +791,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                     .where("id", "=", input.billId)
                     .returning("id"),
                 )
-                .pipe(Effect.head);
+                .pipe(oneRow);
             }
             return application;
           }),
@@ -827,10 +802,12 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
 
       createAdjustment: Effect.fn("createAdjustment")(function* (input: CreateAdjustmentInput) {
         if (!Number.isInteger(input.amountCents) || input.amountCents === 0) {
-          return yield* ValidationError.new("Adjustment must be a non-zero number of cents");
+          return yield* new ValidationError({
+            message: "Adjustment must be a non-zero number of cents",
+          });
         }
         if (!input.reason || input.reason.trim().length === 0) {
-          return yield* ValidationError.new("Reason is required for an adjustment");
+          return yield* new ValidationError({ message: "Reason is required for an adjustment" });
         }
         const adj = yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db: Database) {
@@ -843,15 +820,17 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
               )
               .pipe(Effect.head, Effect.option);
             if (Option.isNone(bill)) {
-              return yield* BillNotFoundError.new();
+              return yield* new BillNotFoundError({ message: "Bill not found" });
             }
             if (bill.value.status === "draft") {
-              return yield* InvalidStateError.new(
-                "Cannot adjust a draft bill; add line items instead",
-              );
+              return yield* new InvalidStateError({
+                message: "Cannot adjust a draft bill; add line items instead",
+              });
             }
             if (bill.value.status === "void" || bill.value.status === "cancelled") {
-              return yield* InvalidStateError.new("Cannot adjust a cancelled or voided bill");
+              return yield* new InvalidStateError({
+                message: "Cannot adjust a cancelled or voided bill",
+              });
             }
 
             const userId = yield* db
@@ -865,7 +844,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   .select(sql<string>`t.uid`.as("user_id")),
               )
               .pipe(
-                Effect.head,
+                oneRow,
                 Effect.map((r) => r.user_id),
               );
 
@@ -881,7 +860,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   })
                   .returningAll(),
               )
-              .pipe(Effect.head, catchPgErrors);
+              .pipe(oneRow);
           }),
         );
 
@@ -890,10 +869,12 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
 
       processRefund: Effect.fn("processRefund")(function* (input: ProcessRefundInput) {
         if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
-          return yield* ValidationError.new("Refund amount must be a positive number of cents");
+          return yield* new ValidationError({
+            message: "Refund amount must be a positive number of cents",
+          });
         }
         if (!input.reason || input.reason.trim().length === 0) {
-          return yield* ValidationError.new("Reason is required for a refund");
+          return yield* new ValidationError({ message: "Reason is required for a refund" });
         }
         const refund = yield* VisitorDatabase.use(
           Effect.fnUntraced(function* (db: Database) {
@@ -903,7 +884,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
               )
               .pipe(Effect.head, Effect.option);
             if (Option.isNone(payment)) {
-              return yield* PaymentNotFoundError.new();
+              return yield* new PaymentNotFoundError({ message: "Payment not found" });
             }
 
             const totalRefunded = yield* db
@@ -915,13 +896,15 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   .where("reversed_at", "is", null),
               )
               .pipe(
-                Effect.head,
+                oneRow,
                 Effect.map((r) => Number(r.total_refunded)),
               );
 
             const remaining = payment.value.amount_cents - totalRefunded;
             if (input.amountCents > remaining) {
-              return yield* RefundExceedsPaymentError.new();
+              return yield* new RefundExceedsPaymentError({
+                message: "Refund exceeds unrefunded payment portion",
+              });
             }
 
             const userId = yield* db
@@ -935,7 +918,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   .select(sql<string>`t.uid`.as("user_id")),
               )
               .pipe(
-                Effect.head,
+                oneRow,
                 Effect.map((r) => r.user_id),
               );
 
@@ -953,7 +936,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   })
                   .returningAll(),
               )
-              .pipe(Effect.head, catchPgErrors);
+              .pipe(oneRow);
           }),
         );
 
@@ -975,10 +958,14 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
 
       issueCredit: Effect.fn("issueCredit")(function* (input: IssueCreditInput) {
         if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
-          return yield* ValidationError.new("Credit amount must be a positive number of cents");
+          return yield* new ValidationError({
+            message: "Credit amount must be a positive number of cents",
+          });
         }
         if (!input.reason || input.reason.trim().length === 0) {
-          return yield* ValidationError.new("Reason is required when issuing a credit");
+          return yield* new ValidationError({
+            message: "Reason is required when issuing a credit",
+          });
         }
 
         const credit = yield* VisitorDatabase.use(
@@ -994,7 +981,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   .select(sql<string>`t.uid`.as("user_id")),
               )
               .pipe(
-                Effect.head,
+                oneRow,
                 Effect.map((r) => r.user_id),
               );
 
@@ -1012,7 +999,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   })
                   .returningAll(),
               )
-              .pipe(Effect.head, catchPgErrors);
+              .pipe(oneRow);
           }),
         );
 
@@ -1216,10 +1203,12 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           input.discountType === "percentage" &&
           (input.discountValue < 1 || input.discountValue > 100)
         ) {
-          return yield* ValidationError.new("Percentage discount must be between 1 and 100");
+          return yield* new ValidationError({
+            message: "Percentage discount must be between 1 and 100",
+          });
         }
         if (input.discountType === "fixed" && input.discountValue <= 0) {
-          return yield* ValidationError.new("Fixed discount amount must be positive");
+          return yield* new ValidationError({ message: "Fixed discount amount must be positive" });
         }
 
         const discount = yield* VisitorDatabase.use(
@@ -1235,7 +1224,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   .select(sql<string>`t.uid`.as("user_id")),
               )
               .pipe(
-                Effect.head,
+                oneRow,
                 Effect.map((r) => r.user_id),
               );
 
@@ -1255,7 +1244,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   })
                   .returningAll(),
               )
-              .pipe(Effect.head, catchPgErrors);
+              .pipe(oneRow);
           }),
         );
         return discount;
@@ -1270,14 +1259,16 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           input.discountValue !== undefined &&
           (input.discountValue < 1 || input.discountValue > 100)
         ) {
-          return yield* ValidationError.new("Percentage discount must be between 1 and 100");
+          return yield* new ValidationError({
+            message: "Percentage discount must be between 1 and 100",
+          });
         }
         if (
           input.discountType === "fixed" &&
           input.discountValue !== undefined &&
           input.discountValue <= 0
         ) {
-          return yield* ValidationError.new("Fixed discount amount must be positive");
+          return yield* new ValidationError({ message: "Fixed discount amount must be positive" });
         }
 
         const updates: Record<string, unknown> = {};
@@ -1299,7 +1290,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   .where("id", "=", discountId)
                   .returningAll(),
               )
-              .pipe(Effect.head, catchPgErrors);
+              .pipe(oneRow);
           }),
         );
         return discount;
@@ -1325,7 +1316,9 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           input.ratePercent < 0 ||
           input.ratePercent > 30
         ) {
-          return yield* ValidationError.new("Tax rate must be between 0 and 30 percent");
+          return yield* new ValidationError({
+            message: "Tax rate must be between 0 and 30 percent",
+          });
         }
 
         const rate = yield* VisitorDatabase.use(
@@ -1341,7 +1334,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   .select(sql<string>`t.uid`.as("user_id")),
               )
               .pipe(
-                Effect.head,
+                oneRow,
                 Effect.map((r) => r.user_id),
               );
 
@@ -1360,7 +1353,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   })
                   .returningAll(),
               )
-              .pipe(Effect.head, catchPgErrors);
+              .pipe(oneRow);
           }),
         );
         return rate;
@@ -1377,7 +1370,9 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
             input.ratePercent < 0 ||
             input.ratePercent > 30)
         ) {
-          return yield* ValidationError.new("Tax rate must be between 0 and 30 percent");
+          return yield* new ValidationError({
+            message: "Tax rate must be between 0 and 30 percent",
+          });
         }
 
         const updates: Record<string, unknown> = {};
@@ -1398,7 +1393,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   .where("id", "=", taxRateId)
                   .returningAll(),
               )
-              .pipe(Effect.head, catchPgErrors);
+              .pipe(oneRow);
           }),
         );
         return rate;
@@ -1427,7 +1422,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   .select(sql<string>`t.uid`.as("user_id")),
               )
               .pipe(
-                Effect.head,
+                oneRow,
                 Effect.map((r) => r.user_id),
               );
 
@@ -1445,7 +1440,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   })
                   .returningAll(),
               )
-              .pipe(Effect.head, catchPgErrors);
+              .pipe(oneRow);
           }),
         );
         return exemption;
@@ -1699,7 +1694,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   .select(sql<number>`COALESCE(SUM(amount_cents), 0)`.as("total"))
                   .where("payment_id", "in", paymentIds),
               )
-              .pipe(Effect.head),
+              .pipe(oneRow),
           );
           totalAllocatedCents = Number(allocResult.total);
         }
@@ -1722,7 +1717,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
                   .select(sql<number>`COALESCE(SUM(amount_cents), 0)`.as("total"))
                   .where("payment_id", "in", paymentIds),
               )
-              .pipe(Effect.head),
+              .pipe(oneRow),
           );
           refundTotal = Number(refundResult.total);
         }
@@ -1768,7 +1763,7 @@ export function getPayer(db: Database, payerId: string) {
     .pipe(
       Effect.head,
       Effect.catchTags({
-        NoSuchElementError: () => new HttpError({ status: 404, message: "Payer not found" }),
+        NoSuchElementError: () => new NotFound({ message: "Payer not found" }),
       }),
     );
 }

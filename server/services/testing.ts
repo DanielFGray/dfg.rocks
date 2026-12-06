@@ -4,11 +4,11 @@ import { Clock, Effect, Option, Context, Layer } from "effect";
 import { sql } from "kysely";
 import type { ContentVisibility, LessonStatus, LocationType } from "../../shared/schemas.js";
 import type { SubscriptionPlan } from "../../shared/api/subscriptions.js";
-import { HttpError } from "../pgErrors.js";
 import { extractNotationTracksFromBytes, resolveAssignedTrackIndex } from "./notationService.js";
 import { Sessions } from "./sessions.js";
 import { Storage } from "./storage.js";
 import { OwnerDatabase } from "../databases.js";
+import { oneRow } from "../db.js";
 
 export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
   make: Effect.gen(function* () {
@@ -103,7 +103,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
                   )
                   .select("id"),
               )
-              .pipe(Effect.head);
+              .pipe(oneRow);
             userId = created.id;
           }
         }
@@ -146,7 +146,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         promptEnabled: boolean;
         nextPromptAt: Date | null;
       }) {
-        const user = yield* queries.userIdByUsername(values.username).pipe(Effect.head);
+        const user = yield* queries.userIdByUsername(values.username).pipe(oneRow);
         yield* db.execute(
           db
             .updateTable("app_private.user_secrets")
@@ -274,7 +274,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
               })
               .returning(["id", "title", "instrument", "description"]),
           )
-          .pipe(Effect.head);
+          .pipe(oneRow);
 
         const mods = body.modules ?? [];
         if (mods.length > 0) {
@@ -303,7 +303,11 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         const originalFilename =
           body.original_filename ?? `${body.title.toLowerCase().replace(/\s+/g, "-")}.pdf`;
         const bytes = body.source_file_path
-          ? new Uint8Array(yield* Effect.tryPromise(() => fs.readFile(body.source_file_path!)))
+          ? new Uint8Array(
+              yield* Effect.tryPromise(() => fs.readFile(body.source_file_path!)).pipe(
+                Effect.orDie,
+              ),
+            )
           : Buffer.from(
               `test-material:${body.title}:${originalFilename}:${crypto.randomUUID()}`,
               "utf8",
@@ -335,7 +339,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
               })
               .returning(["id"]),
           )
-          .pipe(Effect.head);
+          .pipe(oneRow);
 
         return material.id;
       }),
@@ -345,7 +349,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         materialTitle: string;
         assignedTrackIndex?: string | null;
       }) {
-        const student = yield* queries.userIdByUsername(values.username).pipe(Effect.head);
+        const student = yield* queries.userIdByUsername(values.username).pipe(oneRow);
         const material = yield* db
           .execute(
             db
@@ -353,7 +357,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
               .select(["id", "notation_tracks"])
               .where("title", "=", values.materialTitle),
           )
-          .pipe(Effect.head);
+          .pipe(oneRow);
         const assignedTrackIndex = yield* resolveAssignedTrackIndex(
           material.notation_tracks,
           values.assignedTrackIndex ? Number(values.assignedTrackIndex) : undefined,
@@ -377,7 +381,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
       }),
 
       enroll: Effect.fnUntraced(function* (values: { username: string; courseTitle: string }) {
-        const student = yield* queries.userIdByUsername(values.username).pipe(Effect.head);
+        const student = yield* queries.userIdByUsername(values.username).pipe(oneRow);
         const course = yield* db
           .execute(
             db
@@ -385,7 +389,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
               .select("id")
               .where("title", "=", values.courseTitle),
           )
-          .pipe(Effect.head);
+          .pipe(oneRow);
 
         yield* db.execute(
           db
@@ -409,10 +413,10 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
             slug: values.slug ?? `test-family-${Date.now()}`,
             name: values.name ?? "Test Family",
           })
-          .pipe(Effect.head);
+          .pipe(oneRow);
 
         if (values.ownerUsername) {
-          const owner = yield* queries.userIdByUsername(values.ownerUsername).pipe(Effect.head);
+          const owner = yield* queries.userIdByUsername(values.ownerUsername).pipe(oneRow);
           yield* queries.addFamilyMembership({
             family_id: family.id,
             user_id: owner.id,
@@ -431,7 +435,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         periodEndInDays: number;
         cancelAtPeriodEnd: boolean;
       }) {
-        const user = yield* queries.userIdByUsername(values.username).pipe(Effect.head);
+        const user = yield* queries.userIdByUsername(values.username).pipe(oneRow);
         const now = yield* Clock.currentTimeMillis;
         yield* db.execute(
           db.insertInto("app_public.subscriptions").values({
@@ -455,8 +459,8 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         isOwner: boolean;
         isBillingContact: boolean;
       }) {
-        const user = yield* queries.userIdByUsername(values.username).pipe(Effect.head);
-        const family = yield* queries.familyIdBySlug(values.familySlug).pipe(Effect.head);
+        const user = yield* queries.userIdByUsername(values.username).pipe(oneRow);
+        const family = yield* queries.familyIdBySlug(values.familySlug).pipe(oneRow);
 
         yield* queries.addFamilyMembership({
           family_id: family.id,
@@ -475,7 +479,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         let familyId: string;
 
         if (values.familySlug) {
-          const family = yield* queries.familyIdBySlug(values.familySlug).pipe(Effect.head);
+          const family = yield* queries.familyIdBySlug(values.familySlug).pipe(oneRow);
           familyId = family.id;
         } else {
           const family = yield* queries
@@ -483,7 +487,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
               slug: `test-family-${Date.now()}`,
               name: "Test Family",
             })
-            .pipe(Effect.head);
+            .pipe(oneRow);
           familyId = family.id;
 
           const admin = yield* db
@@ -495,13 +499,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
                 .orderBy(sql`case when username = 'test_admin' then 0 else 1 end`)
                 .limit(1),
             )
-            .pipe(
-              Effect.head,
-              Effect.catchTags({
-                NoSuchElementError: () =>
-                  new HttpError({ status: 500, message: "No admin user found" }),
-              }),
-            );
+            .pipe(oneRow);
 
           yield* queries.addFamilyMembership({
             family_id: familyId,
@@ -525,13 +523,13 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
               })
               .returning(["id"]),
           )
-          .pipe(Effect.head);
+          .pipe(oneRow);
 
         return { invitationId: invitation.id, code };
       }),
 
       seedDeleteAccount: Effect.fnUntraced(function* (username: string) {
-        const user = yield* queries.userIdByUsername(username).pipe(Effect.head);
+        const user = yield* queries.userIdByUsername(username).pipe(oneRow);
         const token = crypto.randomBytes(7).toString("hex");
         yield* db.execute(
           db
@@ -567,7 +565,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
               .where("secret.verification_token", "is not", null),
           )
           .pipe(
-            Effect.head,
+            oneRow,
             Effect.map((row) => ({ id: row.id, token: row.token ?? "" })),
           );
       }),
@@ -593,10 +591,8 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         recipientUsername: string;
         body: string;
       }) {
-        const sender = yield* queries.userIdByUsername(values.senderUsername).pipe(Effect.head);
-        const recipient = yield* queries
-          .userIdByUsername(values.recipientUsername)
-          .pipe(Effect.head);
+        const sender = yield* queries.userIdByUsername(values.senderUsername).pipe(oneRow);
+        const recipient = yield* queries.userIdByUsername(values.recipientUsername).pipe(oneRow);
         yield* db.execute(
           db.insertInto("app_public.messages").values({
             sender_id: sender.id,
@@ -613,7 +609,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         locationType: LocationType;
         status: LessonStatus;
       }) {
-        const student = yield* queries.userIdByUsername(values.username).pipe(Effect.head);
+        const student = yield* queries.userIdByUsername(values.username).pipe(oneRow);
         yield* db.execute(
           db
             .insertInto("app_public.student_rates")

@@ -82,15 +82,11 @@ export function MessageThread({
               <div
                 className={[
                   "max-w-[75%] rounded-xl px-4 py-2.5 text-sm leading-relaxed",
-                  isMine
-                    ? "bg-accent/20 text-primary"
-                    : "bg-overlay/6 text-primary",
+                  isMine ? "bg-accent/20 text-primary" : "bg-overlay/6 text-primary",
                 ].join(" ")}
               >
                 <p className="wrap-break-word whitespace-pre-wrap">{msg.body}</p>
-                <p
-                  className={`mt-1 text-xs ${isMine ? "text-accent/50" : "text-muted/40"}`}
-                >
+                <p className={`mt-1 text-xs ${isMine ? "text-accent/50" : "text-muted/40"}`}>
                   {formatTime(msg.created_at)}
                 </p>
               </div>

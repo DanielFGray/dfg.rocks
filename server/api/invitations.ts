@@ -4,8 +4,6 @@ import { Effect } from "effect";
 import { withAuthContext } from "../visitor.js";
 import { Contract } from "../../shared/httpApi.js";
 import { CurrentSession } from "../../shared/api/guards.js";
-import { adaptAdminErrors } from "../httpApiErrors.js";
-import { adaptPublicHttpApiErrors } from "./public.js";
 import { checkRateLimit } from "../rateLimit.js";
 import { Invitations } from "../services/invitations.js";
 import { setSessionCookie } from "./raw.js";
@@ -30,7 +28,7 @@ export const InvitationsStaffApiGroupLive = HttpApiBuilder.group(
               })
               .pipe(withAuthContext(auth.session.id)),
           );
-        }, adaptAdminErrors),
+        }),
       )
       .handle(
         "pendingInvitations",
@@ -39,7 +37,7 @@ export const InvitationsStaffApiGroupLive = HttpApiBuilder.group(
           return yield* Invitations.use((invitations) =>
             invitations.pendingInvitations().pipe(withAuthContext(auth.session.id)),
           );
-        }, adaptAdminErrors),
+        }),
       )
       .handle(
         "resendInvitation",
@@ -49,7 +47,7 @@ export const InvitationsStaffApiGroupLive = HttpApiBuilder.group(
             invitations.resendInvitation(params.id).pipe(withAuthContext(auth.session.id)),
           );
           return { success: true as const };
-        }, adaptAdminErrors),
+        }),
       ),
 );
 
@@ -70,6 +68,6 @@ export const InvitationsPublicApiGroupLive = HttpApiBuilder.group(
           session.token,
           session.expiresAt,
         );
-      }, adaptPublicHttpApiErrors),
+      }),
     ),
 );

@@ -3,10 +3,9 @@ import { Effect } from "effect";
 import { withAuthContext } from "../visitor.js";
 import { Contract } from "../../shared/httpApi.js";
 import { CurrentSession } from "../../shared/api/guards.js";
-import { HttpError } from "../pgErrors.js";
 import { BillingLedger } from "../services/billingLedger.js";
-import { adaptAdminErrors } from "../httpApiErrors.js";
 import { serializeAdjustment, mapBillDetail } from "./billingResponses.js";
+import { NotFound } from "@danielfgray/stompbox/http";
 
 export const BillsAdminApiGroupLive = HttpApiBuilder.group(Contract, "billsAdmin", (handlers) =>
   handlers
@@ -18,7 +17,7 @@ export const BillsAdminApiGroupLive = HttpApiBuilder.group(Contract, "billsAdmin
           billingLedgerService.listLessonBills(query.month).pipe(withAuthContext(auth.session.id)),
         );
         return bills;
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "createBill",
@@ -61,7 +60,7 @@ export const BillsAdminApiGroupLive = HttpApiBuilder.group(Contract, "billsAdmin
             credit_applications: [],
           };
         }).pipe(withAuthContext(auth.session.id));
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "getBill",
@@ -71,10 +70,10 @@ export const BillsAdminApiGroupLive = HttpApiBuilder.group(Contract, "billsAdmin
           billingLedgerService.getBill(params.id).pipe(withAuthContext(auth.session.id)),
         );
         if (!result) {
-          return yield* new HttpError({ status: 404, message: "Bill not found" });
+          return yield* new NotFound({ message: "Bill not found" });
         }
         return mapBillDetail(result, result);
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "issueBill",
@@ -88,11 +87,11 @@ export const BillsAdminApiGroupLive = HttpApiBuilder.group(Contract, "billsAdmin
             billingLedgerService.getBill(params.id),
           );
           if (!result) {
-            return yield* new HttpError({ status: 404, message: "Bill not found" });
+            return yield* new NotFound({ message: "Bill not found" });
           }
           return mapBillDetail(result, result);
         }).pipe(withAuthContext(auth.session.id));
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "cancelBill",
@@ -106,11 +105,11 @@ export const BillsAdminApiGroupLive = HttpApiBuilder.group(Contract, "billsAdmin
             billingLedgerService.getBill(params.id),
           );
           if (!result) {
-            return yield* new HttpError({ status: 404, message: "Bill not found" });
+            return yield* new NotFound({ message: "Bill not found" });
           }
           return mapBillDetail(result, result);
         }).pipe(withAuthContext(auth.session.id));
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "voidBill",
@@ -127,11 +126,11 @@ export const BillsAdminApiGroupLive = HttpApiBuilder.group(Contract, "billsAdmin
             billingLedgerService.getBill(params.id),
           );
           if (!result) {
-            return yield* new HttpError({ status: 404, message: "Bill not found" });
+            return yield* new NotFound({ message: "Bill not found" });
           }
           return mapBillDetail(result, result);
         }).pipe(withAuthContext(auth.session.id));
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "adjustBill",
@@ -147,6 +146,6 @@ export const BillsAdminApiGroupLive = HttpApiBuilder.group(Contract, "billsAdmin
             .pipe(withAuthContext(auth.session.id)),
         );
         return serializeAdjustment(result);
-      }, adaptAdminErrors),
+      }),
     ),
 );

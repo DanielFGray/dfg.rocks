@@ -129,7 +129,5 @@ export class CalendarSync extends Context.Service<CalendarSync>()("dfg-rocks/cal
   }),
 }) {
   static readonly layerNoDeps = Layer.effect(this, this.make);
-  static readonly layer = this.layerNoDeps.pipe(
-    Layer.provide(GoogleCalendar.layer),
-  );
+  static readonly layer = this.layerNoDeps.pipe(Layer.provide(GoogleCalendar.layer));
 }

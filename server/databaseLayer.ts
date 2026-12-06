@@ -14,8 +14,8 @@ import { OwnerDatabase } from "./databases.js";
  * file system and path even with none.
  */
 export const databaseLayer = Layer.mergeAll(OwnerDatabase.layer, Visitor.layer).pipe(
-  Layer.provide(
-    Layer.mergeAll(ApiPool.layer, OwnerPool.layer, Layer.succeed(Features, [])),
-  ),
+  // Merged, not provided: /healthz checks the API pool in the request context, so
+  // the pools' services must stay in the layer's output.
+  Layer.provideMerge(Layer.mergeAll(ApiPool.layer, OwnerPool.layer, Layer.succeed(Features, []))),
   Layer.provide(NodePath.layer.pipe(Layer.provideMerge(NodeFileSystem.layer))),
 );

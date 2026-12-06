@@ -1,6 +1,7 @@
 import { Effect, Context, Layer, Option } from "effect";
 import { VisitorDatabase } from "../databases.js";
-import { HttpError } from "../pgErrors.js";
+import { NotFound } from "@danielfgray/stompbox/http";
+import { oneRow } from "../db.js";
 
 /** Practice logs and their ratings, and contact form submissions for staff. */
 export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", {
@@ -45,13 +46,7 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
               "logged_at",
             ]),
         )
-        .pipe(
-          Effect.head,
-          Effect.catchTags({
-            NoSuchElementError: () =>
-              new HttpError({ status: 500, message: "Failed to create practice log" }),
-          }),
-        );
+        .pipe(oneRow);
     }),
     ratePracticeLog: Effect.fn("ratePracticeLog")(function* (
       studentId: string,
@@ -88,13 +83,7 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
                 "logged_at",
               ]),
           )
-          .pipe(
-            Effect.head,
-            Effect.catchTags({
-              NoSuchElementError: () =>
-                new HttpError({ status: 500, message: "Failed to update practice log" }),
-            }),
-          );
+          .pipe(oneRow);
       }
 
       return yield* db
@@ -115,13 +104,7 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
               "logged_at",
             ]),
         )
-        .pipe(
-          Effect.head,
-          Effect.catchTags({
-            NoSuchElementError: () =>
-              new HttpError({ status: 500, message: "Failed to create practice log" }),
-          }),
-        );
+        .pipe(oneRow);
     }),
     practiceTakes: Effect.fn("practiceTakes")(function* (materialId: string, studentId?: string) {
       const db = yield* VisitorDatabase;
@@ -162,13 +145,7 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
             })
             .returningAll(),
         )
-        .pipe(
-          Effect.head,
-          Effect.catchTags({
-            NoSuchElementError: () =>
-              new HttpError({ status: 500, message: "Failed to save practice take" }),
-          }),
-        );
+        .pipe(oneRow);
     }),
     /** The inbox leaves spam out; `spam: true` lists only the rows saved as spam. */
     listSubmissions: Effect.fn("listSubmissions")(function* (
@@ -203,8 +180,7 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
         .pipe(
           Effect.head,
           Effect.catchTags({
-            NoSuchElementError: () =>
-              new HttpError({ status: 404, message: "Contact submission not found" }),
+            NoSuchElementError: () => new NotFound({ message: "Contact submission not found" }),
           }),
         );
     }),
@@ -232,8 +208,7 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
         .pipe(
           Effect.head,
           Effect.catchTags({
-            NoSuchElementError: () =>
-              new HttpError({ status: 404, message: "Contact submission not found" }),
+            NoSuchElementError: () => new NotFound({ message: "Contact submission not found" }),
           }),
         );
     }),

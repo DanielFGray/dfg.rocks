@@ -26,7 +26,7 @@ export class StudentProfiles extends Context.Service<StudentProfiles>()(
         return yield* S.decodeUnknownEffect(StudentProfile)({
           background: profile?.background ?? "",
           instruments,
-        });
+        }).pipe(Effect.orDie);
       }),
 
       /**

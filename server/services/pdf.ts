@@ -3,12 +3,12 @@ import PDFDocument from "pdfkit";
 
 export class Pdf extends Context.Service<Pdf>()("dfg-rocks/pdf", {
   make: Effect.sync(() => {
-    function renderPdf(doc: PDFKit.PDFDocument): Effect.Effect<Buffer, Error> {
-      return Effect.callback<Buffer, Error>((resume) => {
+    function renderPdf(doc: PDFKit.PDFDocument): Effect.Effect<Buffer, never> {
+      return Effect.callback<Buffer, never>((resume) => {
         const chunks: Buffer[] = [];
         doc.on("data", (chunk: Buffer) => chunks.push(chunk));
         doc.on("end", () => resume(Effect.succeed(Buffer.concat(chunks))));
-        doc.on("error", (err: Error) => resume(Effect.fail(err)));
+        doc.on("error", (err: Error) => resume(Effect.die(err)));
         doc.end();
       });
     }

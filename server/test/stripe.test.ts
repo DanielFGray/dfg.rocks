@@ -243,35 +243,33 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
         }),
     );
 
-    it.effect(
-      "reuses the payer's Stripe customer and lets Stripe update its address",
-      () =>
-        Effect.gen(function* () {
-          const customerId = customerFor("checkout_customer");
-          yield* Effect.promise(() => subscribe(ids.parent, customerId));
-          sent.length = 0;
-          yield* expireCachedPrices;
-          const stripe = yield* Stripe;
-          const customer = yield* stripe
-            .checkoutCustomer(ids.parent)
-            .pipe(withAuthContext(sessions.parent));
-          yield* stripe.createCheckoutSession(ids.parent, "monthly", customer);
+    it.effect("reuses the payer's Stripe customer and lets Stripe update its address", () =>
+      Effect.gen(function* () {
+        const customerId = customerFor("checkout_customer");
+        yield* Effect.promise(() => subscribe(ids.parent, customerId));
+        sent.length = 0;
+        yield* expireCachedPrices;
+        const stripe = yield* Stripe;
+        const customer = yield* stripe
+          .checkoutCustomer(ids.parent)
+          .pipe(withAuthContext(sessions.parent));
+        yield* stripe.createCheckoutSession(ids.parent, "monthly", customer);
 
-          expect(sent).toHaveLength(2);
-          expect(sent[1].form).toEqual({
-            mode: "subscription",
-            "line_items[0][price]": monthlyPriceId,
-            "line_items[0][quantity]": "1",
-            "automatic_tax[enabled]": "true",
-            allow_promotion_codes: "true",
-            customer: customerId,
-            "customer_update[address]": "auto",
-            client_reference_id: ids.parent,
-            "subscription_data[metadata][payer_id]": ids.parent,
-            success_url: `${root}/subscribe/success`,
-            cancel_url: `${root}/pricing`,
-          });
-        }),
+        expect(sent).toHaveLength(2);
+        expect(sent[1].form).toEqual({
+          mode: "subscription",
+          "line_items[0][price]": monthlyPriceId,
+          "line_items[0][quantity]": "1",
+          "automatic_tax[enabled]": "true",
+          allow_promotion_codes: "true",
+          customer: customerId,
+          "customer_update[address]": "auto",
+          client_reference_id: ids.parent,
+          "subscription_data[metadata][payer_id]": ids.parent,
+          success_url: `${root}/subscribe/success`,
+          cancel_url: `${root}/pricing`,
+        });
+      }),
     );
 
     it.effect("refuses a family member whose billing contact pays, saying so", () =>
@@ -281,8 +279,7 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
           .checkoutCustomer(ids.pendingKid)
           .pipe(withAuthContext(sessions.pendingKid), Effect.flip);
         expect(error).toMatchObject({
-          _tag: "HttpError",
-          status: 403,
+          _tag: "Forbidden",
           message: "Your family's billing contact subscribes for you",
         });
       }),
@@ -295,8 +292,7 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
           .checkoutCustomer(ids.orphanParent)
           .pipe(withAuthContext(sessions.orphanParent), Effect.flip);
         expect(error).toMatchObject({
-          _tag: "HttpError",
-          status: 403,
+          _tag: "Forbidden",
           message: "Your family has no billing contact yet, so it cannot subscribe",
         });
       }),
@@ -311,8 +307,8 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
         const ownError = yield* stripe
           .checkoutCustomer(ids.ownLive)
           .pipe(withAuthContext(sessions.ownLive), Effect.flip);
-        expect(coveredError).toMatchObject({ _tag: "HttpError", status: 409 });
-        expect(ownError).toMatchObject({ _tag: "HttpError", status: 409 });
+        expect(coveredError).toMatchObject({ _tag: "Conflict" });
+        expect(ownError).toMatchObject({ _tag: "Conflict" });
       }),
     );
 
@@ -332,8 +328,7 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
             Effect.flip,
           );
         expect(error).toMatchObject({
-          _tag: "HttpError",
-          status: 502,
+          _tag: "BadGateway",
           message: "Stripe did not answer",
         });
       }),
@@ -355,7 +350,7 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
           ),
           Effect.flip,
         );
-        expect(error).toMatchObject({ _tag: "HttpError", status: 502 });
+        expect(error).toMatchObject({ _tag: "BadGateway" });
       }),
     );
 
@@ -372,7 +367,7 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
           ),
           Effect.flip,
         );
-        expect(error).toMatchObject({ _tag: "HttpError", status: 503 });
+        expect(error).toMatchObject({ _tag: "ServiceUnavailable" });
         // A 503 is not cached: once Stripe lists the price, the next read succeeds.
         yield* stripe.planPrices();
       }),
@@ -529,7 +524,7 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
         const error = yield* stripe
           .ownCustomer(ids.stranger)
           .pipe(withAuthContext(sessions.stranger), Effect.flip);
-        expect(error).toMatchObject({ _tag: "HttpError", status: 404 });
+        expect(error).toMatchObject({ _tag: "NotFound" });
         expect(sent).toHaveLength(0);
       }),
     );

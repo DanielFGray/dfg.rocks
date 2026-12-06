@@ -1,6 +1,8 @@
 import type * as SqlClient from "effect/sql/SqlClient";
 import type { SqlError } from "effect/sql/SqlError";
 import { Effect } from "effect";
+import type { DatabaseError } from "@danielfgray/stompbox/db";
+import { toDatabaseError } from "@danielfgray/stompbox/db";
 import {
   type CompiledQuery,
   DummyDriver,
@@ -39,14 +41,14 @@ export class Database<T = DB> extends Kysely<T> {
     });
   }
 
-  /** Runs a compiled query and returns its rows. */
-  execute<O extends object>(query: Compilable<O>): Effect.Effect<ReadonlyArray<O>, SqlError> {
+  /** Runs a compiled query; a refusal is a stompbox `DatabaseError`. */
+  execute<O extends object>(query: Compilable<O>): Effect.Effect<ReadonlyArray<O>, DatabaseError> {
     const { sql: text, parameters } = query.compile();
-    return this.client.unsafe<O>(text, parameters);
+    return this.client.unsafe<O>(text, parameters).pipe(toDatabaseError);
   }
 
   withTransaction<A, E, R>(effect: Effect.Effect<A, E, R>) {
-    return this.client.withTransaction(effect);
+    return this.client.withTransaction(effect).pipe(toDatabaseError);
   }
 }
 
@@ -55,6 +57,19 @@ class RejectingDriver extends DummyDriver {
     throw new Error("Run queries with Database.execute, not Kysely's execute");
   }
 }
+
+/**
+ * The one row a `returning` or a single-row select must produce. An empty
+ * result is a defect: the query's own logic decides what a missing row means,
+ * and a request that cannot name its row answers 500 from the boundary.
+ */
+export const oneRow = <O, E, R>(
+  rows: Effect.Effect<ReadonlyArray<O>, E, R>,
+): Effect.Effect<O, E, R> =>
+  rows.pipe(
+    Effect.head,
+    Effect.catchTag("NoSuchElementError", (error) => Effect.die(error)),
+  );
 
 /**
  * Queues a graphile-worker job inside the current transaction. Only the job id

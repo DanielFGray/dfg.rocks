@@ -4,7 +4,6 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import { Effect } from "effect";
 import { withAuthContext } from "../visitor.js";
 import { Contract } from "../../shared/httpApi.js";
-import { adaptHttpApiErrors } from "../httpApiErrors.js";
 import { checkRateLimit } from "../rateLimit.js";
 import { Auth } from "../services/auth.js";
 import { Sessions } from "../services/sessions.js";
@@ -12,10 +11,6 @@ import { Users } from "../services/users.js";
 import { expireSessionCookie, setSessionCookie } from "./raw.js";
 
 const authErrorStatuses = [400, 401, 404, 409, 423, 429, 500] as const;
-
-function adaptAuthHttpApiErrors<A, E, R>(effect: Effect.Effect<A, E, R>) {
-  return adaptHttpApiErrors(effect, authErrorStatuses);
-}
 
 function cookieIdFromToken(token: string): string | undefined {
   return token.split(".")[0] || undefined;
@@ -41,7 +36,7 @@ export const AuthApiGroupLive = HttpApiBuilder.group(Contract, "auth", (handlers
         });
         response = yield* setSessionCookie(response, result.token, result.expiresAt);
         return response;
-      }, adaptAuthHttpApiErrors),
+      }),
     )
     .handle(
       "magicLink",
@@ -49,7 +44,7 @@ export const AuthApiGroupLive = HttpApiBuilder.group(Contract, "auth", (handlers
         yield* checkRateLimit("magic-link", request.headers);
         yield* Auth.use((authService) => authService.generateMagicLink(payload.email));
         return { success: true as const };
-      }, adaptAuthHttpApiErrors),
+      }),
     )
     .handle(
       "verifyMagicLink",
@@ -60,7 +55,7 @@ export const AuthApiGroupLive = HttpApiBuilder.group(Contract, "auth", (handlers
         let response = HttpServerResponse.jsonUnsafe(session.response);
         response = yield* setSessionCookie(response, session.token, session.expiresAt);
         return response;
-      }, adaptAuthHttpApiErrors),
+      }),
     )
     .handle(
       "logout",
@@ -71,7 +66,7 @@ export const AuthApiGroupLive = HttpApiBuilder.group(Contract, "auth", (handlers
         return yield* expireSessionCookie(
           HttpServerResponse.jsonUnsafe({ success: true as const }),
         );
-      }, adaptAuthHttpApiErrors),
+      }),
     )
     .handle(
       "forgotPassword",
@@ -79,7 +74,7 @@ export const AuthApiGroupLive = HttpApiBuilder.group(Contract, "auth", (handlers
         yield* checkRateLimit("forgot-password", request.headers);
         yield* Auth.use((authService) => authService.forgotPassword(payload));
         return { success: true as const };
-      }, adaptAuthHttpApiErrors),
+      }),
     )
     .handle(
       "resetPassword",
@@ -91,7 +86,7 @@ export const AuthApiGroupLive = HttpApiBuilder.group(Contract, "auth", (handlers
         });
         response = yield* setSessionCookie(response, result.token, result.expiresAt);
         return response;
-      }, adaptAuthHttpApiErrors),
+      }),
     )
     .handle(
       "me",
@@ -105,7 +100,7 @@ export const AuthApiGroupLive = HttpApiBuilder.group(Contract, "auth", (handlers
         return yield* Auth.use((service) =>
           service.me(session.session.id, session.user.id, session.session.active_student_id),
         ).pipe(withAuthContext(session.session.id));
-      }, adaptAuthHttpApiErrors),
+      }),
     )
     .handle(
       "resendVerification",
@@ -120,6 +115,6 @@ export const AuthApiGroupLive = HttpApiBuilder.group(Contract, "auth", (handlers
           authService.resendVerification(session.user.id).pipe(withAuthContext(session.session.id)),
         );
         return { success: true as const };
-      }, adaptAuthHttpApiErrors),
+      }),
     ),
 );

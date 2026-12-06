@@ -8,7 +8,8 @@ import {
   type UserRole,
 } from "../../shared/schemas.js";
 import { VisitorDatabase } from "../databases.js";
-import { HttpError, catchPgErrors } from "../pgErrors.js";
+import { NotFound } from "@danielfgray/stompbox/http";
+import { oneRow } from "../db.js";
 
 /**
  * Every account, whatever its role. Callers that need learners pass "student" to listPeople;
@@ -111,15 +112,15 @@ export class People extends Context.Service<People>()("dfg-rocks/people", {
         .pipe(
           Effect.head,
           Effect.catchTags({
-            NoSuchElementError: () => new HttpError({ status: 404, message: "Account not found" }),
+            NoSuchElementError: () => new NotFound({ message: "Account not found" }),
           }),
         );
       const enrolledCourses = yield* S.decodeUnknownEffect(S.Array(EnrolledCourse))(
         row.enrolled_courses,
-      );
+      ).pipe(Effect.orDie);
       const assignedMaterials = yield* S.decodeUnknownEffect(S.Array(AssignedMaterial))(
         row.assigned_materials,
-      );
+      ).pipe(Effect.orDie);
       return {
         ...row,
         enrolled_courses: enrolledCourses,
@@ -156,7 +157,7 @@ export class People extends Context.Service<People>()("dfg-rocks/people", {
             )
             .selectAll(),
         )
-        .pipe(Effect.head, catchPgErrors);
+        .pipe(oneRow);
     }),
   }),
 }) {

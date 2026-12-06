@@ -8,6 +8,7 @@ import type {
 } from "../../shared/schemas.js";
 import { OwnerDatabase } from "../databases.js";
 import { sql } from "kysely";
+import { oneRow } from "../db.js";
 
 export const DEFAULT_CANCELLATION_WINDOW_HOURS = 24;
 export const DEFAULT_LATE_CANCEL_CHARGE_PERCENT = 50;
@@ -97,7 +98,7 @@ export class LessonPolicy extends Context.Service<LessonPolicy>()("dfg-rocks/les
             values.scheduledAt,
           );
         if (values.lessonId) query = query.where("id", "!=", values.lessonId);
-        const result = yield* rootDb.execute(query).pipe(Effect.head);
+        const result = yield* rootDb.execute(query).pipe(oneRow);
         return result.overlap_count > 0;
       }),
 

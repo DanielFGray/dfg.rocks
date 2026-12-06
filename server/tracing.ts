@@ -14,7 +14,4 @@ import * as OtlpSerialization from "effect/observability/OtlpSerialization";
  */
 export const OtlpLive = Otlp.layerFromConfig({
   resource: { serviceName: "dfg.rocks" },
-}).pipe(
-  Layer.provide(OtlpSerialization.layerJson),
-  Layer.provide(FetchHttpClient.layer),
-);
+}).pipe(Layer.provide(OtlpSerialization.layerJson), Layer.provide(FetchHttpClient.layer));

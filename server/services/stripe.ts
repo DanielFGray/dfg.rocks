@@ -26,8 +26,10 @@ import {
 } from "../../shared/api/subscriptions.js";
 import { planPrices } from "../../shared/pricing.js";
 import { VisitorDatabase } from "../databases.js";
-import { HttpError } from "../pgErrors.js";
 import { notConfigured } from "./stripeErrors.js";
+import { Conflict, Forbidden, NotFound, ServiceUnavailable } from "@danielfgray/stompbox/http";
+import { BadGateway } from "../../shared/api/errors.js";
+import { oneRow } from "../db.js";
 
 export const stripeApi = "https://api.stripe.com/v1";
 
@@ -92,7 +94,7 @@ export const StripeSubscription = S.Struct({
 
 /** A Stripe call for a subscription failed for a reason other than the subscription being gone. */
 const subscriptionUnavailable = () =>
-  new HttpError({ status: 500, message: "Stripe subscription could not be retrieved" });
+  new BadGateway({ message: "Stripe subscription could not be retrieved" });
 
 // Each call reads only the settings it uses: the portal needs no price.
 const secretKey = Config.Redacted("STRIPE_SECRET_KEY").pipe(Effect.mapError(notConfigured));
@@ -140,9 +142,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
         Effect.map((page) => page.url),
         Effect.catch((error) =>
           Effect.logWarning("Stripe request failed", { path, error: error.message }).pipe(
-            Effect.andThen(
-              Effect.fail(new HttpError({ status: 502, message: "Stripe did not answer" })),
-            ),
+            Effect.andThen(Effect.fail(new BadGateway({ message: "Stripe did not answer" }))),
           ),
         ),
       );
@@ -166,9 +166,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
             message: error.message,
             cause: Cause.pretty(Cause.fail(error)),
           }).pipe(
-            Effect.andThen(
-              Effect.fail(new HttpError({ status: 502, message: "Stripe did not answer" })),
-            ),
+            Effect.andThen(Effect.fail(new BadGateway({ message: "Stripe did not answer" }))),
           ),
         ),
       );
@@ -180,7 +178,10 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
             }).pipe(
               Effect.andThen(
                 Effect.fail(
-                  new HttpError({ status: 503, message: "Subscription prices are not set up" }),
+                  new ServiceUnavailable({
+                    message: "Subscription prices are not set up",
+                    reason: "misconfigured",
+                  }),
                 ),
               ),
             ),
@@ -188,7 +189,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
         });
         if (price.unit_amount === null || price.recurring === null) {
           yield* Effect.logWarning("Stripe price is not a recurring flat amount", { plan });
-          return yield* new HttpError({ status: 502, message: "Stripe price is not usable" });
+          return yield* new BadGateway({ message: "Stripe price is not usable" });
         }
         return {
           plan,
@@ -230,9 +231,11 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
             sql<string>`app_public.checkout_eligibility()`.as("checkout"),
           ]),
         ),
-      ).pipe(Effect.head);
-      const payer = yield* S.decodeUnknownEffect(PayerRelation)(row.payer);
-      const checkout = yield* S.decodeUnknownEffect(CheckoutEligibility)(row.checkout);
+      ).pipe(oneRow);
+      const payer = yield* S.decodeUnknownEffect(PayerRelation)(row.payer).pipe(Effect.orDie);
+      const checkout = yield* S.decodeUnknownEffect(CheckoutEligibility)(row.checkout).pipe(
+        Effect.orDie,
+      );
       return { payer, checkout };
     }, Effect.orDie);
 
@@ -327,22 +330,25 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
           Match.when("allowed", () => Effect.void),
           Match.when("covered", () =>
             Effect.fail(
-              new HttpError({ status: 409, message: "A subscription already covers you" }),
+              new Conflict({
+                message: "A subscription already covers you",
+                reason: "already_exists",
+              }),
             ),
           ),
           Match.when("not_billing_contact", () =>
             Effect.fail(
-              new HttpError({
-                status: 403,
+              new Forbidden({
                 message: "Your family's billing contact subscribes for you",
+                reason: "access_denied",
               }),
             ),
           ),
           Match.when("no_billing_contact", () =>
             Effect.fail(
-              new HttpError({
-                status: 403,
+              new Forbidden({
                 message: "Your family has no billing contact yet, so it cannot subscribe",
+                reason: "access_denied",
               }),
             ),
           ),
@@ -404,9 +410,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
       ownCustomer: Effect.fn("ownCustomer")(function* (userId: string) {
         const customer = yield* customerOf(userId);
         return yield* Effect.fromOption(customer).pipe(
-          Effect.mapError(
-            () => new HttpError({ status: 404, message: "You have no subscription to manage" }),
-          ),
+          Effect.mapError(() => new NotFound({ message: "You have no subscription to manage" })),
         );
       }),
 

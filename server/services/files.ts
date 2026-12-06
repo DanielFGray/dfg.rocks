@@ -3,11 +3,14 @@ import * as FileSystem from "effect/FileSystem";
 import * as Multipart from "effect/http/Multipart";
 import { sql } from "kysely";
 import { Effect, Option, Context, Layer } from "effect";
+import { isDatabaseError, type DatabaseError } from "@danielfgray/stompbox/db";
 import { VisitorDatabase } from "../databases.js";
-import { HttpError } from "../pgErrors.js";
 import type { ContentVisibility } from "../../shared/schemas.js";
 import { extractNotationTracksFromBytes } from "./notationService.js";
 import { Storage, type StorageLocation } from "./storage.js";
+import { NotFound } from "@danielfgray/stompbox/http";
+import { Denied, PayloadTooLarge } from "../../shared/api/errors.js";
+import { oneRow } from "../db.js";
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
 const ALLOWED_MIME_PATTERNS = ["application/pdf", /^image\//, /^audio\//, /^video\//] as const;
@@ -112,38 +115,28 @@ export class Files extends Context.Service<Files>()("dfg-rocks/files", {
             (yield* fileSystem
               .stat(file.path)
               .pipe(
-                Effect.mapError(
-                  () => new HttpError({ status: 400, message: "Failed to inspect uploaded file" }),
-                ),
+                Effect.mapError(() => new Denied({ message: "Failed to inspect uploaded file" })),
               )).size,
           );
           mimeType = file.contentType;
           bytes = yield* fileSystem
             .readFile(file.path)
-            .pipe(
-              Effect.mapError(
-                () => new HttpError({ status: 400, message: "Failed to read uploaded file" }),
-              ),
-            );
+            .pipe(Effect.mapError(() => new Denied({ message: "Failed to read uploaded file" })));
         } else {
           fileSize = file.size;
           mimeType = file.type;
           bytes = new Uint8Array(
             yield* Effect.tryPromise({
               try: () => file.arrayBuffer(),
-              catch: () => new HttpError({ status: 400, message: "Failed to read uploaded file" }),
+              catch: () => new Denied({ message: "Failed to read uploaded file" }),
             }),
           );
         }
         if (fileSize > MAX_FILE_SIZE) {
-          return yield* new HttpError({
-            status: 413,
-            message: "File too large. Maximum size is 50MB.",
-          });
+          return yield* new PayloadTooLarge({ message: "File too large. Maximum size is 50MB." });
         }
         if (!isFileAllowed(mimeType, file.name)) {
-          return yield* new HttpError({
-            status: 400,
+          return yield* new Denied({
             message: `File type "${mimeType}" is not allowed. Allowed: PDF, images, audio, video, notation files.`,
           });
         }
@@ -186,27 +179,25 @@ export class Files extends Context.Service<Files>()("dfg-rocks/files", {
                 ]),
             )
             .pipe(
-              Effect.catch(
-                Effect.fnUntraced(function* (error: unknown) {
-                  const cause = ((
-                    error as {
-                      cause?: unknown;
-                    }
-                  ).cause ?? error) as {
-                    code?: unknown;
-                    constraint?: unknown;
-                  };
-                  if (cause.code === "23505" && cause.constraint === "materials_content_hash_key") {
-                    const concurrent = yield* findMaterialByContentHashEffect(contentHash);
-                    if (concurrent) {
-                      yield* ensureStoredBlobEffect(concurrent, bytes);
-                      return [toMaterialResponse(concurrent)] as const;
-                    }
+              Effect.catchIf(
+                // The insert refused on the content hash: a concurrent upload with the
+                // same file won the race, and its row is this material.
+                (error): error is DatabaseError =>
+                  isDatabaseError(error) &&
+                  Option.exists(error.report, (report) => {
+                    const constraint = Option.getOrNull(report.constraint);
+                    return report.code === "23505" && constraint === "materials_content_hash_key";
+                  }),
+                Effect.fnUntraced(function* (refused) {
+                  const concurrent = yield* findMaterialByContentHashEffect(contentHash);
+                  if (concurrent) {
+                    yield* ensureStoredBlobEffect(concurrent, bytes);
+                    return [toMaterialResponse(concurrent)] as const;
                   }
-                  return yield* Effect.fail(error);
+                  return yield* Effect.fail(refused);
                 }),
               ),
-              Effect.head,
+              oneRow,
             ),
         );
       }),
@@ -230,8 +221,7 @@ export class Files extends Context.Service<Files>()("dfg-rocks/files", {
             .pipe(
               Effect.head,
               Effect.catchTags({
-                NoSuchElementError: () =>
-                  new HttpError({ status: 404, message: "Material not found" }),
+                NoSuchElementError: () => new NotFound({ message: "Material not found" }),
               }),
             ),
         );
@@ -257,18 +247,14 @@ export class Files extends Context.Service<Files>()("dfg-rocks/files", {
             .pipe(
               Effect.head,
               Effect.catchTags({
-                NoSuchElementError: () =>
-                  new HttpError({ status: 404, message: "Material not found" }),
+                NoSuchElementError: () => new NotFound({ message: "Material not found" }),
               }),
             ),
         );
         const location = toStorageLocation(material);
         const exists = yield* storage.exists(location);
         if (!exists) {
-          return yield* new HttpError({
-            status: 500,
-            message: "Material blob missing from storage",
-          });
+          return yield* Effect.die(new Error("Material blob missing from storage"));
         }
         const stream = yield* storage.open(location);
         return {

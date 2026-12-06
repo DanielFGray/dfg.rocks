@@ -1,6 +1,7 @@
 import { Effect, Context, Layer } from "effect";
 import { VisitorDatabase } from "../databases.js";
-import { HttpError } from "../pgErrors.js";
+import { Denied } from "../../shared/api/errors.js";
+import { oneRow } from "../db.js";
 
 /** Messages between students and staff. */
 export class Messages extends Context.Service<Messages>()("dfg-rocks/messages", {
@@ -54,13 +55,12 @@ export class Messages extends Context.Service<Messages>()("dfg-rocks/messages", 
           .pipe(
             Effect.head,
             Effect.catchTags({
-              NoSuchElementError: () =>
-                new HttpError({ status: 400, message: "No staff user found" }),
+              NoSuchElementError: () => new Denied({ message: "No staff user found" }),
             }),
           );
         recipientId = admin.id;
       }
-      return yield* Effect.head(
+      return yield* oneRow(
         db.execute(
           db
             .insertInto("app_public.messages")
@@ -71,11 +71,6 @@ export class Messages extends Context.Service<Messages>()("dfg-rocks/messages", 
             })
             .returning(["id", "sender_id", "recipient_id", "body", "is_read", "created_at"]),
         ),
-      ).pipe(
-        Effect.catchTags({
-          NoSuchElementError: () =>
-            new HttpError({ status: 500, message: "Failed to send message" }),
-        }),
       );
     }),
     markMessageRead: Effect.fn("markMessageRead")(function* (messageId: string) {

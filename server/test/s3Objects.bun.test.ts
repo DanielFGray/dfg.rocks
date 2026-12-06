@@ -1,6 +1,6 @@
 import { runPlatform } from "./framework.js";
 import { describe, expect, test } from "bun:test";
-import { Effect } from "effect";
+import { Cause, Effect, Exit } from "effect";
 import { makeS3ObjectStore, type ObjectClient } from "../services/s3Objects.js";
 
 /** In-memory stand-in for the subset of Bun's S3Client that makeS3ObjectStore calls. */
@@ -51,8 +51,10 @@ describe("makeS3ObjectStore", () => {
   });
 
   test("reports a failed stream as a failed Effect instead of throwing", async () => {
+    // A storage failure is a server fault: it dies (a defect), so the boundary answers 500,
+    // and never throws past the Effect's own error discipline.
     const store = makeS3ObjectStore(fakeClient().client);
-    const result = await runPlatform(Effect.result(store.open("missing/key")));
-    expect(result._tag).toBe("Failure");
+    const exit = await runPlatform(Effect.exit(store.open("missing/key")));
+    expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true);
   });
 });

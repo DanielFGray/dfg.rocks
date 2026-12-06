@@ -1,7 +1,7 @@
 import net from "node:net";
 import { Config, Context, Duration, Effect, Layer, Match } from "effect";
 import { RateLimiter } from "effect/persistence/RateLimiter";
-import { HttpError } from "./pgErrors.js";
+import { RateLimitError } from "../shared/api/errors.js";
 import { RateLimiterValkey, storeTimeout } from "./services/rateLimiter.js";
 
 /**
@@ -35,11 +35,6 @@ const rules = {
 
 export type RateLimitRule = keyof typeof rules;
 
-export class RateLimitError extends HttpError {
-  static new() {
-    return new RateLimitError({ status: 429, message: "Too many requests" });
-  }
-}
 const countedRateLimit = Effect.gen(function* () {
   const limiter = yield* RateLimiter;
   return {

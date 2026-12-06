@@ -190,9 +190,7 @@ function Welcome({ state }: { state: OnboardingState }) {
         >
           {state.invitation.message}
           {state.invitation.inviterName ? (
-            <span className="mt-2 block text-muted">
-              — {state.invitation.inviterName}
-            </span>
+            <span className="mt-2 block text-muted">— {state.invitation.inviterName}</span>
           ) : null}
         </blockquote>
       ) : null}
@@ -249,10 +247,7 @@ function AccountStep(props: {
         </div>
       )}
       {props.error ? (
-        <p
-          className="text-sm text-muted"
-          data-testid="onboarding-account-hint"
-        >
+        <p className="text-sm text-muted" data-testid="onboarding-account-hint">
           {props.error}
         </p>
       ) : null}
@@ -286,10 +281,7 @@ function ChildrenStep({
         <AddStudentForm name={childName} onNameChange={onChildName} />
       </div>
       {childName.trim() !== "" ? (
-        <p
-          className="text-sm text-muted"
-          data-testid="onboarding-child-pending"
-        >
+        <p className="text-sm text-muted" data-testid="onboarding-child-pending">
           Add this student, or clear the name, before you finish.
         </p>
       ) : null}

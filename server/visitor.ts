@@ -24,7 +24,5 @@ export const withAuthContext =
             );
           }),
         )
-        .pipe(
-          Effect.provideService(RequestSession, Option.fromNullishOr(sessionId)),
-        );
+        .pipe(Effect.provideService(RequestSession, Option.fromNullishOr(sessionId)));
     });

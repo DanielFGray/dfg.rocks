@@ -45,10 +45,7 @@ test.describe("dashboard", () => {
     await expect(page.getByTestId("add-student-submit")).toBeVisible();
   });
 
-  test("parent can add a student via API and onboarding disappears", async ({
-    page,
-    testing,
-  }) => {
+  test("parent can add a student via API and onboarding disappears", async ({ page, testing }) => {
     const pendingServerFunctions = new Set<string>();
     page.on("request", (request) => {
       if (request.url().includes("/_serverFn/")) pendingServerFunctions.add(request.url());

@@ -1,11 +1,12 @@
 import { Config, Context, Effect, Layer, Option, Schema } from "effect";
 import { sql } from "kysely";
 import { addJob } from "../db.js";
-import { HttpError, catchPgErrors } from "../pgErrors.js";
 import type { FamilyInviteRole } from "../../shared/schemas.js";
 import type { InviteAccountResult } from "../../shared/api/invitations.js";
 import { type UserRow, Users } from "./users.js";
 import { OwnerDatabase, VisitorDatabase } from "../databases.js";
+import { Denied } from "../../shared/api/errors.js";
+import { oneRow } from "../db.js";
 
 /**
  * Invitations and their email. An account invitation (a family_invitations row with no family)
@@ -165,14 +166,7 @@ export class Invitations extends Context.Service<Invitations>()("dfg-rocks/invit
               )
               .select(["u.id", "u.username", "u.name"]),
           )
-          .pipe(
-            catchPgErrors,
-            Effect.head,
-            Effect.catchTags({
-              NoSuchElementError: () =>
-                new HttpError({ status: 500, message: "Could not create the account" }),
-            }),
-          );
+          .pipe(oneRow);
         return { _tag: "Invited", person } satisfies InviteAccountResult;
       }),
 
@@ -208,13 +202,11 @@ export class Invitations extends Context.Service<Invitations>()("dfg-rocks/invit
 
       resendInvitation: Effect.fn("Invitations.resendInvitation")(function* (id: string) {
         const db = yield* VisitorDatabase;
-        yield* db
-          .execute(
-            db.selectNoFrom((eb) =>
-              eb.fn<unknown>("app_public.resend_account_invitation", [eb.val(id)]).as("resend"),
-            ),
-          )
-          .pipe(catchPgErrors);
+        yield* db.execute(
+          db.selectNoFrom((eb) =>
+            eb.fn<unknown>("app_public.resend_account_invitation", [eb.val(id)]).as("resend"),
+          ),
+        );
       }),
 
       /** What the invitation page shows before the person continues. Uses nothing up. */
@@ -244,12 +236,10 @@ export class Invitations extends Context.Service<Invitations>()("dfg-rocks/invit
                   .where("u.id", "is not", null),
               )
               .pipe(
-                catchPgErrors,
                 Effect.head,
                 Effect.catchTags({
                   NoSuchElementError: () =>
-                    new HttpError({
-                      status: 400,
+                    new Denied({
                       message: "This invitation link is invalid, expired, or already used",
                     }),
                 }),
@@ -261,9 +251,7 @@ export class Invitations extends Context.Service<Invitations>()("dfg-rocks/invit
     };
   }),
 }) {
-  static readonly layer = Layer.effect(this, this.make).pipe(
-    Layer.provide(Users.layer),
-  );
+  static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(Users.layer));
 }
 
 export const SendInvitation = Schema.Struct({ id: Schema.String });

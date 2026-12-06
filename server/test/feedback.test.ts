@@ -42,9 +42,8 @@ const testServices = applicationLayer.pipe(
 const memoMap = Layer.makeMemoMapUnsafe();
 const testRuntime = ManagedRuntime.make(testServices, { memoMap });
 
-const run = <A, E>(
-  effect: Effect.Effect<A, E, ApplicationServices>,
-): Promise<A> => testRuntime.runPromise(effect);
+const run = <A, E>(effect: Effect.Effect<A, E, ApplicationServices>): Promise<A> =>
+  testRuntime.runPromise(effect);
 
 const web = HttpRouter.toWebHandler(HttpApiLive.pipe(Layer.provideMerge(testServices)), {
   memoMap,
@@ -175,9 +174,7 @@ describe("feedback endpoint", () => {
   });
 
   it("rejects an unknown category", async () => {
-    const response = await post(
-      submission({ message: "Praise for once", category: "praise" }),
-    );
+    const response = await post(submission({ message: "Praise for once", category: "praise" }));
     expect(response.status).toBe(400);
     noRecordFor("Praise for once");
   });

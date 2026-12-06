@@ -14,14 +14,6 @@ import {
   Material,
   SuccessResponse,
 } from "../schemas.js";
-import {
-  ForbiddenErrorSchema,
-  InternalServerErrorSchema,
-  NotFoundErrorSchema,
-  UnauthorizedErrorSchema,
-  signedInErrors,
-  adminErrors,
-} from "../httpApiErrors.js";
 import { params, PaginationQuery } from "./fields.js";
 
 const AssignStudentMaterialPayload = S.Struct({
@@ -50,20 +42,17 @@ const UploadMaterialPayload = S.Struct({
 export const materialsGroup = HttpApiGroup.make("materials")
   .add(
     HttpApiEndpoint.get("library", "/library", {
-      error: signedInErrors,
       query: PaginationQuery,
       success: S.Array(Material),
     }),
   )
   .add(
     HttpApiEndpoint.get("assignments", "/assignments", {
-      error: signedInErrors,
       success: S.Array(AssignedMaterial),
     }),
   )
   .add(
     HttpApiEndpoint.post("assignStudentMaterial", "/assignments/students/:studentId/assign", {
-      error: signedInErrors,
       params: params("studentId"),
       payload: AssignStudentMaterialPayload,
       success: SuccessResponse,
@@ -74,7 +63,6 @@ export const materialsGroup = HttpApiGroup.make("materials")
       "unassignStudentMaterial",
       "/assignments/students/:studentId/assign/:materialId",
       {
-        error: signedInErrors,
         params: params("studentId", "materialId"),
         success: SuccessResponse,
       },
@@ -82,14 +70,12 @@ export const materialsGroup = HttpApiGroup.make("materials")
   )
   .add(
     HttpApiEndpoint.get("assignmentTracking", "/assignments/:materialId/tracking", {
-      error: signedInErrors,
       params: params("materialId"),
       success: AssignmentTracking,
     }),
   )
   .add(
     HttpApiEndpoint.post("recordAssignmentPlayback", "/assignments/:materialId/playback", {
-      error: signedInErrors,
       params: params("materialId"),
       payload: RecordAssignmentPlaybackPayload,
       success: AssignmentProgress,
@@ -97,7 +83,6 @@ export const materialsGroup = HttpApiGroup.make("materials")
   )
   .add(
     HttpApiEndpoint.post("createAssignmentReview", "/assignments/:materialId/reviews", {
-      error: signedInErrors,
       params: params("materialId"),
       payload: CreateAssignmentReviewPayload,
       success: AssignmentReview,
@@ -105,14 +90,12 @@ export const materialsGroup = HttpApiGroup.make("materials")
   )
   .add(
     HttpApiEndpoint.get("assignmentNotes", "/assignments/:materialId/notes", {
-      error: signedInErrors,
       params: params("materialId"),
       success: S.NullOr(AssignmentNote),
     }),
   )
   .add(
     HttpApiEndpoint.put("upsertAssignmentNotes", "/assignments/:materialId/notes", {
-      error: signedInErrors,
       params: params("materialId"),
       payload: AssignmentNotePayload,
       success: AssignmentNote,
@@ -120,12 +103,6 @@ export const materialsGroup = HttpApiGroup.make("materials")
   )
   .add(
     HttpApiEndpoint.get("materialDownload", "/materials/:id/download", {
-      error: [
-        UnauthorizedErrorSchema,
-        ForbiddenErrorSchema,
-        NotFoundErrorSchema,
-        InternalServerErrorSchema,
-      ],
       params: params("id"),
     }),
   )
@@ -135,7 +112,6 @@ export const materialsGroup = HttpApiGroup.make("materials")
 export const materialsAdminGroup = HttpApiGroup.make("materialsAdmin")
   .add(
     HttpApiEndpoint.post("assignMaterial", "/students/:id/assign", {
-      error: adminErrors,
       params: params("id"),
       payload: AssignStudentMaterialPayload,
       success: SuccessResponse,
@@ -143,21 +119,18 @@ export const materialsAdminGroup = HttpApiGroup.make("materialsAdmin")
   )
   .add(
     HttpApiEndpoint.delete("unassignMaterial", "/students/:id/assign/:materialId", {
-      error: adminErrors,
       params: params("id", "materialId"),
       success: SuccessResponse,
     }),
   )
   .add(
     HttpApiEndpoint.delete("deleteMaterial", "/materials/:id", {
-      error: adminErrors,
       params: params("id"),
       success: SuccessResponse,
     }),
   )
   .add(
     HttpApiEndpoint.post("uploadMaterial", "/materials/upload", {
-      error: adminErrors,
       payload: UploadMaterialPayload,
       success: Material,
     }),

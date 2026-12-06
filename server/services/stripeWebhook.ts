@@ -11,9 +11,9 @@ import {
 } from "effect";
 import { Hex } from "effect/encoding";
 import { OwnerDatabase } from "../databases.js";
-import { HttpError } from "../pgErrors.js";
 import { Stripe, StripeSubscription } from "./stripe.js";
 import { notConfigured } from "./stripeErrors.js";
+import { Denied } from "../../shared/api/errors.js";
 
 // Stripe signs each delivery with a timestamp and rejects a signature older than this many seconds.
 const toleranceSeconds = 300;
@@ -41,7 +41,7 @@ const Envelope = S.Struct({ id: S.String, type: S.String });
 // A leading byte-order mark is stripped, which is harmless: the signature already covered it.
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 
-const malformed = (message: string) => new HttpError({ status: 400, message });
+const malformed = (message: string) => new Denied({ message: "" });
 
 /**
  * Checks the Stripe-Signature header against the raw request bytes, as Stripe specifies: the
@@ -80,7 +80,7 @@ const verifySignature = Effect.fnUntraced(function* (
       false,
       ["verify"],
     ),
-  );
+  ).pipe(Effect.orDie);
   const prefix = new TextEncoder().encode(`${timestamp}.`);
   const signed = new Uint8Array(prefix.length + body.length);
   signed.set(prefix);
@@ -91,7 +91,7 @@ const verifySignature = Effect.fnUntraced(function* (
     return Result.isSuccess(bytes)
       ? Effect.tryPromise(() =>
           crypto.subtle.verify("HMAC", key, new Uint8Array(bytes.success), signed),
-        )
+        ).pipe(Effect.orDie)
       : Effect.succeed(false);
   });
   if (!matches.some(Boolean)) {
@@ -286,7 +286,5 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
     };
   }),
 }) {
-  static readonly layer = Layer.effect(this, this.make).pipe(
-    Layer.provide(Stripe.layer),
-  );
+  static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(Stripe.layer));
 }

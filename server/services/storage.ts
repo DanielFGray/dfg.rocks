@@ -22,18 +22,20 @@ interface StorageServiceShape {
   /** Where a new material blob goes. A stored row keeps the backend it was written to. */
   readonly materialLocation: (contentHash: string) => StorageLocation;
   readonly testingLocation: (filename: string) => StorageLocation;
-  readonly exists: (location: StorageLocation) => Effect.Effect<boolean, unknown>;
-  readonly put: (location: StorageLocation, bytes: Uint8Array) => Effect.Effect<void, unknown>;
-  readonly delete: (location: StorageLocation) => Effect.Effect<void, unknown>;
-  readonly open: (location: StorageLocation) => Effect.Effect<ReadableStream<Uint8Array>, unknown>;
+  // Storage failures are server faults: the backend is fixed at boot, so a failed
+  // operation is a defect and the boundary answers 500.
+  readonly exists: (location: StorageLocation) => Effect.Effect<boolean>;
+  readonly put: (location: StorageLocation, bytes: Uint8Array) => Effect.Effect<void>;
+  readonly delete: (location: StorageLocation) => Effect.Effect<void>;
+  readonly open: (location: StorageLocation) => Effect.Effect<ReadableStream<Uint8Array>>;
 }
 
 /** The operations one backend offers, keyed by the storage key alone. */
 interface KeyedStore {
-  readonly exists: (storageKey: string) => Effect.Effect<boolean, unknown>;
-  readonly put: (storageKey: string, bytes: Uint8Array) => Effect.Effect<void, unknown>;
-  readonly delete: (storageKey: string) => Effect.Effect<void, unknown>;
-  readonly open: (storageKey: string) => Effect.Effect<ReadableStream<Uint8Array>, unknown>;
+  readonly exists: (storageKey: string) => Effect.Effect<boolean>;
+  readonly put: (storageKey: string, bytes: Uint8Array) => Effect.Effect<void>;
+  readonly delete: (storageKey: string) => Effect.Effect<void>;
+  readonly open: (storageKey: string) => Effect.Effect<ReadableStream<Uint8Array>>;
 }
 
 /** Some S3 variables are set and some are not. */
@@ -83,21 +85,23 @@ function getExtension(filename: string): string {
 
 function makeLocalStore(fileSystem: FileSystem.FileSystem, uploadsDir: string): KeyedStore {
   return {
-    exists: (storageKey) => fileSystem.exists(resolveLocalPath(uploadsDir, storageKey)),
+    exists: (storageKey) =>
+      fileSystem.exists(resolveLocalPath(uploadsDir, storageKey)).pipe(Effect.orDie),
     put: (storageKey, bytes) => {
       const filePath = resolveLocalPath(uploadsDir, storageKey);
       return fileSystem
         .makeDirectory(path.dirname(filePath), { recursive: true })
-        .pipe(Effect.andThen(fileSystem.writeFile(filePath, bytes)));
+        .pipe(Effect.andThen(fileSystem.writeFile(filePath, bytes)), Effect.orDie);
     },
-    delete: (storageKey) => fileSystem.remove(resolveLocalPath(uploadsDir, storageKey)),
+    delete: (storageKey) =>
+      fileSystem.remove(resolveLocalPath(uploadsDir, storageKey)).pipe(Effect.orDie),
     open: (storageKey) =>
       Effect.try(
         () =>
           Readable.toWeb(
             createReadStream(resolveLocalPath(uploadsDir, storageKey)),
           ) as unknown as ReadableStream<Uint8Array>,
-      ),
+      ).pipe(Effect.orDie),
   };
 }
 
@@ -120,7 +124,7 @@ const memoryStorage = Effect.sync(() => {
       Effect.suspend(() => {
         const bytes = files.get(keyOf(location));
         if (bytes === undefined) {
-          return Effect.fail(
+          return Effect.die(
             new StorageError({ message: `Stored file not found: ${location.storageKey}` }),
           );
         }
@@ -151,16 +155,18 @@ export class Storage extends Context.Service<Storage, StorageServiceShape>()("df
       makeS3ObjectStore(createS3Client(settings)),
     );
 
-    const storeFor = (location: StorageLocation): Effect.Effect<KeyedStore, StorageError> => {
+    // An unconfigured or unsupported backend is a server fault: storage is set up at boot.
+    const storeFor = (location: StorageLocation): Effect.Effect<KeyedStore, never> => {
       switch (location.storageBackend) {
         case "local":
           return Effect.succeed(localStore);
         case "s3":
           return Effect.fromOption(s3Store).pipe(
             Effect.mapError(() => new StorageError({ message: "S3 storage is not configured" })),
+            Effect.orDie,
           );
         default:
-          return Effect.fail(
+          return Effect.die(
             new StorageError({
               message: `Unsupported storage backend: ${location.storageBackend}`,
             }),

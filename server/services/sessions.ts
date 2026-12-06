@@ -1,4 +1,3 @@
-import { HttpError } from "../pgErrors.js";
 import crypto from "crypto";
 import { Effect, Option, Context, Layer } from "effect";
 import * as S from "effect/Schema";
@@ -6,6 +5,7 @@ import { sql } from "kysely";
 import { UserRole } from "../../shared/schemas.js";
 import { OwnerDatabase } from "../databases.js";
 import type { SignedIn } from "../../shared/api/guards.js";
+import { Forbidden, Unauthorized } from "@danielfgray/stompbox/http";
 
 export const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
 
@@ -174,7 +174,7 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
     const requireSession = Effect.fnUntraced(function* (token: string | undefined) {
       const session = yield* validateSessionToken(token);
       if (!session) {
-        return yield* new HttpError({ status: 401, message: "Unauthorized" });
+        return yield* new Unauthorized({ message: "Unauthorized" });
       }
       return session;
     });
@@ -182,7 +182,7 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
     const requireAdminSession = Effect.fnUntraced(function* (token: string | undefined) {
       const session = yield* requireSession(token);
       if (session.user.role !== "admin") {
-        return yield* new HttpError({ status: 403, message: "Forbidden" });
+        return yield* new Forbidden({ message: "Forbidden", reason: "access_denied" });
       }
       return session;
     });
@@ -191,7 +191,7 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
     const requireStaffSession = Effect.fnUntraced(function* (token: string | undefined) {
       const session = yield* requireSession(token);
       if (session.user.role !== "admin" && session.user.role !== "teacher") {
-        return yield* new HttpError({ status: 403, message: "Forbidden" });
+        return yield* new Forbidden({ message: "Forbidden", reason: "access_denied" });
       }
       return session;
     });
@@ -203,7 +203,8 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
           .pipe(Effect.head, Effect.option);
 
         if (Option.isNone(user)) {
-          return yield* new SessionUserNotFoundError({ userId });
+          // The caller names a user it just read; a miss is a defect.
+          return yield* Effect.die(new SessionUserNotFoundError({ userId }));
         }
 
         const { cookieId, secret, secretHash, expiresAt } = buildToken();
@@ -237,7 +238,8 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
           .pipe(Effect.head, Effect.option);
 
         if (Option.isNone(row)) {
-          return yield* new SessionNotFoundError({ sessionId });
+          // The session this call just created cannot be gone; a miss is a defect.
+          return yield* Effect.die(new SessionNotFoundError({ sessionId }));
         }
 
         return { token: `${cookieId}.${secret}`, expiresAt };

@@ -4,7 +4,6 @@ import { Admin, Csrf, Session } from "./guards.js";
 import { Schema as S } from "effect";
 import { MonthlyPayment, MonthlyPaymentStatus, RecurringSchedule } from "../schemas.js";
 import { params, BillingMonthQuery } from "./fields.js";
-import { adminErrors } from "../httpApiErrors.js";
 
 export const SaveRecurringSchedulePayload = S.Struct({
   id: S.optional(S.String),
@@ -31,14 +30,12 @@ export type RecordMonthlyPaymentPayload = S.Schema.Type<typeof RecordMonthlyPaym
 export const monthlyBillingAdminGroup = HttpApiGroup.make("monthlyBillingAdmin")
   .add(
     HttpApiEndpoint.get("recurringSchedules", "/students/:studentId/recurring-schedules", {
-      error: adminErrors,
       params: params("studentId"),
       success: S.Array(RecurringSchedule),
     }),
   )
   .add(
     HttpApiEndpoint.post("saveRecurringSchedule", "/students/:studentId/recurring-schedules", {
-      error: adminErrors,
       params: params("studentId"),
       payload: SaveRecurringSchedulePayload,
       success: RecurringSchedule,
@@ -46,21 +43,18 @@ export const monthlyBillingAdminGroup = HttpApiGroup.make("monthlyBillingAdmin")
   )
   .add(
     HttpApiEndpoint.get("monthlyPayments", "/students/:studentId/monthly-payments", {
-      error: adminErrors,
       params: params("studentId"),
       success: S.Array(MonthlyPayment),
     }),
   )
   .add(
     HttpApiEndpoint.get("monthlyPaymentStatus", "/monthly-payments", {
-      error: adminErrors,
       query: BillingMonthQuery,
       success: S.Array(MonthlyPaymentStatus),
     }),
   )
   .add(
     HttpApiEndpoint.post("recordMonthlyPayment", "/students/:studentId/monthly-payments", {
-      error: adminErrors,
       params: params("studentId"),
       payload: RecordMonthlyPaymentPayload,
       success: MonthlyPayment,

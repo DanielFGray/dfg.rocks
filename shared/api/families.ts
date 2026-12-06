@@ -11,7 +11,6 @@ import {
   SuccessResponse,
 } from "../schemas.js";
 import { params } from "./fields.js";
-import { signedInErrors, adminErrors } from "../httpApiErrors.js";
 
 export const QrInviteResponse = S.Struct({
   invitationId: S.String,
@@ -82,34 +81,29 @@ const ChildPasswordResetTokenResponse = S.Struct({
 export const familiesGroup = HttpApiGroup.make("families")
   .add(
     HttpApiEndpoint.post("createChild", "/create-child", {
-      error: signedInErrors,
       payload: CreateChildPayload,
       success: CreateChildResponse,
     }).middleware(Csrf),
   )
   .add(
     HttpApiEndpoint.get("family", "/family", {
-      error: signedInErrors,
       success: FamilyInfo,
     }),
   )
   .add(
     HttpApiEndpoint.post("removeFamilyMember", "/family/remove-member", {
-      error: signedInErrors,
       payload: RemoveMemberPayload,
       success: SuccessResponse,
     }).middleware(Csrf),
   )
   .add(
     HttpApiEndpoint.post("inviteFamilyMember", "/family/invite", {
-      error: signedInErrors,
       payload: InviteFamilyMemberPayload,
       success: SuccessResponse,
     }).middleware(Csrf),
   )
   .add(
     HttpApiEndpoint.post("setChildEmail", "/family/child/:childId/email", {
-      error: signedInErrors,
       params: params("childId"),
       payload: SetChildEmailPayload,
       success: SuccessResponse,
@@ -117,14 +111,12 @@ export const familiesGroup = HttpApiGroup.make("families")
   )
   .add(
     HttpApiEndpoint.post("requestChildPasswordSet", "/family/child/:childId/request-password-set", {
-      error: signedInErrors,
       params: params("childId"),
       success: ChildPasswordResetTokenResponse,
     }).middleware(Csrf),
   )
   .add(
     HttpApiEndpoint.post("setChildPassword", "/family/child/:childId/set-password", {
-      error: signedInErrors,
       params: params("childId"),
       payload: SetChildPasswordPayload,
       success: SuccessResponse,
@@ -136,20 +128,17 @@ export const familiesGroup = HttpApiGroup.make("families")
 export const familiesAdminGroup = HttpApiGroup.make("familiesAdmin")
   .add(
     HttpApiEndpoint.get("families", "/families", {
-      error: adminErrors,
       success: S.Array(Family),
     }),
   )
   .add(
     HttpApiEndpoint.post("createFamily", "/families", {
-      error: adminErrors,
       payload: CreateFamilyPayload,
       success: Family,
     }),
   )
   .add(
     HttpApiEndpoint.post("qrInvite", "/families/:familyId/qr-invite", {
-      error: adminErrors,
       params: params("familyId"),
       payload: QrInvitePayload,
       success: QrInviteResponse,
@@ -157,7 +146,6 @@ export const familiesAdminGroup = HttpApiGroup.make("familiesAdmin")
   )
   .add(
     HttpApiEndpoint.get("familyInvitations", "/families/:familyId/invitations", {
-      error: adminErrors,
       params: params("familyId"),
       success: S.Array(FamilyInvitation),
     }),

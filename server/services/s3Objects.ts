@@ -32,11 +32,11 @@ export function createS3Client(settings: S3Settings): ObjectClient {
 /** Keyed object operations over an S3 bucket. Keys are passed through unchanged. */
 export function makeS3ObjectStore(client: ObjectClient) {
   return {
-    exists: (key: string) => Effect.tryPromise(() => client.file(key).exists()),
+    exists: (key: string) => Effect.tryPromise(() => client.file(key).exists()).pipe(Effect.orDie),
     put: (key: string, bytes: Uint8Array) =>
-      Effect.tryPromise(() => client.file(key).write(bytes)).pipe(Effect.asVoid),
-    delete: (key: string) => Effect.tryPromise(() => client.file(key).delete()),
+      Effect.tryPromise(() => client.file(key).write(bytes)).pipe(Effect.asVoid, Effect.orDie),
+    delete: (key: string) => Effect.tryPromise(() => client.file(key).delete()).pipe(Effect.orDie),
     // stream() does not contact the store. A missing key fails when the stream is read.
-    open: (key: string) => Effect.try(() => client.file(key).stream()),
+    open: (key: string) => Effect.try(() => client.file(key).stream()).pipe(Effect.orDie),
   };
 }

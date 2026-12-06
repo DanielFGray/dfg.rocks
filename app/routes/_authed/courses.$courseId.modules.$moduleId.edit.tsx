@@ -56,9 +56,7 @@ export const Route = createFileRoute("/_authed/courses/$courseId/modules/$module
   head: () => ({ meta: [{ title: "Edit Module | DFG Portal" }] }),
   loader: ({ params }) => getModuleEditPageData({ data: { courseId: params.courseId } }),
   component: ModuleEditPage,
-  pendingComponent: () => (
-    <div className="pt-20 text-center text-muted">Loading...</div>
-  ),
+  pendingComponent: () => <div className="pt-20 text-center text-muted">Loading...</div>,
 });
 
 function ModuleEditPage() {
@@ -138,9 +136,7 @@ function ModuleEditPage() {
         />
 
         <div>
-          <label className="mb-2 block text-sm font-medium text-primary">
-            Content
-          </label>
+          <label className="mb-2 block text-sm font-medium text-primary">Content</label>
           <ModuleEditor
             content={mod.content ?? null}
             onChange={handleContentChange}

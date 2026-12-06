@@ -3,8 +3,6 @@ import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 import { Schema as S } from "effect";
 import { Csrf, Session, Staff } from "./guards.js";
 import { FamilyInviteRole, SuccessResponse, User } from "../schemas.js";
-import { adminErrors } from "../httpApiErrors.js";
-import { publicErrors } from "./public.js";
 
 /**
  * Account invitations: staff create an account for a student or parent, and its email logs
@@ -53,20 +51,17 @@ const ClaimPayload = S.Struct({ token: S.String.pipe(S.check(S.isNonEmpty())) })
 export const invitationsStaffGroup = HttpApiGroup.make("invitationsStaff")
   .add(
     HttpApiEndpoint.post("inviteAccount", "/invitations", {
-      error: adminErrors,
       payload: InviteAccountPayload,
       success: InviteAccountResult,
     }),
   )
   .add(
     HttpApiEndpoint.get("pendingInvitations", "/invitations", {
-      error: adminErrors,
       success: S.Array(PendingInvitation),
     }),
   )
   .add(
     HttpApiEndpoint.post("resendInvitation", "/invitations/:id/resend", {
-      error: adminErrors,
       params: S.Struct({ id: InvitationId }),
       success: SuccessResponse,
     }),
@@ -80,7 +75,6 @@ export const invitationsStaffGroup = HttpApiGroup.make("invitationsStaff")
 export const invitationsPublicGroup = HttpApiGroup.make("invitationsPublic")
   .add(
     HttpApiEndpoint.post("claimInvitation", "/invitations/:id/claim", {
-      error: publicErrors,
       params: S.Struct({ id: InvitationId }),
       payload: ClaimPayload,
       success: User,

@@ -1,9 +1,11 @@
-import { Effect, Context, Layer } from "effect";
+import { Effect, Context, Layer, Option } from "effect";
+import { isDatabaseError } from "@danielfgray/stompbox/db";
 import { sql } from "kysely";
 import { VisitorDatabase } from "../databases.js";
-import { HttpError, catchPgErrors } from "../pgErrors.js";
 import { StudentProfiles } from "./studentProfiles.js";
 import type { FinishOnboardingPayload, OnboardingState } from "../../shared/api/onboarding.js";
+import { Conflict } from "@danielfgray/stompbox/http";
+import { oneRow } from "../db.js";
 
 /**
  * Whether a person still has onboarding to do. Staff never do; accounts made before
@@ -44,7 +46,7 @@ export class Onboarding extends Context.Service<Onboarding>()("dfg-rocks/onboard
               )
               .where("u.id", "=", userId),
           )
-          .pipe(Effect.head);
+          .pipe(oneRow);
         return {
           name: user.name ?? "",
           username: user.username,
@@ -72,7 +74,10 @@ export class Onboarding extends Context.Service<Onboarding>()("dfg-rocks/onboard
         );
         // Settings is where a finished account edits itself.
         if (!user || !needsOnboarding(user)) {
-          return yield* new HttpError({ status: 409, message: "Onboarding is already finished" });
+          return yield* new Conflict({
+            message: "Onboarding is already finished",
+            reason: "already_exists",
+          });
         }
         yield* db
           .execute(
@@ -82,10 +87,12 @@ export class Onboarding extends Context.Service<Onboarding>()("dfg-rocks/onboard
               .where("id", "=", userId),
           )
           .pipe(
-            catchPgErrors,
             Effect.catchIf(
-              (error) => error instanceof HttpError && error.status === 409,
-              () => new HttpError({ status: 409, message: "That username is taken" }),
+              // The database's unique-constraint refusal is the username being taken.
+              (error) =>
+                isDatabaseError(error) &&
+                Option.exists(error.report, (report) => report.code === "23505"),
+              () => new Conflict({ message: "That username is taken", reason: "already_exists" }),
             ),
           );
         if (answers.password !== undefined) {
@@ -97,9 +104,9 @@ export class Onboarding extends Context.Service<Onboarding>()("dfg-rocks/onboard
             ),
           );
           if (!row?.set) {
-            return yield* new HttpError({
-              status: 409,
+            return yield* new Conflict({
               message: "Your account already has a password; change it in Settings",
+              reason: "already_exists",
             });
           }
         }

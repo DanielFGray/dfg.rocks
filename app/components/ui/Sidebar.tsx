@@ -17,7 +17,7 @@ export const Sidebar = ({ open, onClose, title, children, footer }: SidebarProps
       if (!isOpen) onClose();
     }}
     isDismissable
-    className="data-[entering]:animate-in data-[entering]:fade-in data-[exiting]:animate-out data-[exiting]:fade-out fixed inset-0 z-200 lg:hidden"
+    className="fixed inset-0 z-200 data-[entering]:animate-in data-[entering]:fade-in data-[exiting]:animate-out data-[exiting]:fade-out lg:hidden"
   >
     <Modal className="absolute top-0 right-0 h-full w-72 outline-hidden">
       <Dialog className="flex h-full flex-col border-l border-overlay/6 bg-card shadow-2xl outline-hidden">

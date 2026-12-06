@@ -4,7 +4,6 @@ import { withAuthContext } from "../visitor.js";
 import { Contract } from "../../shared/httpApi.js";
 import { CurrentSession } from "../../shared/api/guards.js";
 import { Students } from "../services/students.js";
-import { adaptAdminErrors } from "../httpApiErrors.js";
 
 export const StudentsAdminApiGroupLive = HttpApiBuilder.group(
   Contract,
@@ -28,7 +27,7 @@ export const StudentsAdminApiGroupLive = HttpApiBuilder.group(
               .pipe(withAuthContext(auth.session.id)),
           );
           return rate;
-        }, adaptAdminErrors),
+        }),
       )
       .handle(
         "studentRates",
@@ -39,6 +38,6 @@ export const StudentsAdminApiGroupLive = HttpApiBuilder.group(
               .listStudentRates(params.studentId, query.location_type)
               .pipe(withAuthContext(auth.session.id)),
           );
-        }, adaptAdminErrors),
+        }),
       ),
 );

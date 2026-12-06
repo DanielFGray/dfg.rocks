@@ -2,8 +2,6 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import { Config, Effect, Option } from "effect";
 import { Contract } from "../../shared/httpApi.js";
-import { adaptHttpApiErrors } from "../httpApiErrors.js";
-import { HttpError } from "../pgErrors.js";
 import {
   decodeOAuthRedirect,
   decodeOAuthState,
@@ -25,27 +23,22 @@ import { Users } from "../services/users.js";
 import { Stripe } from "../services/stripe.js";
 import { StripeWebhook } from "../services/stripeWebhook.js";
 import { setSessionCookie } from "./raw.js";
-
-const publicErrorStatuses = [400, 403, 404, 409, 429, 500, 502, 503] as const;
-
-export function adaptPublicHttpApiErrors<A, E, R>(effect: Effect.Effect<A, E, R>) {
-  return adaptHttpApiErrors(effect, publicErrorStatuses);
-}
+import { BadGateway, Denied } from "../../shared/api/errors.js";
 
 const fetchGoogleUserInfo = Effect.fnUntraced(function* (accessToken: string) {
   const response = yield* Effect.tryPromise(() =>
     fetch("https://openidconnect.googleapis.com/v1/userinfo", {
       headers: { Authorization: `Bearer ${accessToken}` },
     }),
-  );
+  ).pipe(Effect.orDie);
   if (!response.ok) {
-    return yield* new HttpError({ status: 502, message: "Failed to fetch Google user info" });
+    return yield* new BadGateway({ message: "Failed to fetch Google user info" });
   }
   const userInfo = (yield* Effect.tryPromise(
     () => response.json() as Promise<Record<string, unknown>>,
-  )) as Record<string, unknown>;
+  ).pipe(Effect.orDie)) as Record<string, unknown>;
   if (typeof userInfo.sub !== "string") {
-    return yield* new HttpError({ status: 400, message: "Google user info is missing subject" });
+    return yield* new Denied({ message: "Google user info is missing subject" });
   }
   return {
     ...userInfo,
@@ -61,7 +54,7 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
       Effect.fnUntraced(function* () {
         const plans = yield* Stripe.use((stripe) => stripe.planPrices());
         return { plans };
-      }, adaptPublicHttpApiErrors),
+      }),
     )
 
     .handle(
@@ -75,7 +68,7 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
           ),
         );
         return { success: true as const };
-      }, adaptPublicHttpApiErrors),
+      }),
     )
 
     .handle(
@@ -86,7 +79,7 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
           // A refusal logs a plain record, not a feedback one: only accepted
           // submissions reach the feedback stream.
           yield* Effect.logInfo("Feedback refused: honeypot filled");
-          return yield* new HttpError({ status: 400, message: "Invalid submission" });
+          return yield* new Denied({ message: "Invalid submission" });
         }
         // The user's id comes from the session, never from the client, so a signed-out
         // record has none and a signed-in one cannot name another user.
@@ -112,14 +105,14 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
           }),
         );
         return { success: true as const };
-      }, adaptPublicHttpApiErrors),
+      }),
     )
 
     .handleRaw(
       "oauthGoogle",
       Effect.fnUntraced(function* ({ request }) {
         const webRequest = request.source as Request;
-        const rootUrl = yield* Config.String("VITE_ROOT_URL");
+        const rootUrl = yield* Config.String("VITE_ROOT_URL").pipe(Effect.orDie);
         const oauth = yield* OAuth;
         const authorization = yield* oauth.createAuthorizationRequest(
           "google",
@@ -135,24 +128,28 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
           oauthCookieName,
           encodeOAuthState(authorization.state),
           cookieOptions,
-        );
+        ).pipe(Effect.orDie);
         response = authorization.state.redirect
           ? yield* HttpServerResponse.setCookie(
               response,
               redirectCookieName,
               encodeOAuthRedirect(authorization.state.redirect),
               cookieOptions,
-            )
-          : yield* HttpServerResponse.expireCookie(response, redirectCookieName, cookieOptions);
+            ).pipe(Effect.orDie)
+          : yield* HttpServerResponse.expireCookie(
+              response,
+              redirectCookieName,
+              cookieOptions,
+            ).pipe(Effect.orDie);
         return response;
-      }, adaptPublicHttpApiErrors),
+      }),
     )
 
     .handleRaw(
       "oauthGoogleCallback",
       Effect.fnUntraced(function* ({ request }) {
         const webRequest = request.source as Request;
-        const rootUrl = yield* Config.String("VITE_ROOT_URL");
+        const rootUrl = yield* Config.String("VITE_ROOT_URL").pipe(Effect.orDie);
         const query = new URL(webRequest.url).searchParams;
         const cookieName = getOAuthCookieName("google");
         const redirectCookieName = getOAuthRedirectCookieName("google");
@@ -163,19 +160,13 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
         const code = query.get("code") ?? undefined;
         const state = query.get("state") ?? undefined;
         if (error) {
-          return yield* new HttpError({ status: 400, message: `Google OAuth failed (${error})` });
+          return yield* new Denied({ message: `Google OAuth failed (${error})` });
         }
         if (!code || !state) {
-          return yield* new HttpError({
-            status: 400,
-            message: "Missing Google OAuth callback parameters",
-          });
+          return yield* new Denied({ message: "Missing Google OAuth callback parameters" });
         }
         if (!oauthState?.codeVerifier || oauthState.state !== state) {
-          return yield* new HttpError({
-            status: 400,
-            message: "Invalid or expired Google OAuth state",
-          });
+          return yield* new Denied({ message: "Invalid or expired Google OAuth state" });
         }
         const codeVerifier = oauthState.codeVerifier;
         const oauth = yield* OAuth;
@@ -197,15 +188,15 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
           response,
           cookieName,
           yield* oauth.getOAuthCookieOptions("google", rootUrl),
-        );
+        ).pipe(Effect.orDie);
         response = yield* HttpServerResponse.expireCookie(
           response,
           redirectCookieName,
           yield* oauth.getOAuthCookieOptions("google", rootUrl),
-        );
+        ).pipe(Effect.orDie);
         response = yield* setSessionCookie(response, session.token, session.expiresAt);
         return response;
-      }, adaptPublicHttpApiErrors),
+      }),
     )
 
     .handleRaw(
@@ -213,21 +204,19 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
       Effect.fnUntraced(function* ({ request }) {
         // The signature covers these bytes, so they are read unchanged, not as decoded text.
         const body = yield* request.arrayBuffer.pipe(
-          Effect.mapError(
-            () => new HttpError({ status: 400, message: "Stripe request body could not be read" }),
-          ),
+          Effect.mapError(() => new Denied({ message: "Stripe request body could not be read" })),
         );
         const webhook = yield* StripeWebhook;
         yield* webhook.receive(new Uint8Array(body), request.headers["stripe-signature"]);
         return HttpServerResponse.jsonUnsafe({ received: true });
-      }, adaptPublicHttpApiErrors),
+      }),
     )
 
     .handleRaw(
       "oauthApple",
       Effect.fnUntraced(function* ({ request }) {
         const webRequest = request.source as Request;
-        const rootUrl = yield* Config.String("VITE_ROOT_URL");
+        const rootUrl = yield* Config.String("VITE_ROOT_URL").pipe(Effect.orDie);
         const oauth = yield* OAuth;
         const authorization = yield* oauth.createAuthorizationRequest(
           "apple",
@@ -242,23 +231,27 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
           oauthCookieName,
           encodeOAuthState(authorization.state),
           cookieOptions,
-        );
+        ).pipe(Effect.orDie);
         response = authorization.state.redirect
           ? yield* HttpServerResponse.setCookie(
               response,
               redirectCookieName,
               encodeOAuthRedirect(authorization.state.redirect),
               cookieOptions,
-            )
-          : yield* HttpServerResponse.expireCookie(response, redirectCookieName, cookieOptions);
+            ).pipe(Effect.orDie)
+          : yield* HttpServerResponse.expireCookie(
+              response,
+              redirectCookieName,
+              cookieOptions,
+            ).pipe(Effect.orDie);
         return response;
-      }, adaptPublicHttpApiErrors),
+      }),
     )
 
     .handle(
       "oauthAppleCallback",
       Effect.fnUntraced(function* ({ request, payload }) {
-        const rootUrl = yield* Config.String("VITE_ROOT_URL");
+        const rootUrl = yield* Config.String("VITE_ROOT_URL").pipe(Effect.orDie);
         const cookieName = getOAuthCookieName("apple");
         const redirectCookieName = getOAuthRedirectCookieName("apple");
         const oauthState = decodeOAuthState(request.cookies[cookieName]);
@@ -266,26 +259,20 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
           oauthState?.redirect ?? decodeOAuthRedirect(request.cookies[redirectCookieName]);
         const { error, code, state, user } = payload;
         if (error) {
-          return yield* new HttpError({ status: 400, message: `Apple OAuth failed (${error})` });
+          return yield* new Denied({ message: `Apple OAuth failed (${error})` });
         }
         if (!code || !state) {
-          return yield* new HttpError({
-            status: 400,
-            message: "Missing Apple OAuth callback parameters",
-          });
+          return yield* new Denied({ message: "Missing Apple OAuth callback parameters" });
         }
         if (!oauthState || oauthState.state !== state) {
-          return yield* new HttpError({
-            status: 400,
-            message: "Invalid or expired Apple OAuth state",
-          });
+          return yield* new Denied({ message: "Invalid or expired Apple OAuth state" });
         }
         const oauth = yield* OAuth;
         const tokens = yield* oauth.exchangeAppleCode(rootUrl, code);
         const claims = yield* oauth.verifyAppleIdToken(tokens.idToken());
         const sub = typeof claims.sub === "string" ? claims.sub : undefined;
         if (!sub) {
-          return yield* new HttpError({ status: 400, message: "Invalid Apple id_token" });
+          return yield* new Denied({ message: "Invalid Apple id_token" });
         }
         const firstName = user?.name?.firstName;
         const lastName = user?.name?.lastName;
@@ -314,15 +301,15 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
           response,
           cookieName,
           yield* oauth.getOAuthCookieOptions("apple", rootUrl),
-        );
+        ).pipe(Effect.orDie);
         response = yield* HttpServerResponse.expireCookie(
           response,
           redirectCookieName,
           yield* oauth.getOAuthCookieOptions("apple", rootUrl),
-        );
+        ).pipe(Effect.orDie);
         response = yield* setSessionCookie(response, session.token, session.expiresAt);
         return response;
-      }, adaptPublicHttpApiErrors),
+      }),
     )
 
     .handle(
@@ -330,7 +317,7 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
       Effect.fnUntraced(function* ({ payload }) {
         yield* Account.use((accountService) => accountService.verifyEmail(payload.token));
         return { success: true as const };
-      }, adaptPublicHttpApiErrors),
+      }),
     )
 
     .handle(
@@ -339,7 +326,7 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
         return yield* Families.use((familyService) =>
           familyService.invitation(params.id, query.code ?? ""),
         );
-      }, adaptPublicHttpApiErrors),
+      }),
     )
 
     .handle(
@@ -359,6 +346,6 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
         let response = HttpServerResponse.jsonUnsafe(session.response);
         response = yield* setSessionCookie(response, session.token, session.expiresAt);
         return response;
-      }, adaptPublicHttpApiErrors),
+      }),
     ),
 );

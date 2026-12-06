@@ -82,9 +82,7 @@ export const Route = createFileRoute("/_authed/assignments/$materialId")({
   head: () => ({ meta: [{ title: "Assignment | DFG Portal" }] }),
   component: AssignmentDetailPage,
   pendingComponent: () => (
-    <main className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 text-muted md:px-8">
-      Loading...
-    </main>
+    <main className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 text-muted md:px-8">Loading...</main>
   ),
 });
 

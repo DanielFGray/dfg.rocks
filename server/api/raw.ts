@@ -16,15 +16,16 @@ export function setSessionCookie(
   token: string,
   expiresAt: Date,
 ) {
+  // A missing NODE_ENV or a failed cookie write is a server fault, not a refusal.
   return Effect.flatMap(defaultCookieOptions, (options) =>
     HttpServerResponse.setCookie(response, "session", token, { ...options, expires: expiresAt }),
-  );
+  ).pipe(Effect.orDie);
 }
 
 export function expireSessionCookie(response: HttpServerResponse.HttpServerResponse) {
   return Effect.flatMap(defaultCookieOptions, (options) =>
     HttpServerResponse.expireCookie(response, "session", options),
-  );
+  ).pipe(Effect.orDie);
 }
 
 export function normalizeToResponse(value: unknown): HttpServerResponse.HttpServerResponse {

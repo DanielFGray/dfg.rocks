@@ -2,8 +2,9 @@ import { Effect, Option, Context, Layer } from "effect";
 import type { Database } from "../db.js";
 import { VisitorDatabase } from "../databases.js";
 import { resolveAssignedTrackIndex } from "./notationService.js";
-import { HttpError } from "../pgErrors.js";
 import { sql } from "kysely";
+import { NotFound } from "@danielfgray/stompbox/http";
+import { oneRow } from "../db.js";
 
 /** The material library, student assignments, playback and reviews. */
 export class Materials extends Context.Service<Materials>()("dfg-rocks/materials", {
@@ -64,7 +65,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
           Effect.head,
           Effect.catchTag(
             "NoSuchElementError",
-            () => new HttpError({ status: 404, message: "Material not found" }),
+            () => new NotFound({ message: "Material not found" }),
           ),
         );
       const assignedTrackIndex = yield* resolveAssignedTrackIndex(
@@ -155,13 +156,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
             )
             .returning(["material_id", "listened_seconds", "updated_at"]),
         )
-        .pipe(
-          Effect.head,
-          Effect.catchTags({
-            NoSuchElementError: () =>
-              new HttpError({ status: 500, message: "Failed to record assignment playback" }),
-          }),
-        );
+        .pipe(oneRow);
     }),
     createAssignmentReview: Effect.fn("createAssignmentReview")(function* (values: {
       studentId: string;
@@ -185,8 +180,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
         .pipe(
           Effect.head,
           Effect.catchTags({
-            NoSuchElementError: () =>
-              new HttpError({ status: 404, message: "Assignment not found" }),
+            NoSuchElementError: () => new NotFound({ message: "Assignment not found" }),
           }),
         );
 
@@ -202,13 +196,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
             })
             .returning(["id", "material_id", "stars", "listened_seconds", "created_at"]),
         )
-        .pipe(
-          Effect.head,
-          Effect.catchTags({
-            NoSuchElementError: () =>
-              new HttpError({ status: 500, message: "Failed to create assignment review" }),
-          }),
-        );
+        .pipe(oneRow);
     }),
     assignmentNotes: Effect.fn("assignmentNotes")(function* (materialId: string) {
       const db = yield* VisitorDatabase;
@@ -244,13 +232,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
             )
             .returning(["id", "student_id", "material_id", "body", "created_at", "updated_at"]),
         )
-        .pipe(
-          Effect.head,
-          Effect.catchTags({
-            NoSuchElementError: () =>
-              new HttpError({ status: 500, message: "Failed to save assignment notes" }),
-          }),
-        );
+        .pipe(oneRow);
     }),
     assignMaterial: Effect.fn("assignMaterial")(function* (values: {
       studentId: string;
@@ -269,7 +251,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
           Effect.head,
           Effect.catchTag(
             "NoSuchElementError",
-            () => new HttpError({ status: 404, message: "Material not found" }),
+            () => new NotFound({ message: "Material not found" }),
           ),
         );
       const resolvedTrackIndex = yield* resolveAssignedTrackIndex(
@@ -310,7 +292,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
         .pipe(
           Effect.head,
           Effect.catchTags({
-            NoSuchElementError: () => new HttpError({ status: 404, message: "Material not found" }),
+            NoSuchElementError: () => new NotFound({ message: "Material not found" }),
           }),
         );
     }),
@@ -330,7 +312,7 @@ function assertAssignedMaterial(db: Database, materialId: string) {
     .pipe(
       Effect.head,
       Effect.catchTags({
-        NoSuchElementError: () => new HttpError({ status: 404, message: "Assignment not found" }),
+        NoSuchElementError: () => new NotFound({ message: "Assignment not found" }),
       }),
     );
 }

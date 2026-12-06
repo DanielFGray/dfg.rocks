@@ -9,28 +9,24 @@ import {
   Material,
   type Material as MaterialResponse,
 } from "../../shared/schemas.js";
-import { adaptHttpApiErrors, adaptSignedInErrors, adaptAdminErrors } from "../httpApiErrors.js";
-import { HttpError } from "../pgErrors.js";
 import { Materials } from "../services/materials.js";
 import { resolveEffectiveStudent } from "../services/sessions.js";
 import { Files } from "../services/files.js";
+import { Forbidden, NotFound } from "@danielfgray/stompbox/http";
 
 const assertCanManageAssignments = Effect.fnUntraced(function* (auth: SignedIn) {
   if (auth.user.role !== "admin" && auth.user.role !== "teacher") {
-    return yield* new HttpError({ status: 403, message: "Forbidden" });
+    return yield* new Forbidden({ message: "Forbidden", reason: "access_denied" });
   }
 });
 
 const assertCanTrackOwnAssignments = Effect.fnUntraced(function* (auth: SignedIn) {
   if (auth.user.role !== "student" && auth.user.role !== "parent") {
-    return yield* new HttpError({ status: 403, message: "Forbidden" });
+    return yield* new Forbidden({ message: "Forbidden", reason: "access_denied" });
   }
 });
 
 const materialDownloadErrorStatuses = [401, 404, 500] as const;
-
-const adaptMaterialDownloadErrors = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  adaptHttpApiErrors(effect, materialDownloadErrorStatuses);
 
 export const MaterialsApiGroupLive = HttpApiBuilder.group(Contract, "materials", (handlers) =>
   handlers
@@ -46,8 +42,8 @@ export const MaterialsApiGroupLive = HttpApiBuilder.group(Contract, "materials",
             })
             .pipe(withAuthContext(auth.session.id)),
         );
-        return yield* S.decodeUnknownEffect(S.Array(Material))(rows);
-      }, adaptSignedInErrors),
+        return yield* S.decodeUnknownEffect(S.Array(Material))(rows).pipe(Effect.orDie);
+      }),
     )
     .handle(
       "assignments",
@@ -58,8 +54,8 @@ export const MaterialsApiGroupLive = HttpApiBuilder.group(Contract, "materials",
         const rows = yield* Materials.use((materialService) =>
           materialService.assignments(filterStudentId).pipe(withAuthContext(auth.session.id)),
         );
-        return yield* S.decodeUnknownEffect(S.Array(AssignedMaterial))(rows);
-      }, adaptSignedInErrors),
+        return yield* S.decodeUnknownEffect(S.Array(AssignedMaterial))(rows).pipe(Effect.orDie);
+      }),
     )
     .handle(
       "assignStudentMaterial",
@@ -76,7 +72,7 @@ export const MaterialsApiGroupLive = HttpApiBuilder.group(Contract, "materials",
             .pipe(withAuthContext(auth.session.id)),
         );
         return { success: true as const };
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "unassignStudentMaterial",
@@ -89,7 +85,7 @@ export const MaterialsApiGroupLive = HttpApiBuilder.group(Contract, "materials",
             .pipe(withAuthContext(auth.session.id)),
         );
         return { success: true as const };
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "recordAssignmentPlayback",
@@ -107,7 +103,7 @@ export const MaterialsApiGroupLive = HttpApiBuilder.group(Contract, "materials",
             .pipe(withAuthContext(auth.session.id)),
         );
         return row;
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "assignmentTracking",
@@ -120,7 +116,7 @@ export const MaterialsApiGroupLive = HttpApiBuilder.group(Contract, "materials",
             .assignmentTracking({ studentId: effective.studentId, materialId: params.materialId })
             .pipe(withAuthContext(auth.session.id)),
         );
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "createAssignmentReview",
@@ -138,7 +134,7 @@ export const MaterialsApiGroupLive = HttpApiBuilder.group(Contract, "materials",
             .pipe(withAuthContext(auth.session.id)),
         );
         return row;
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "assignmentNotes",
@@ -151,7 +147,7 @@ export const MaterialsApiGroupLive = HttpApiBuilder.group(Contract, "materials",
           return null;
         }
         return row;
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "upsertAssignmentNotes",
@@ -168,7 +164,7 @@ export const MaterialsApiGroupLive = HttpApiBuilder.group(Contract, "materials",
             .pipe(withAuthContext(auth.session.id)),
         );
         return row;
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "materialDownload",
@@ -189,7 +185,7 @@ export const MaterialsApiGroupLive = HttpApiBuilder.group(Contract, "materials",
             },
           }),
         );
-      }, adaptMaterialDownloadErrors),
+      }),
     ),
 );
 
@@ -212,7 +208,7 @@ export const MaterialsAdminApiGroupLive = HttpApiBuilder.group(
               .pipe(withAuthContext(auth.session.id)),
           );
           return { success: true as const };
-        }, adaptAdminErrors),
+        }),
       )
       .handle(
         "unassignMaterial",
@@ -225,7 +221,7 @@ export const MaterialsAdminApiGroupLive = HttpApiBuilder.group(
               .pipe(withAuthContext(auth.session.id)),
           );
           return { success: true as const };
-        }, adaptAdminErrors),
+        }),
       )
       .handle(
         "deleteMaterial",
@@ -236,10 +232,10 @@ export const MaterialsAdminApiGroupLive = HttpApiBuilder.group(
             materialService.deleteMaterial(params.id).pipe(withAuthContext(auth.session.id)),
           );
           if (!row) {
-            return yield* new HttpError({ status: 404, message: "Material not found" });
+            return yield* new NotFound({ message: "Material not found" });
           }
           return { success: true as const };
-        }, adaptAdminErrors),
+        }),
       )
       .handle(
         "uploadMaterial",
@@ -250,6 +246,6 @@ export const MaterialsAdminApiGroupLive = HttpApiBuilder.group(
               .upload(payload.file, payload.title, payload.visibility, auth.user.id)
               .pipe(withAuthContext(auth.session.id)),
           )) as MaterialResponse;
-        }, adaptAdminErrors),
+        }),
       ),
 );

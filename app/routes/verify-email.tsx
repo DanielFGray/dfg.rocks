@@ -40,12 +40,8 @@ function VerifyEmailPage() {
     return (
       <main className="flex min-h-screen items-center justify-center px-4">
         <div className="text-center">
-          <h1 className="mb-4 text-2xl font-bold text-primary">
-            Invalid Link
-          </h1>
-          <p className="mb-6 text-sm text-muted">
-            This verification link is missing a token.
-          </p>
+          <h1 className="mb-4 text-2xl font-bold text-primary">Invalid Link</h1>
+          <p className="mb-6 text-sm text-muted">This verification link is missing a token.</p>
           <Link
             to="/login"
             search={{ redirect: undefined }}
@@ -62,9 +58,7 @@ function VerifyEmailPage() {
     return (
       <main className="flex min-h-screen items-center justify-center px-4">
         <div className="text-center">
-          <h1 className="mb-4 text-2xl font-bold text-primary">
-            Verification Failed
-          </h1>
+          <h1 className="mb-4 text-2xl font-bold text-primary">Verification Failed</h1>
           <p className="mb-6 text-sm text-muted">{error}</p>
           <Link
             to="/login"
@@ -81,12 +75,8 @@ function VerifyEmailPage() {
   return (
     <main className="flex min-h-screen items-center justify-center px-4">
       <div className="text-center">
-        <h1 className="mb-4 text-2xl font-bold text-primary">
-          Email Verified
-        </h1>
-        <p className="mb-6 text-sm text-muted">
-          Your email has been verified successfully.
-        </p>
+        <h1 className="mb-4 text-2xl font-bold text-primary">Email Verified</h1>
+        <p className="mb-6 text-sm text-muted">Your email has been verified successfully.</p>
         <Link to="/dashboard" className="text-sm text-accent hover:underline">
           Go to dashboard
         </Link>

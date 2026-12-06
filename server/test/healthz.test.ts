@@ -14,6 +14,9 @@ import { Worker } from "../../worker/worker.js";
 import * as HttpApi from "effect/http-api/HttpApi";
 import { healthGroup } from "../../shared/api/health.js";
 import { HealthApiGroupLive } from "../api/health.js";
+import { FailureBoundary } from "../../shared/api/failureBoundary.js";
+import { toHttpError } from "../dbErrors.js";
+import { FailureBoundaryLayer } from "@danielfgray/stompbox/http/server";
 
 // Serves /healthz through the real HttpApi layer. The database is a stub API pool: the handler
 // reaches only `unsafe`, so the stub answers that one call. The worker stub reports its running state.
@@ -25,6 +28,7 @@ function healthHandler(unsafe: (...args: never[]) => unknown, workerRunning = tr
   const worker = { isRunning: Effect.succeed(workerRunning) };
   const layer = HttpApiBuilder.layer(healthApi).pipe(
     Layer.provide(HealthApiGroupLive),
+    Layer.provide(FailureBoundaryLayer.make(FailureBoundary, toHttpError)),
     Layer.provide(
       Layer.mergeAll(NodeFileSystem.layer, NodeHttpPlatform.layer, NodePath.layer, Etag.layer),
     ),

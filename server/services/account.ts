@@ -1,8 +1,10 @@
 import { Effect, Option, Context, Layer } from "effect";
-import { HttpError, catchPgErrors } from "../pgErrors.js";
 import { Sessions } from "./sessions.js";
 import { sql } from "kysely";
 import { OwnerDatabase, VisitorDatabase } from "../databases.js";
+import { Forbidden, NotFound } from "@danielfgray/stompbox/http";
+import { Denied } from "../../shared/api/errors.js";
+import { oneRow } from "../db.js";
 
 /** A signed-in user's own account: email addresses, deletion, and the active student. */
 export class Account extends Context.Service<Account>()("dfg-rocks/account", {
@@ -31,9 +33,9 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
                   .as("confirm_account_deletion"),
               ),
             )
-            .pipe(Effect.head),
+            .pipe(Effect.head, Effect.option),
         );
-        return result?.confirm_account_deletion ?? false;
+        return Option.exists(result, (row) => row.confirm_account_deletion);
       }),
       myEmails: Effect.fn("myEmails")(function* () {
         return yield* VisitorDatabase.use((db) =>
@@ -58,15 +60,9 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
                   .values({ email })
                   .returning(["id", "email", "is_verified", "is_primary", "created_at"]),
               )
-              .pipe(
-                Effect.head,
-                Effect.catchTags({
-                  NoSuchElementError: () =>
-                    new HttpError({ status: 500, message: "Failed to add email" }),
-                }),
-              );
+              .pipe(oneRow);
           }),
-        ).pipe(catchPgErrors);
+        );
       }),
       deleteMyEmail: Effect.fn("deleteMyEmail")(function* (emailId: string) {
         yield* VisitorDatabase.use(
@@ -81,12 +77,11 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
               .pipe(
                 Effect.head,
                 Effect.catchTags({
-                  NoSuchElementError: () =>
-                    new HttpError({ status: 404, message: "Email not found" }),
+                  NoSuchElementError: () => new NotFound({ message: "Email not found" }),
                 }),
               );
             if (email.is_primary) {
-              return yield* new HttpError({ status: 400, message: "Cannot delete primary email" });
+              return yield* new Denied({ message: "Cannot delete primary email" });
             }
             yield* db.execute(db.deleteFrom("app_public.user_emails").where("id", "=", emailId));
           }),
@@ -102,8 +97,7 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
               .pipe(
                 Effect.head,
                 Effect.catchTags({
-                  NoSuchElementError: () =>
-                    new HttpError({ status: 404, message: "Email not found" }),
+                  NoSuchElementError: () => new NotFound({ message: "Email not found" }),
                 }),
               );
             yield* db.execute(
@@ -123,8 +117,7 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
               .pipe(
                 Effect.head,
                 Effect.catchTags({
-                  NoSuchElementError: () =>
-                    new HttpError({ status: 404, message: "Email not found" }),
+                  NoSuchElementError: () => new NotFound({ message: "Email not found" }),
                 }),
               );
             return updated;
@@ -144,12 +137,11 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
               .pipe(
                 Effect.head,
                 Effect.catchTags({
-                  NoSuchElementError: () =>
-                    new HttpError({ status: 404, message: "Email not found" }),
+                  NoSuchElementError: () => new NotFound({ message: "Email not found" }),
                 }),
               );
             if (email.is_verified) {
-              return yield* new HttpError({ status: 400, message: "Email is already verified" });
+              return yield* new Denied({ message: "Email is already verified" });
             }
             yield* db.execute(
               db.selectNoFrom((eb) =>
@@ -185,7 +177,10 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
         );
 
         if (Option.isNone(familyMembership)) {
-          return yield* new HttpError({ status: 403, message: "Student is not in your family" });
+          return yield* new Forbidden({
+            message: "Student is not in your family",
+            reason: "access_denied",
+          });
         }
 
         yield* sessions.updateActiveStudent(sessionId, studentId);
@@ -202,26 +197,22 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
             Effect.head,
             Effect.catchTags({
               NoSuchElementError: () =>
-                new HttpError({ status: 400, message: "Invalid or expired verification link" }),
+                new Denied({ message: "Invalid or expired verification link" }),
             }),
           );
-        yield* rootDb
-          .execute(
-            rootDb.selectNoFrom((eb) =>
-              eb
-                .fn<unknown>("app_public.verify_email", [
-                  sql`${secret.user_email_id}::uuid`,
-                  eb.val(token),
-                ])
-                .as("verify_email"),
-            ),
-          )
-          .pipe(catchPgErrors);
+        yield* rootDb.execute(
+          rootDb.selectNoFrom((eb) =>
+            eb
+              .fn<unknown>("app_public.verify_email", [
+                sql`${secret.user_email_id}::uuid`,
+                eb.val(token),
+              ])
+              .as("verify_email"),
+          ),
+        );
       }),
     };
   }),
 }) {
-  static readonly layer = Layer.effect(this, this.make).pipe(
-    Layer.provide(Sessions.layer),
-  );
+  static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(Sessions.layer));
 }

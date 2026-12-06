@@ -194,15 +194,9 @@ function PeoplePage() {
                   >
                     {p.name ?? p.username}
                   </Link>
-                  <span className="ml-3 text-sm text-muted">
-                    @{p.username}
-                  </span>
-                  <span className="ml-3 text-sm text-muted/60">
-                    {p.email}
-                  </span>
-                  <span className="ml-3 text-xs tracking-wide text-muted uppercase">
-                    {p.role}
-                  </span>
+                  <span className="ml-3 text-sm text-muted">@{p.username}</span>
+                  <span className="ml-3 text-sm text-muted/60">{p.email}</span>
+                  <span className="ml-3 text-xs tracking-wide text-muted uppercase">{p.role}</span>
                 </div>
                 <Link
                   to="/people/$id"

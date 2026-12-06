@@ -3,10 +3,10 @@ import { Effect, Config } from "effect";
 import { withAuthContext } from "../visitor.js";
 import { Contract } from "../../shared/httpApi.js";
 import { CurrentSession } from "../../shared/api/guards.js";
-import { HttpError } from "../pgErrors.js";
 import { Families } from "../services/families.js";
 import { Sessions } from "../services/sessions.js";
-import { adaptSignedInErrors, adaptAdminErrors } from "../httpApiErrors.js";
+import { Forbidden } from "@danielfgray/stompbox/http";
+import { Denied } from "../../shared/api/errors.js";
 
 export const FamiliesApiGroupLive = HttpApiBuilder.group(Contract, "families", (handlers) =>
   handlers
@@ -15,9 +15,9 @@ export const FamiliesApiGroupLive = HttpApiBuilder.group(Contract, "families", (
       Effect.fnUntraced(function* ({ payload }) {
         const auth = yield* CurrentSession;
         if (auth.user.role !== "parent") {
-          return yield* new HttpError({
-            status: 403,
+          return yield* new Forbidden({
             message: "Only parents can create child accounts",
+            reason: "access_denied",
           });
         }
         const child = yield* Families.use((familyService) =>
@@ -30,7 +30,7 @@ export const FamiliesApiGroupLive = HttpApiBuilder.group(Contract, "families", (
           sessionService.updateActiveStudent(auth.session.id, child.id),
         );
         return child;
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "family",
@@ -39,7 +39,7 @@ export const FamiliesApiGroupLive = HttpApiBuilder.group(Contract, "families", (
         return yield* Families.use((familyService) =>
           familyService.family(auth.user.id).pipe(withAuthContext(auth.session.id)),
         );
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "removeFamilyMember",
@@ -51,7 +51,7 @@ export const FamiliesApiGroupLive = HttpApiBuilder.group(Contract, "families", (
             .pipe(withAuthContext(auth.session.id)),
         );
         return { success: true as const };
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "inviteFamilyMember",
@@ -63,38 +63,38 @@ export const FamiliesApiGroupLive = HttpApiBuilder.group(Contract, "families", (
             .pipe(withAuthContext(auth.session.id)),
         );
         return { success: true as const };
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "setChildEmail",
       Effect.fnUntraced(function* ({ params, payload }) {
         const auth = yield* CurrentSession;
         if (auth.user.role !== "parent") {
-          return yield* new HttpError({
-            status: 403,
+          return yield* new Forbidden({
             message: "Only parents can manage child accounts",
+            reason: "access_denied",
           });
         }
         yield* Families.use((familyService) =>
           familyService.setChildEmail(auth.session.id, auth.user.id, params.childId, payload.email),
         );
         return { success: true as const };
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "requestChildPasswordSet",
       Effect.fnUntraced(function* ({ params }) {
         const auth = yield* CurrentSession;
         if (auth.user.role !== "parent") {
-          return yield* new HttpError({
-            status: 403,
+          return yield* new Forbidden({
             message: "Only parents can manage child accounts",
+            reason: "access_denied",
           });
         }
         return yield* Families.use((familyService) =>
           familyService.requestChildPasswordSet(auth.session.id, auth.user.id, params.childId),
         );
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "setChildPassword",
@@ -109,7 +109,7 @@ export const FamiliesApiGroupLive = HttpApiBuilder.group(Contract, "families", (
           ),
         );
         return { success: true as const };
-      }, adaptSignedInErrors),
+      }),
     ),
 );
 
@@ -132,10 +132,10 @@ export const FamiliesAdminApiGroupLive = HttpApiBuilder.group(
           );
           const family = Array.isArray(familyResult) ? familyResult[0] : familyResult;
           if (!family) {
-            return yield* new HttpError({ status: 500, message: "Failed to create family" });
+            return yield* Effect.die(new Error("Failed to create family"));
           }
           return family;
-        }, adaptAdminErrors),
+        }),
       )
       .handle(
         "families",
@@ -145,7 +145,7 @@ export const FamiliesAdminApiGroupLive = HttpApiBuilder.group(
             familyService.listFamilies().pipe(withAuthContext(auth.session.id)),
           );
           return rows;
-        }, adaptAdminErrors),
+        }),
       )
       .handle(
         "qrInvite",
@@ -156,8 +156,7 @@ export const FamiliesAdminApiGroupLive = HttpApiBuilder.group(
             const name = payload.name;
             const slug = payload.slug;
             if (!name || !slug) {
-              return yield* new HttpError({
-                status: 400,
+              return yield* new Denied({
                 message: "Name and slug are required when creating a new family",
               });
             }
@@ -174,14 +173,14 @@ export const FamiliesAdminApiGroupLive = HttpApiBuilder.group(
           const invitation = yield* Families.use((familyService) =>
             familyService.createQrInvite(familyId, payload.invited_role),
           );
-          const rootUrl = yield* Config.String("VITE_ROOT_URL");
+          const rootUrl = yield* Config.String("VITE_ROOT_URL").pipe(Effect.orDie);
           return {
             invitationId: invitation.id,
             code: invitation.code,
             url: `${rootUrl}/accept-invite?id=${invitation.id}&code=${invitation.code}`,
             expiresAt: invitation.expires_at.toISOString(),
           };
-        }, adaptAdminErrors),
+        }),
       )
       .handle(
         "familyInvitations",
@@ -201,6 +200,6 @@ export const FamiliesAdminApiGroupLive = HttpApiBuilder.group(
                   ? ("student" as const)
                   : null,
           }));
-        }, adaptAdminErrors),
+        }),
       ),
 );

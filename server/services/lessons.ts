@@ -2,10 +2,12 @@ import { Clock, Effect, Option, Context, Layer } from "effect";
 import { sql } from "kysely";
 import type { LessonStatus, LocationType } from "../../shared/schemas.js";
 import { VisitorDatabase } from "../databases.js";
-import { catchPgErrors, HttpError } from "../pgErrors.js";
 import { settleSingleBookingCancellation, singleBookingObligation } from "./singleBookingBills.js";
 import { calculateDepositAmount } from "./billingCalculation.js";
 import { LessonPolicy } from "./lessonPolicy.js";
+import { Conflict, NotFound } from "@danielfgray/stompbox/http";
+import { Denied } from "../../shared/api/errors.js";
+import { oneRow } from "../db.js";
 
 const lessonColumns = [
   "id",
@@ -64,18 +66,12 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
                   })
                   .returning(lessonColumns),
               )
-              .pipe(
-                Effect.head,
-                Effect.catchTags({
-                  NoSuchElementError: () =>
-                    new HttpError({ status: 500, message: "Failed to create lesson" }),
-                }),
-              );
+              .pipe(oneRow);
             // A lesson the admin schedules is billed like a booked one, but holds no deposit.
             yield* db.execute(singleBookingObligation(db, created.id));
             return created;
           }),
-        ).pipe(catchPgErrors);
+        );
         return lesson;
       }),
 
@@ -109,8 +105,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
             .pipe(
               Effect.head,
               Effect.catchTags({
-                NoSuchElementError: () =>
-                  new HttpError({ status: 404, message: "Lesson not found" }),
+                NoSuchElementError: () => new NotFound({ message: "Lesson not found" }),
               }),
             ),
         );
@@ -133,12 +128,11 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
               .pipe(
                 Effect.head,
                 Effect.catchTags({
-                  NoSuchElementError: () =>
-                    new HttpError({ status: 404, message: "Lesson not found" }),
+                  NoSuchElementError: () => new NotFound({ message: "Lesson not found" }),
                 }),
               );
           }),
-        ).pipe(catchPgErrors);
+        );
         return lesson;
       }),
 
@@ -157,14 +151,13 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
               .pipe(
                 Effect.head,
                 Effect.catchTags({
-                  NoSuchElementError: () =>
-                    new HttpError({ status: 404, message: "Lesson not found" }),
+                  NoSuchElementError: () => new NotFound({ message: "Lesson not found" }),
                 }),
               );
             if (existing.status !== "scheduled") {
-              return yield* new HttpError({
-                status: 409,
+              return yield* new Conflict({
                 message: "Only scheduled lessons can be cancelled",
+                reason: "related_data",
               });
             }
             yield* db.execute(
@@ -189,7 +182,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
                   .where("id", "=", existing.id)
                   .returning(lessonColumns),
               )
-              .pipe(Effect.head);
+              .pipe(oneRow);
             return lesson;
           }),
         );
@@ -211,14 +204,13 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
               .pipe(
                 Effect.head,
                 Effect.catchTags({
-                  NoSuchElementError: () =>
-                    new HttpError({ status: 404, message: "Lesson not found" }),
+                  NoSuchElementError: () => new NotFound({ message: "Lesson not found" }),
                 }),
               );
             if (existing.status !== "scheduled") {
-              return yield* new HttpError({
-                status: 409,
+              return yield* new Conflict({
                 message: "Only scheduled lessons can be completed",
+                reason: "related_data",
               });
             }
             const rate = yield* db
@@ -233,9 +225,9 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
                 Effect.head,
                 Effect.catchTags({
                   NoSuchElementError: () =>
-                    new HttpError({
-                      status: 409,
+                    new Conflict({
                       message: "Set a student rate before completing this lesson",
+                      reason: "related_data",
                     }),
                 }),
               );
@@ -279,7 +271,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
                       .select(sql<string>`t.uid`.as("user_id")),
                   )
                   .pipe(
-                    Effect.head,
+                    oneRow,
                     Effect.map((row) => row.user_id),
                   );
                 const credit = yield* db
@@ -296,7 +288,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
                       })
                       .returning("id"),
                   )
-                  .pipe(Effect.head);
+                  .pipe(oneRow);
                 yield* db.execute(
                   db.insertInto("app_public.credit_applications").values({
                     credit_id: credit.id,
@@ -331,7 +323,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
                   .where("id", "=", existing.id)
                   .returning(lessonColumns),
               )
-              .pipe(Effect.head);
+              .pipe(oneRow);
           }),
         );
       }),
@@ -404,13 +396,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
                 )
                 .returning(lessonNoteColumns),
             )
-            .pipe(
-              Effect.head,
-              Effect.catchTags({
-                NoSuchElementError: () =>
-                  new HttpError({ status: 500, message: "Failed to save lesson note" }),
-              }),
-            ),
+            .pipe(oneRow),
         );
       }),
 
@@ -426,8 +412,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
             .pipe(
               Effect.head,
               Effect.catchTags({
-                NoSuchElementError: () =>
-                  new HttpError({ status: 404, message: "Lesson note not found" }),
+                NoSuchElementError: () => new NotFound({ message: "Lesson note not found" }),
               }),
             ),
         );
@@ -446,8 +431,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
             .pipe(
               Effect.head,
               Effect.catchTags({
-                NoSuchElementError: () =>
-                  new HttpError({ status: 404, message: "Lesson note not found" }),
+                NoSuchElementError: () => new NotFound({ message: "Lesson note not found" }),
               }),
             ),
         );
@@ -529,8 +513,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
               .pipe(
                 Effect.head,
                 Effect.catchTags({
-                  NoSuchElementError: () =>
-                    new HttpError({ status: 404, message: "Lesson not found" }),
+                  NoSuchElementError: () => new NotFound({ message: "Lesson not found" }),
                 }),
               );
           }),
@@ -561,8 +544,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
               .pipe(
                 Effect.head,
                 Effect.catchTags({
-                  NoSuchElementError: () =>
-                    new HttpError({ status: 404, message: "Lesson note not found" }),
+                  NoSuchElementError: () => new NotFound({ message: "Lesson note not found" }),
                 }),
               );
           }),
@@ -623,22 +605,21 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
             .pipe(
               Effect.head,
               Effect.catchTags({
-                NoSuchElementError: () =>
-                  new HttpError({ status: 404, message: "Lesson not found" }),
+                NoSuchElementError: () => new NotFound({ message: "Lesson not found" }),
               }),
             ),
         );
         if (row.status !== "scheduled") {
-          return yield* new HttpError({
-            status: 409,
+          return yield* new Conflict({
             message: "Only scheduled lessons can be cancelled",
+            reason: "related_data",
           });
         }
         const now = new Date(yield* Clock.currentTimeMillis);
         if (new Date(row.scheduled_at).getTime() <= now.getTime()) {
-          return yield* new HttpError({
-            status: 409,
+          return yield* new Conflict({
             message: "Only future lessons can be cancelled",
+            reason: "related_data",
           });
         }
         const deposit = yield* VisitorDatabase.use((db) =>
@@ -693,20 +674,19 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
               .pipe(
                 Effect.head,
                 Effect.catchTags({
-                  NoSuchElementError: () =>
-                    new HttpError({ status: 404, message: "Lesson not found" }),
+                  NoSuchElementError: () => new NotFound({ message: "Lesson not found" }),
                 }),
               );
             if (row.status !== "scheduled") {
-              return yield* new HttpError({
-                status: 409,
+              return yield* new Conflict({
                 message: "Only scheduled lessons can be cancelled",
+                reason: "related_data",
               });
             }
             if (new Date(row.scheduled_at).getTime() <= now.getTime()) {
-              return yield* new HttpError({
-                status: 409,
+              return yield* new Conflict({
                 message: "Only future lessons can be cancelled",
+                reason: "related_data",
               });
             }
             const deposit = yield* db
@@ -760,7 +740,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
                   .where("id", "=", row.id)
                   .returning(lessonColumns),
               )
-              .pipe(Effect.head);
+              .pipe(oneRow);
             return lesson;
           }),
         );
@@ -774,10 +754,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
       }) {
         const now = new Date(yield* Clock.currentTimeMillis);
         if (!Number.isFinite(values.scheduledAt.getTime()) || values.scheduledAt <= now) {
-          return yield* new HttpError({
-            status: 400,
-            message: "The new lesson time must be in the future",
-          });
+          return yield* new Denied({ message: "The new lesson time must be in the future" });
         }
         const existing = yield* VisitorDatabase.use((db) =>
           db
@@ -791,15 +768,14 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
             .pipe(
               Effect.head,
               Effect.catchTags({
-                NoSuchElementError: () =>
-                  new HttpError({ status: 404, message: "Lesson not found" }),
+                NoSuchElementError: () => new NotFound({ message: "Lesson not found" }),
               }),
             ),
         );
         if (existing.status !== "scheduled" || new Date(existing.scheduled_at) <= now) {
-          return yield* new HttpError({
-            status: 409,
+          return yield* new Conflict({
             message: "Only future scheduled lessons can be rescheduled",
+            reason: "related_data",
           });
         }
         if (
@@ -809,9 +785,9 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
             durationMinutes: existing.duration_minutes,
           })
         ) {
-          return yield* new HttpError({
-            status: 409,
+          return yield* new Conflict({
             message: "The new lesson time overlaps another lesson",
+            reason: "related_data",
           });
         }
 
@@ -840,14 +816,14 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
                   .where("l.student_id", "=", values.studentId)
                   .forUpdate(),
               )
-              .pipe(Effect.head);
+              .pipe(oneRow);
             if (
               row.status !== "scheduled" ||
               new Date(row.scheduled_at).getTime() !== oldStart.getTime()
             ) {
-              return yield* new HttpError({
-                status: 409,
+              return yield* new Conflict({
                 message: "Lesson changed while it was being rescheduled",
+                reason: "related_data",
               });
             }
             if (row.billing_model === "single_booking") {
@@ -898,7 +874,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
                   .where("id", "=", row.id)
                   .returning(lessonColumns),
               )
-              .pipe(Effect.head);
+              .pipe(oneRow);
           }),
         );
       }),
@@ -950,13 +926,10 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
                     eb.selectFrom("rate").select("billing_model").as("billing_model"),
                   ]),
               )
-              .pipe(Effect.head);
+              .pipe(oneRow);
 
             if (preflight.overlap_count > 0) {
-              return yield* new HttpError({
-                status: 400,
-                message: "This time slot is no longer available",
-              });
+              return yield* new Denied({ message: "This time slot is no longer available" });
             }
 
             if (
@@ -964,8 +937,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
               preflight.lesson_duration_minutes == null ||
               preflight.billing_model == null
             ) {
-              return yield* new HttpError({
-                status: 404,
+              return yield* new NotFound({
                 message: "No rate configured for this location type. Please contact your teacher.",
               });
             }
@@ -1003,13 +975,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
                     "created_at",
                   ]),
               )
-              .pipe(
-                Effect.head,
-                Effect.catchTags({
-                  NoSuchElementError: () =>
-                    new HttpError({ status: 500, message: "Failed to create lesson" }),
-                }),
-              );
+              .pipe(oneRow);
 
             if (rate.billing_model === "single_booking") {
               yield* db.execute(

@@ -3,7 +3,6 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import { Effect, Config } from "effect";
 import { Contract } from "../../shared/httpApi.js";
 import { GoogleCalendar } from "../services/googleCalendar.js";
-import { adaptAdminErrors } from "../httpApiErrors.js";
 
 export const CalendarConnectAdminApiGroupLive = HttpApiBuilder.group(
   Contract,
@@ -13,7 +12,7 @@ export const CalendarConnectAdminApiGroupLive = HttpApiBuilder.group(
       .handle(
         "gcalConnect",
         Effect.fnUntraced(function* () {
-          const rootUrl = yield* Config.String("VITE_ROOT_URL");
+          const rootUrl = yield* Config.String("VITE_ROOT_URL").pipe(Effect.orDie);
           const authorization = yield* GoogleCalendar.use((googleCalendarService) =>
             googleCalendarService.createAuthorizationRequest(rootUrl),
           );
@@ -23,14 +22,14 @@ export const CalendarConnectAdminApiGroupLive = HttpApiBuilder.group(
             GoogleCalendar.getAuthCookieName(),
             GoogleCalendar.encodeAuthState(authorization.state),
             yield* GoogleCalendar.getAuthCookieOptions(rootUrl),
-          );
+          ).pipe(Effect.orDie);
           return response;
-        }, adaptAdminErrors),
+        }),
       )
       .handle(
         "gcalCallback",
         Effect.fnUntraced(function* ({ request, query }) {
-          const rootUrl = yield* Config.String("VITE_ROOT_URL");
+          const rootUrl = yield* Config.String("VITE_ROOT_URL").pipe(Effect.orDie);
           const authCookieName = GoogleCalendar.getAuthCookieName();
           const cookieOptions = yield* GoogleCalendar.getAuthCookieOptions(rootUrl);
           const authState = yield* GoogleCalendar.decodeAuthState(request.cookies[authCookieName]);
@@ -40,7 +39,7 @@ export const CalendarConnectAdminApiGroupLive = HttpApiBuilder.group(
               HttpServerResponse.jsonUnsafe({ error: message }, { status }),
               authCookieName,
               cookieOptions,
-            );
+            ).pipe(Effect.orDie);
           if (query.error) {
             return yield* fail(400, `Google Calendar OAuth failed (${query.error})`);
           }
@@ -61,9 +60,9 @@ export const CalendarConnectAdminApiGroupLive = HttpApiBuilder.group(
             response,
             authCookieName,
             cookieOptions,
-          );
+          ).pipe(Effect.orDie);
           return response;
-        }, adaptAdminErrors),
+        }),
       ),
 );
 
@@ -82,7 +81,7 @@ export const CalendarAdminApiGroupLive = HttpApiBuilder.group(
             connected: status.connected,
             calendar_id: typeof status.calendar_id === "string" ? status.calendar_id : null,
           };
-        }, adaptAdminErrors),
+        }),
       )
       .handle(
         "gcalDisconnect",
@@ -91,6 +90,6 @@ export const CalendarAdminApiGroupLive = HttpApiBuilder.group(
             googleCalendarService.disconnectGoogleCalendar(),
           );
           return { success: true as const };
-        }, adaptAdminErrors),
+        }),
       ),
 );

@@ -1,6 +1,7 @@
 import { Effect, Context, Layer } from "effect";
 import type { User } from "../../shared/schemas.js";
 import { OwnerDatabase } from "../databases.js";
+import { oneRow } from "../db.js";
 import { Sessions } from "./sessions.js";
 
 export type UserRow = Readonly<Pick<User, "id" | "username" | "name" | "role" | "is_verified">>;
@@ -26,7 +27,7 @@ export class Users extends Context.Service<Users>()("dfg-rocks/users", {
       );
 
     return {
-      primaryEmailForUser: Effect.fn("primaryEmailForUser")(primaryEmailForUser, Effect.head),
+      primaryEmailForUser: Effect.fn("primaryEmailForUser")(primaryEmailForUser, oneRow),
 
       profileById: Effect.fn("profileById")(function* (userId: string) {
         return yield* db.execute(
@@ -47,7 +48,7 @@ export class Users extends Context.Service<Users>()("dfg-rocks/users", {
             .where("id", "=", userId)
             .limit(1),
         );
-      }, Effect.head),
+      }, oneRow),
 
       sessionFromUser: Effect.fn("sessionFromUser")(function* (user: UserRow) {
         const { token, expiresAt } = yield* sessions.createSession(user.id);
@@ -75,7 +76,5 @@ export class Users extends Context.Service<Users>()("dfg-rocks/users", {
     };
   }),
 }) {
-  static readonly layer = Layer.effect(this, this.make).pipe(
-    Layer.provide(Sessions.layer),
-  );
+  static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(Sessions.layer));
 }

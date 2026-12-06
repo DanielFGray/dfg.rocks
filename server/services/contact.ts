@@ -2,8 +2,9 @@ import { Effect, Config, Context, Layer, Option } from "effect";
 import type { ContactPayload } from "../../shared/api/public.js";
 import { OwnerDatabase } from "../databases.js";
 import { addJob } from "../db.js";
-import { HttpError } from "../pgErrors.js";
 import { Geolocation, type GeoLocation } from "./geolocation.js";
+import { Forbidden } from "@danielfgray/stompbox/http";
+import { Denied } from "../../shared/api/errors.js";
 
 /** The site's contact form. */
 export class Contact extends Context.Service<Contact>()("dfg-rocks/contact", {
@@ -28,7 +29,7 @@ export class Contact extends Context.Service<Contact>()("dfg-rocks/contact", {
         // A refusal saves no row, so the log is the only record of what the checks block.
         if (values.website) {
           yield* Effect.logInfo("Contact refused: honeypot filled", { ip: Option.getOrNull(ip) });
-          return yield* new HttpError({ status: 400, message: "Invalid submission" });
+          return yield* new Denied({ message: "Invalid submission" });
         }
         const location = yield* Option.match(ip, {
           onNone: () => Effect.succeedNone,
@@ -39,10 +40,10 @@ export class Contact extends Context.Service<Contact>()("dfg-rocks/contact", {
             ip: Option.getOrNull(ip),
             location: Option.getOrNull(location),
           });
-          return yield* new HttpError({
-            status: 403,
+          return yield* new Forbidden({
             message:
               "Sorry, I only accept lesson inquiries from the Houston / Galveston area in Texas. If you're outside Texas, I hope you find a great teacher near you!",
+            reason: "access_denied",
           });
         }
         const spamReason = Option.exists(location, (found) => found.proxy && found.hosting)
@@ -94,9 +95,7 @@ export class Contact extends Context.Service<Contact>()("dfg-rocks/contact", {
     };
   }),
 }) {
-  static readonly layer = Layer.effect(this, this.make).pipe(
-    Layer.provide(Geolocation.layer),
-  );
+  static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(Geolocation.layer));
 }
 
 /** One field of a found location; null when the location is unknown or the field is empty. */

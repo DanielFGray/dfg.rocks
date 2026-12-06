@@ -49,9 +49,7 @@ function SubscribeSuccessPage() {
           <h1 data-testid="subscription-pending" className="mb-4 text-3xl font-bold tracking-tight">
             Confirming your subscription
           </h1>
-          <p className="text-muted">
-            This page updates as soon as the payment has been recorded.
-          </p>
+          <p className="text-muted">This page updates as soon as the payment has been recorded.</p>
         </>
       ) : (
         <>

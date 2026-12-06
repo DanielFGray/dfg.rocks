@@ -2,12 +2,8 @@ import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware";
 import * as HttpApiSecurity from "effect/http-api/HttpApiSecurity";
 import { Context } from "effect";
 import type { UserRole } from "../schemas.js";
-import {
-  BadRequestErrorSchema,
-  ForbiddenErrorSchema,
-  InternalServerErrorSchema,
-  UnauthorizedErrorSchema,
-} from "../httpApiErrors.js";
+import { Forbidden, InvalidOperation, Unauthorized } from "@danielfgray/stompbox/http";
+import { DatabaseError } from "@danielfgray/stompbox/db";
 
 // The guards run before the endpoint decodes its request. A group that uses Session, a role
 // guard and Csrf adds them in that reverse order (Csrf, then the role, then Session), because the
@@ -43,20 +39,20 @@ export class Session extends HttpApiMiddleware.Service<Session, { provides: Curr
   "dfg/Session",
   {
     security: { session: sessionCookie },
-    error: [UnauthorizedErrorSchema, InternalServerErrorSchema],
+    error: [Unauthorized, DatabaseError],
   },
 ) {}
 
 /** Answers 403 unless the caller is an admin. */
 export class Admin extends HttpApiMiddleware.Service<Admin, { requires: CurrentSession }>()(
   "dfg/Admin",
-  { error: ForbiddenErrorSchema },
+  { error: Forbidden },
 ) {}
 
 /** Answers 403 unless the caller is an admin or a teacher. */
 export class Staff extends HttpApiMiddleware.Service<Staff, { requires: CurrentSession }>()(
   "dfg/Staff",
-  { error: ForbiddenErrorSchema },
+  { error: Forbidden },
 ) {}
 
 /**
@@ -64,5 +60,5 @@ export class Staff extends HttpApiMiddleware.Service<Staff, { requires: CurrentS
  * the header, so a state-changing request with it came from the site's own scripts.
  */
 export class Csrf extends HttpApiMiddleware.Service<Csrf>()("dfg/Csrf", {
-  error: BadRequestErrorSchema,
+  error: InvalidOperation,
 }) {}

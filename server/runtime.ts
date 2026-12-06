@@ -7,6 +7,9 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodePath from "@effect/platform-node/NodePath";
 import { Contract } from "../shared/httpApi.js";
+import { FailureBoundary } from "../shared/api/failureBoundary.js";
+import { toHttpError } from "./dbErrors.js";
+import { FailureBoundaryLayer } from "@danielfgray/stompbox/http/server";
 import { AuthApiGroupLive } from "./api/auth.js";
 import { CoursesApiGroupLive, CoursesAdminApiGroupLive } from "./api/courses.js";
 import { MaterialsApiGroupLive, MaterialsAdminApiGroupLive } from "./api/materials.js";
@@ -191,6 +194,7 @@ const GroupHandlersLive = Layer.mergeAll(
 const ApiLive = HttpApiBuilder.layer(Contract).pipe(
   Layer.provide(GroupHandlersLive),
   Layer.provide(GuardsLive),
+  Layer.provide(FailureBoundaryLayer.make(FailureBoundary, toHttpError)),
 );
 
 /** The testing routes are imported only outside production, so the production bundle never loads them. */

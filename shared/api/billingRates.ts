@@ -4,7 +4,6 @@ import { Admin, Csrf, Session } from "./guards.js";
 import { Schema as S } from "effect";
 import { Discount, TaxExemption, TaxRate } from "../schemas.js";
 import { params } from "./fields.js";
-import { adminErrors } from "../httpApiErrors.js";
 
 const CreateDiscountPayload = S.Struct({
   payer_id: S.String,
@@ -46,14 +45,12 @@ const CreateTaxExemptionPayload = S.Struct({
 export const billingRatesAdminGroup = HttpApiGroup.make("billingRatesAdmin")
   .add(
     HttpApiEndpoint.post("createDiscount", "/billing/discounts", {
-      error: adminErrors,
       payload: CreateDiscountPayload,
       success: Discount,
     }),
   )
   .add(
     HttpApiEndpoint.patch("updateDiscount", "/billing/discounts/:id", {
-      error: adminErrors,
       params: params("id"),
       payload: UpdateDiscountPayload,
       success: Discount,
@@ -61,20 +58,17 @@ export const billingRatesAdminGroup = HttpApiGroup.make("billingRatesAdmin")
   )
   .add(
     HttpApiEndpoint.get("listTaxRates", "/billing/tax-rates", {
-      error: adminErrors,
       success: S.Array(TaxRate),
     }),
   )
   .add(
     HttpApiEndpoint.post("createTaxRate", "/billing/tax-rates", {
-      error: adminErrors,
       payload: CreateTaxRatePayload,
       success: TaxRate,
     }),
   )
   .add(
     HttpApiEndpoint.post("createTaxExemption", "/billing/tax-exemptions", {
-      error: adminErrors,
       payload: CreateTaxExemptionPayload,
       success: TaxExemption,
     }),

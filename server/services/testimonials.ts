@@ -1,6 +1,6 @@
+import { NotFound } from "@danielfgray/stompbox/http";
 import { Effect, Option, Context, Layer } from "effect";
 import type { Database } from "../db.js";
-import { HttpError } from "../pgErrors.js";
 import { TestimonialReminder } from "./testimonialReminder.js";
 import { serializeTestimonial } from "../../shared/responseMappers.js";
 import type { Testimonial } from "../../shared/schemas.js";
@@ -37,8 +37,7 @@ export class Testimonials extends Context.Service<Testimonials>()("dfg-rocks/tes
             return yield* testimonialSelect(db, userId).pipe(
               Effect.head,
               Effect.catchTags({
-                NoSuchElementError: () =>
-                  new HttpError({ status: 500, message: "Failed to save testimonial" }),
+                NoSuchElementError: () => Effect.die(new Error("Failed to save testimonial")),
               }),
             );
           }),
@@ -59,8 +58,7 @@ export class Testimonials extends Context.Service<Testimonials>()("dfg-rocks/tes
               .pipe(
                 Effect.head,
                 Effect.catchTags({
-                  NoSuchElementError: () =>
-                    new HttpError({ status: 404, message: "Testimonial not found" }),
+                  NoSuchElementError: () => new NotFound({ message: "Testimonial not found" }),
                 }),
               );
           }),
@@ -114,7 +112,7 @@ export class Testimonials extends Context.Service<Testimonials>()("dfg-rocks/tes
               Effect.option,
               Effect.flatMap(
                 Option.match({
-                  onNone: () => new HttpError({ status: 404, message: "Testimonial not found" }),
+                  onNone: () => new NotFound({ message: "Testimonial not found" }),
                   onSome: Effect.succeed,
                 }),
               ),

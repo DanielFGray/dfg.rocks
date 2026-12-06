@@ -6,7 +6,6 @@ import { CurrentSession } from "../../shared/api/guards.js";
 import { People } from "../services/people.js";
 import { Lessons } from "../services/lessons.js";
 import { serializePersonDetail } from "../../shared/responseMappers.js";
-import { adaptAdminErrors } from "../httpApiErrors.js";
 
 /** How many of a person's most recent lessons the person page lists. */
 const PERSON_LESSON_LIMIT = 20;
@@ -20,7 +19,7 @@ export const PeopleStaffApiGroupLive = HttpApiBuilder.group(Contract, "peopleSta
         return yield* People.use((people) =>
           people.listPeople().pipe(withAuthContext(auth.session.id)),
         );
-      }, adaptAdminErrors),
+      }),
     )
     .handle(
       "person",
@@ -38,7 +37,7 @@ export const PeopleStaffApiGroupLive = HttpApiBuilder.group(Contract, "peopleSta
           ),
         ]).pipe(withAuthContext(auth.session.id));
         return serializePersonDetail({ ...person, families, lessons });
-      }, adaptAdminErrors),
+      }),
     ),
 );
 
@@ -51,6 +50,6 @@ export const PeopleAdminApiGroupLive = HttpApiBuilder.group(Contract, "peopleAdm
         people.setUserRole(params.id, payload.role).pipe(withAuthContext(auth.session.id)),
       );
       return { id: user.id, role: user.role };
-    }, adaptAdminErrors),
+    }),
   ),
 );

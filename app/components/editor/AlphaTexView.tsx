@@ -11,11 +11,7 @@ export function AlphaTexView({ node, editor, updateAttributes }: NodeViewProps) 
 
   return (
     <NodeViewWrapper className="my-4" data-testid="alpha-tex-node">
-      <Suspense
-        fallback={
-          <div className="p-6 text-center text-sm text-muted">Loading...</div>
-        }
-      >
+      <Suspense fallback={<div className="p-6 text-center text-sm text-muted">Loading...</div>}>
         {tex.trim() ? (
           <AlphaTabPlayer source={{ tex }} />
         ) : (

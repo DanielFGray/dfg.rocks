@@ -91,8 +91,7 @@ it.layer(databaseLayer)("Google Calendar retry contracts", (test) => {
         Effect.flip,
       );
       expect(error).toMatchObject({
-        _tag: "HttpError",
-        status: 502,
+        _tag: "BadGateway",
         message: "Google returned an unexpected event ID",
       });
     }).pipe(Effect.scoped),
@@ -107,7 +106,7 @@ it.layer(databaseLayer)("Google Calendar retry contracts", (test) => {
         Effect.provideService(HttpClient.HttpClient, http.client),
         Effect.flip,
       );
-      expect(error).toMatchObject({ _tag: "HttpError", status: 503, message: "quota" });
+      expect(error).toMatchObject({ _tag: "BadGateway", message: "quota", upstreamStatus: 503 });
     }).pipe(Effect.scoped),
   );
 
@@ -235,8 +234,7 @@ it.layer(databaseLayer)("Google Calendar sync paging", (test) => {
       );
       const error = yield* syncChanges(http).pipe(Effect.flip);
       expect(error).toMatchObject({
-        _tag: "HttpError",
-        status: 502,
+        _tag: "BadGateway",
         message: "Google Calendar sync ended without a sync token",
       });
     }).pipe(Effect.scoped),
@@ -328,18 +326,15 @@ const withSyncToken = (value: string) =>
       return db;
     }),
     (db) =>
-      db.execute(db.deleteFrom("app_private.admin_settings").where("key", "=", syncTokenKey)).pipe(
-        Effect.orDie,
-      ),
+      db
+        .execute(db.deleteFrom("app_private.admin_settings").where("key", "=", syncTokenKey))
+        .pipe(Effect.orDie),
   );
 
 const readSyncToken = (db: OwnerDatabase["Service"]) =>
   db
     .execute(
-      db
-        .selectFrom("app_private.admin_settings")
-        .select("value")
-        .where("key", "=", syncTokenKey),
+      db.selectFrom("app_private.admin_settings").select("value").where("key", "=", syncTokenKey),
     )
     .pipe(
       Effect.head,

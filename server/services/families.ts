@@ -1,11 +1,13 @@
 import { Effect, Context, Layer } from "effect";
-import { HttpError, catchPgErrors } from "../pgErrors.js";
 import { sql } from "kysely";
 import * as S from "effect/Schema";
 import { UserRole, FamilyInviteRole } from "../../shared/schemas.js";
 import { type UserRow, Users } from "./users.js";
 import type { StudentInstrument } from "../../shared/studentProfile.js";
 import { OwnerDatabase, VisitorDatabase } from "../databases.js";
+import { Forbidden, NotFound } from "@danielfgray/stompbox/http";
+import { Denied } from "../../shared/api/errors.js";
+import { oneRow } from "../db.js";
 
 /** Families, their members and invitations. */
 export class Families extends Context.Service<Families>()("dfg-rocks/families", {
@@ -45,13 +47,13 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
               )
               .selectAll(),
           )
-          .pipe(Effect.head, catchPgErrors);
+          .pipe(oneRow);
 
         return {
           id: child.id,
           username: child.username,
           name: child.name ?? "",
-          role: yield* S.decodeUnknownEffect(UserRole)(child.role),
+          role: yield* S.decodeUnknownEffect(UserRole)(child.role).pipe(Effect.orDie),
           is_verified: child.is_verified,
         };
       }),
@@ -77,7 +79,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
           .pipe(
             Effect.head,
             Effect.catchTags({
-              NoSuchElementError: () => new HttpError({ status: 404, message: "Family not found" }),
+              NoSuchElementError: () => new NotFound({ message: "Family not found" }),
             }),
           );
 
@@ -146,22 +148,23 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
             Effect.head,
             Effect.catchTags({
               NoSuchElementError: () =>
-                new HttpError({ status: 403, message: "Only the family owner can remove members" }),
+                new Forbidden({
+                  message: "Only the family owner can remove members",
+                  reason: "access_denied",
+                }),
             }),
           );
 
-        yield* db
-          .execute(
-            db.selectNoFrom((eb) =>
-              eb
-                .fn<unknown>("app_public.remove_from_family", [
-                  eb.val(membership.family_id),
-                  eb.val(targetUserId),
-                ])
-                .as("remove_from_family"),
-            ),
-          )
-          .pipe(catchPgErrors);
+        yield* db.execute(
+          db.selectNoFrom((eb) =>
+            eb
+              .fn<unknown>("app_public.remove_from_family", [
+                eb.val(membership.family_id),
+                eb.val(targetUserId),
+              ])
+              .as("remove_from_family"),
+          ),
+        );
       }),
       inviteFamilyMember: Effect.fn("inviteFamilyMember")(function* (
         userId: string,
@@ -180,24 +183,25 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
             Effect.head,
             Effect.catchTags({
               NoSuchElementError: () =>
-                new HttpError({ status: 403, message: "Only the family owner can invite members" }),
+                new Forbidden({
+                  message: "Only the family owner can invite members",
+                  reason: "access_denied",
+                }),
             }),
           );
 
-        yield* db
-          .execute(
-            db.selectNoFrom((eb) =>
-              eb
-                .fn<unknown>("app_public.invite_to_family", [
-                  eb.val(membership.family_id),
-                  eb.val(null),
-                  eb.val(email),
-                  eb.val("parent"),
-                ])
-                .as("invite_to_family"),
-            ),
-          )
-          .pipe(catchPgErrors);
+        yield* db.execute(
+          db.selectNoFrom((eb) =>
+            eb
+              .fn<unknown>("app_public.invite_to_family", [
+                eb.val(membership.family_id),
+                eb.val(null),
+                eb.val(email),
+                eb.val("parent"),
+              ])
+              .as("invite_to_family"),
+          ),
+        );
       }),
       setChildEmail: Effect.fn("setChildEmail")(function* (
         sessionId: string,
@@ -207,19 +211,17 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
       ) {
         const rootDb = yield* OwnerDatabase;
 
-        yield* rootDb
-          .execute(
-            rootDb.selectNoFrom((eb) =>
-              eb
-                .fn<void>("app_private.set_child_email", [
-                  eb.val(parentId),
-                  eb.val(childId),
-                  eb.val(email),
-                ])
-                .as("set_child_email"),
-            ),
-          )
-          .pipe(catchPgErrors);
+        yield* rootDb.execute(
+          rootDb.selectNoFrom((eb) =>
+            eb
+              .fn<void>("app_private.set_child_email", [
+                eb.val(parentId),
+                eb.val(childId),
+                eb.val(email),
+              ])
+              .as("set_child_email"),
+          ),
+        );
 
         return { success: true as const };
       }),
@@ -230,18 +232,16 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
       ) {
         const rootDb = yield* OwnerDatabase;
 
-        const rows = yield* rootDb
-          .execute(
-            rootDb.selectNoFrom((eb) =>
-              eb
-                .fn<string>("app_private.request_child_password_set", [
-                  eb.val(parentId),
-                  eb.val(childId),
-                ])
-                .as("token"),
-            ),
-          )
-          .pipe(catchPgErrors);
+        const rows = yield* rootDb.execute(
+          rootDb.selectNoFrom((eb) =>
+            eb
+              .fn<string>("app_private.request_child_password_set", [
+                eb.val(parentId),
+                eb.val(childId),
+              ])
+              .as("token"),
+          ),
+        );
 
         return { token: rows[0]?.token ?? "" };
       }),
@@ -253,41 +253,37 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
       ) {
         const rootDb = yield* OwnerDatabase;
 
-        yield* rootDb
-          .execute(
-            rootDb.selectNoFrom((eb) =>
-              eb
-                .fn<void>("app_private.set_child_password", [
-                  eb.val(childId),
-                  eb.val(token),
-                  eb.val(password),
-                ])
-                .as("set_child_password"),
-            ),
-          )
-          .pipe(catchPgErrors);
+        yield* rootDb.execute(
+          rootDb.selectNoFrom((eb) =>
+            eb
+              .fn<void>("app_private.set_child_password", [
+                eb.val(childId),
+                eb.val(token),
+                eb.val(password),
+              ])
+              .as("set_child_password"),
+          ),
+        );
 
         return { success: true as const };
       }),
       createFamily: Effect.fn("createFamily")(function* (values: { slug: string; name: string }) {
         const trx = yield* VisitorDatabase;
-        return yield* trx
-          .execute(
-            trx
-              .selectFrom((eb) =>
-                eb
-                  .fn<{
-                    id: string;
-                    slug: string;
-                    name: string;
-                    description: string | null;
-                    created_at: Date;
-                  }>("app_public.create_family", [eb.val(values.slug), eb.val(values.name)])
-                  .as("f"),
-              )
-              .selectAll(),
-          )
-          .pipe(catchPgErrors);
+        return yield* trx.execute(
+          trx
+            .selectFrom((eb) =>
+              eb
+                .fn<{
+                  id: string;
+                  slug: string;
+                  name: string;
+                  description: string | null;
+                  created_at: Date;
+                }>("app_public.create_family", [eb.val(values.slug), eb.val(values.name)])
+                .as("f"),
+            )
+            .selectAll(),
+        );
       }),
       listFamilies: Effect.fn("listFamilies")(function* () {
         const db = yield* VisitorDatabase;
@@ -305,14 +301,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         const db = yield* VisitorDatabase;
         return yield* db
           .execute(db.insertInto("app_public.families").values(values).returning(["id"]))
-          .pipe(
-            Effect.head,
-            Effect.catchTags({
-              NoSuchElementError: () =>
-                new HttpError({ status: 500, message: "Failed to create family" }),
-            }),
-            catchPgErrors,
-          );
+          .pipe(oneRow);
       }),
       createQrInvite: Effect.fn("createQrInvite")(function* (
         familyId: string,
@@ -335,14 +324,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
               )
               .select(["id", "code", "expires_at"]),
           )
-          .pipe(
-            catchPgErrors,
-            Effect.head,
-            Effect.catchTags({
-              NoSuchElementError: () =>
-                new HttpError({ status: 500, message: "Failed to create QR invite" }),
-            }),
-          );
+          .pipe(oneRow);
       }),
       listFamilyInvitations: Effect.fn("listFamilyInvitations")(function* (familyId: string) {
         const db = yield* VisitorDatabase;
@@ -366,15 +348,14 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         const invitation = yield* rootDb.execute(invitationById(invitationId)).pipe(
           Effect.head,
           Effect.catchTags({
-            NoSuchElementError: () =>
-              new HttpError({ status: 404, message: "Invitation not found" }),
+            NoSuchElementError: () => new NotFound({ message: "Invitation not found" }),
           }),
         );
         if (invitation.code && invitation.code !== code) {
-          return yield* new HttpError({ status: 404, message: "Invalid invitation code" });
+          return yield* new NotFound({ message: "Invalid invitation code" });
         }
         if (invitation.expires_at && new Date(String(invitation.expires_at)) < new Date()) {
-          return yield* new HttpError({ status: 400, message: "This invitation has expired" });
+          return yield* new Denied({ message: "This invitation has expired" });
         }
 
         const family = yield* rootDb
@@ -387,15 +368,16 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
           .pipe(
             Effect.head,
             Effect.catchTags({
-              NoSuchElementError: () =>
-                new HttpError({ status: 404, message: "Invitation family not found" }),
+              NoSuchElementError: () => new NotFound({ message: "Invitation family not found" }),
             }),
           );
         return {
           ...family,
           email: invitation.email ?? "",
           invited_role: invitation.invited_role
-            ? yield* S.decodeUnknownEffect(FamilyInviteRole)(invitation.invited_role)
+            ? yield* S.decodeUnknownEffect(FamilyInviteRole)(invitation.invited_role).pipe(
+                Effect.orDie,
+              )
             : undefined,
         };
       }),
@@ -414,15 +396,14 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
               .pipe(
                 Effect.head,
                 Effect.catchTags({
-                  NoSuchElementError: () =>
-                    new HttpError({ status: 400, message: "Invitation not found" }),
+                  NoSuchElementError: () => new Denied({ message: "Invitation not found" }),
                 }),
               );
             if (invitation.code && invitation.code !== (values.code ?? "")) {
-              return yield* new HttpError({ status: 400, message: "Invalid invitation code" });
+              return yield* new Denied({ message: "Invalid invitation code" });
             }
             if (invitation.expires_at && new Date(String(invitation.expires_at)) < new Date()) {
-              return yield* new HttpError({ status: 400, message: "This invitation has expired" });
+              return yield* new Denied({ message: "This invitation has expired" });
             }
             let user: UserRow = yield* rootDb
               .execute(
@@ -439,14 +420,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
                   )
                   .selectAll(),
               )
-              .pipe(
-                catchPgErrors,
-                Effect.head,
-                Effect.catchTags({
-                  NoSuchElementError: () =>
-                    new HttpError({ status: 500, message: "Failed to create user" }),
-                }),
-              );
+              .pipe(oneRow);
             const invitedRole = invitation.invited_role;
             if (invitedRole === "parent" || invitedRole === "student") {
               yield* rootDb.execute(
@@ -474,7 +448,5 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
     };
   }),
 }) {
-  static readonly layer = Layer.effect(this, this.make).pipe(
-    Layer.provide(Users.layer),
-  );
+  static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(Users.layer));
 }

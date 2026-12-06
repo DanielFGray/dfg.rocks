@@ -4,27 +4,10 @@ import { sql } from "kysely";
 import { needsOnboarding } from "./onboarding.js";
 import type { UserRow } from "./users.js";
 import { Users } from "./users.js";
-import { catchPgErrors, HttpError } from "../pgErrors.js";
+import { Unauthorized } from "@danielfgray/stompbox/http";
+import { Denied } from "../../shared/api/errors.js";
 import { Sessions } from "./sessions.js";
 import { OwnerDatabase, VisitorDatabase } from "../databases.js";
-
-export class InvalidCredentialsError extends HttpError {
-  static new() {
-    return new InvalidCredentialsError({ status: 401, message: "Invalid credentials" });
-  }
-}
-
-export class InvalidTokenError extends HttpError {
-  static new() {
-    return new InvalidTokenError({ status: 400, message: "Invalid or expired token" });
-  }
-}
-
-export class AccountLockedError extends HttpError {
-  static new(message: string) {
-    return new AccountLockedError({ status: 423, message: message });
-  }
-}
 
 /**
  * Authentication service.
@@ -190,9 +173,9 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
               .innerJoin("app_public.users as u", "u.id", "s.user_id")
               .select(["s.id", "s.user_id", "u.username", "u.role", "u.name", "u.is_verified"]),
           )
-          .pipe(catchPgErrors, Effect.head, Effect.catchNoSuchElement);
+          .pipe(Effect.head, Effect.catchNoSuchElement);
         if (Option.isNone(session)) {
-          return yield* InvalidCredentialsError.new();
+          return yield* new Unauthorized({ message: "Invalid credentials" });
         }
 
         const createdSession = yield* sessions.issueTokenForSession(session.value.id);
@@ -252,9 +235,9 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
               .selectFrom("s")
               .select(["id", "user_id"]),
           )
-          .pipe(catchPgErrors, Effect.head, Effect.catchNoSuchElement);
+          .pipe(Effect.head, Effect.catchNoSuchElement);
         if (Option.isNone(session)) {
-          return yield* InvalidTokenError.new();
+          return yield* new Denied({ message: "Invalid or expired token" });
         }
 
         const freshSession = yield* sessions.issueTokenForSession(session.value.id);
@@ -284,7 +267,7 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
                 Effect.head,
                 Effect.catchTags({
                   NoSuchElementError: () =>
-                    new HttpError({ status: 400, message: "Invalid or expired magic link" }),
+                    new Denied({ message: "Invalid or expired magic link" }),
                 }),
               );
             // generate_magic_link only mails a verified address, so the account is already

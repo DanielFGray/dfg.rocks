@@ -4,7 +4,6 @@ import { withAuthContext } from "../visitor.js";
 import { Contract } from "../../shared/httpApi.js";
 import { CurrentSession } from "../../shared/api/guards.js";
 import { Onboarding } from "../services/onboarding.js";
-import { adaptSignedInErrors } from "../httpApiErrors.js";
 
 export const OnboardingApiGroupLive = HttpApiBuilder.group(Contract, "onboarding", (handlers) =>
   handlers
@@ -15,7 +14,7 @@ export const OnboardingApiGroupLive = HttpApiBuilder.group(Contract, "onboarding
         return yield* Onboarding.use((onboarding) =>
           onboarding.state(auth.user.id).pipe(withAuthContext(auth.session.id)),
         );
-      }, adaptSignedInErrors),
+      }),
     )
     .handle(
       "finishOnboarding",
@@ -25,6 +24,6 @@ export const OnboardingApiGroupLive = HttpApiBuilder.group(Contract, "onboarding
           onboarding.finish(auth.user.id, payload).pipe(withAuthContext(auth.session.id)),
         );
         return { success: true as const };
-      }, adaptSignedInErrors),
+      }),
     ),
 );

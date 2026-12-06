@@ -1,37 +1,14 @@
-export class AppApiError extends Error {
-  status?: number;
+import { errorMessage } from "@danielfgray/stompbox/http/client";
 
-  constructor(message: string, status?: number) {
-    super(message);
-    this.name = "AppApiError";
-    this.status = status;
-  }
-}
+/** The fixed text stompbox's reader answers with when the failure carries no message. */
+const transportFallback = "The request could not be completed. Try again.";
 
-function getObjectValue(value: unknown, key: string): unknown {
-  if (!value || typeof value !== "object") return undefined;
-  return (value as Record<string, unknown>)[key];
-}
-
-export function getErrorMessage(error: unknown, fallback = "Something went wrong") {
-  const value = getObjectValue(error, "value");
-  if (
-    typeof getObjectValue(value, "_tag") === "string" &&
-    typeof getObjectValue(value, "error") === "string"
-  ) {
-    return getObjectValue(value, "error") as string;
-  }
-
-  if (
-    typeof getObjectValue(error, "_tag") === "string" &&
-    typeof getObjectValue(error, "error") === "string"
-  ) {
-    return getObjectValue(error, "error") as string;
-  }
-
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-
-  return fallback;
+/**
+ * The message a failed API call shows, or the caller's fallback for a failure
+ * that carries no message (a transport failure, a form field's own text). A
+ * caller that matches one refusal specially reads its `_tag` first.
+ */
+export function getErrorMessage(error: unknown, fallback = "Something went wrong"): string {
+  const message = errorMessage(error);
+  return message === transportFallback ? fallback : message;
 }
