@@ -20,7 +20,7 @@ import { BillingLedger } from "../server/services/billingLedger.js";
 import { RecurringSchedule, PrepaidPeriod } from "../server/services/recurringSchedule.js";
 import { Invitations, SendInvitation } from "../server/services/invitations.js";
 import { TestimonialReminder } from "../server/services/testimonialReminder.js";
-import { OwnerDatabase } from "../server/databases.js";
+import { OwnerPool } from "@danielfgray/stompbox/visitor";
 
 export class WorkerJobs extends Context.Service<WorkerJobs>()("dfg-rocks/worker/WorkerJobs", {
   /** The decoded job list shared by the runner and its integration tests. */
@@ -32,7 +32,7 @@ export class WorkerJobs extends Context.Service<WorkerJobs>()("dfg-rocks/worker/
     const recurring = yield* RecurringSchedule;
     const invitations = yield* Invitations;
     const reminders = yield* TestimonialReminder;
-    const context = yield* Effect.context<OwnerDatabase>();
+    const context = yield* Effect.context<OwnerPool>();
     const task = effectTask(context);
     const empty = Schema.Struct({});
     return {

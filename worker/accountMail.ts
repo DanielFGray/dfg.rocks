@@ -1,30 +1,31 @@
 import { Array as Arr, Config, Context, Effect, Layer, Match, Option, Schema } from "effect";
-import { OwnerDatabase } from "../server/databases.js";
-import { addJob } from "../server/db.js";
+import { ownerDb } from "@danielfgray/stompbox/visitor";
+import { addJob } from "../server/addJob.js";
+import type { DB } from "../../generated/db.js";
 import type { QueuedEmail } from "./email/mailKinds.js";
+
+/** This file's owner queries; row-level security does not limit the owner. */
+const owner = ownerDb<DB>();
 
 /** Account notifications from the database's queued events. */
 export class AccountMail extends Context.Service<AccountMail>()("dfg-rocks/accountMail", {
   make: Effect.gen(function* () {
-    const db = yield* OwnerDatabase;
-    const queue = (email: QueuedEmail) => addJob(db, "send_email", email).pipe(Effect.asVoid);
+    const queue = (email: QueuedEmail) => addJob("send_email", email).pipe(Effect.asVoid);
     const user = (id: string) =>
-      db
-        .execute(
-          db
-            .selectFrom("app_public.users")
-            .select(["created_at", "name", "username"])
-            .where("id", "=", id),
-        )
-        .pipe(Effect.head, Effect.option);
+      owner.maybe(UserColumns, (k) =>
+        k
+          .selectFrom("app_public.users")
+          .select(["created_at", "name", "username"])
+          .where("id", "=", id),
+      );
     return {
       audit: Effect.fn("AccountMail.audit")(function* (event: AuditEvent, queuedAt: Date) {
         const found = yield* user(event.user_id);
         if (Option.isNone(found)) return yield* Effect.logWarning("Audit user no longer exists");
         // Registration queues its first address in the transaction that creates the user.
         if (Math.abs(new Date(found.value.created_at).getTime() - queuedAt.getTime()) < 2) return;
-        const emails = yield* db.execute(
-          db
+        const emails = yield* owner.all(UserEmailColumns, (k) =>
+          k
             .selectFrom("app_public.user_emails")
             .select("email")
             .where("user_id", "=", event.user_id)
@@ -98,20 +99,18 @@ export class AccountMail extends Context.Service<AccountMail>()("dfg-rocks/accou
       sendVerification: Effect.fn("AccountMail.sendVerification")(function* (
         event: typeof SendVerification.Type,
       ) {
-        const found = yield* db
-          .execute(
-            db
-              .selectFrom("app_public.user_emails as email")
-              .innerJoin(
-                "app_private.user_email_secrets as secret",
-                "secret.user_email_id",
-                "email.id",
-              )
-              .select(["email.email", "secret.verification_token"])
-              .where("email.id", "=", event.id)
-              .where("email.is_verified", "=", false),
-          )
-          .pipe(Effect.head, Effect.option);
+        const found = yield* owner.maybe(EmailVerificationRow, (k) =>
+          k
+            .selectFrom("app_public.user_emails as email")
+            .innerJoin(
+              "app_private.user_email_secrets as secret",
+              "secret.user_email_id",
+              "email.id",
+            )
+            .select(["email.email", "secret.verification_token"])
+            .where("email.id", "=", event.id)
+            .where("email.is_verified", "=", false),
+        );
         if (Option.isNone(found) || !found.value.verification_token)
           return yield* Effect.logWarning("Unverified address or token no longer exists");
         const token = found.value.verification_token;
@@ -171,6 +170,20 @@ export class NoVerifiedEmail extends Schema.TaggedError<
 >()("NoVerifiedEmail", {
   userId: Schema.String,
 }) {}
+
+const UserColumns = Schema.Struct({
+  created_at: Schema.Date,
+  name: Schema.NullOr(Schema.String),
+  username: Schema.String,
+});
+
+const UserEmailColumns = Schema.Struct({ email: Schema.String });
+
+const EmailVerificationRow = Schema.Struct({
+  email: Schema.String,
+  verification_token: Schema.NullOr(Schema.String),
+});
+
 const rootUrl = Config.NonEmptyString("VITE_ROOT_URL");
 
 const describe = Match.type<AuditEvent>().pipe(
