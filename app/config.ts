@@ -1,4 +1,4 @@
-import type { ContactFormat, ContactInstrument } from "../shared/contactOptions.js";
+import type { ContactFormat, ContactInstrument, ContactMethod } from "../shared/contactOptions.js";
 
 export const site = {
   name: "Daniel",
@@ -140,4 +140,9 @@ export const contact = {
     { value: "online", label: "Online" },
     { value: "not-sure", label: "Not sure yet" },
   ] satisfies ReadonlyArray<{ value: typeof ContactFormat.Type; label: string }>,
+  methods: [
+    { value: "email", label: "Email" },
+    { value: "call", label: "Call" },
+    { value: "text", label: "Text" },
+  ] satisfies ReadonlyArray<{ value: ContactMethod; label: string }>,
 };

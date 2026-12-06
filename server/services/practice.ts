@@ -1,4 +1,5 @@
 import { Effect, Context, Layer, Option } from "effect";
+import { ContactMethod } from "../../shared/contactOptions.js";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
 import { NotFound } from "@danielfgray/stompbox/http";
 import * as S from "effect/Schema";
@@ -16,10 +17,7 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
   make: Effect.sync(() => ({
     practiceLogs: Effect.fn("practiceLogs")(function* (materialId?: string, studentId?: string) {
       return yield* visitor.all(PracticeLogColumns, (k) => {
-        let q = k
-          .selectFrom("app_public.practice_logs")
-          .selectAll()
-          .orderBy("logged_at", "desc");
+        let q = k.selectFrom("app_public.practice_logs").selectAll().orderBy("logged_at", "desc");
         if (materialId) {
           q = q.where("material_id", "=", materialId);
         }
@@ -118,34 +116,32 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
         return q;
       });
     }),
-      createPracticeTake: Effect.fn("createPracticeTake")(function* (values: {
-        studentId: string;
-        materialId: string;
-        bpm: number;
-        subdivision: number;
-        notesHeard: number;
-        onTimePct: number;
-        meanOffsetMs: number;
-        spreadMs: number;
-      }) {
-        return yield* visitor.one(
-          PracticeTakeColumns,
-          (k) =>
-            k
-              .insertInto("app_public.practice_takes")
-              .values({
-                student_id: values.studentId,
-                material_id: values.materialId,
-                bpm: values.bpm,
-                subdivision: values.subdivision,
-                notes_heard: values.notesHeard,
-                on_time_pct: values.onTimePct,
-                mean_offset_ms: values.meanOffsetMs,
-                spread_ms: values.spreadMs,
-              })
-              .returningAll(),
-        );
-      }),
+    createPracticeTake: Effect.fn("createPracticeTake")(function* (values: {
+      studentId: string;
+      materialId: string;
+      bpm: number;
+      subdivision: number;
+      notesHeard: number;
+      onTimePct: number;
+      meanOffsetMs: number;
+      spreadMs: number;
+    }) {
+      return yield* visitor.one(PracticeTakeColumns, (k) =>
+        k
+          .insertInto("app_public.practice_takes")
+          .values({
+            student_id: values.studentId,
+            material_id: values.materialId,
+            bpm: values.bpm,
+            subdivision: values.subdivision,
+            notes_heard: values.notesHeard,
+            on_time_pct: values.onTimePct,
+            mean_offset_ms: values.meanOffsetMs,
+            spread_ms: values.spreadMs,
+          })
+          .returningAll(),
+      );
+    }),
     /** The inbox leaves spam out; `spam: true` lists only the rows saved as spam. */
     listSubmissions: Effect.fn("listSubmissions")(function* (
       limit: number,
@@ -173,8 +169,9 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
           .where("id", "=", id)
           .returning(["id"]),
       );
-      return yield* Effect.fromOption(row, () =>
-        new NotFound({ message: "Contact submission not found" }),
+      return yield* Effect.fromOption(
+        row,
+        () => new NotFound({ message: "Contact submission not found" }),
       );
     }),
     /**
@@ -196,8 +193,9 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
           .where("id", "=", id)
           .returning(["id", "spam_reason"]),
       );
-      return yield* Effect.fromOption(row, () =>
-        new NotFound({ message: "Contact submission not found" }),
+      return yield* Effect.fromOption(
+        row,
+        () => new NotFound({ message: "Contact submission not found" }),
       );
     }),
   })),
@@ -232,6 +230,7 @@ const ContactSubmissionColumns = S.Struct({
   name: S.String,
   email: S.String,
   phone: S.NullOr(S.String),
+  contact_methods: S.Array(ContactMethod),
   instrument: S.String,
   format: S.String,
   message: S.String,

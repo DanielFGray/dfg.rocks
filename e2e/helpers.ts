@@ -15,7 +15,13 @@ type TestingApi = {
     email?: string;
   }): Promise<void>;
   clear(): Promise<void>;
-  seedSubmission(data: { name: string; email: string; spam_reason?: string }): Promise<void>;
+  seedSubmission(data: {
+    name: string;
+    email: string;
+    phone?: string;
+    contact_methods?: Array<"email" | "call" | "text">;
+    spam_reason?: string;
+  }): Promise<string>;
   seedCourse(data: {
     title: string;
     instrument: string;
@@ -168,7 +174,8 @@ export const test = base.extend<{
           // same way, at the endpoint's URL. Only the suffixes the test names are allowed.
           if (
             expectRefusedApi.some(
-              (suffix) => url.includes(suffix) && /the server responded with a status of 4\d\d/.test(text),
+              (suffix) =>
+                url.includes(suffix) && /the server responded with a status of 4\d\d/.test(text),
             )
           )
             return;
@@ -247,6 +254,7 @@ export const test = base.extend<{
       async seedSubmission(data) {
         const res = await page.request.post(`${api_url}/api/testing/seed-submission`, { data });
         expect(res.ok(), `testing/seed-submission failed: ${await res.text()}`).toBe(true);
+        return ((await res.json()) as { submissionId: string }).submissionId;
       },
 
       async seedCourse(data) {

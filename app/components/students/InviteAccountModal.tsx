@@ -29,11 +29,14 @@ export function InviteAccountModal({
   onClose,
   families,
   onInvited,
+  initial = { name: "", email: "" },
 }: {
   open: boolean;
   onClose: () => void;
   families: readonly Family[];
   onInvited: (person: Person) => void;
+  /** The name and email the form starts with, such as a contact submission's. */
+  initial?: Readonly<{ name: string; email: string }>;
 }) {
   const [taken, setTaken] = useState<Person | null>(null);
 
@@ -51,8 +54,8 @@ export function InviteAccountModal({
 
   const form = useForm({
     defaultValues: {
-      name: "",
-      email: "",
+      name: initial.name,
+      email: initial.email,
       role: "student",
       familyId: NO_FAMILY,
       message: "",

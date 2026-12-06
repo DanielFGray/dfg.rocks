@@ -62,3 +62,68 @@ test.describe("submissions spam filter", () => {
     await expect(submissions.getByText("Marked Inquiry")).toBeVisible();
   });
 });
+
+test.describe("submission actions", () => {
+  test("a row offers a reply by each method the visitor ticked", async ({ page, testing }) => {
+    await testing.login();
+    await testing.seedSubmission({
+      name: "Texting Parent",
+      email: "test-texting@example.com",
+      phone: "409-555-0100",
+      contact_methods: ["text"],
+    });
+    await loginViaUi(page, "test_admin", "testpassword123");
+    await page.getByTestId("nav-submissions").click();
+
+    const row = page.getByTestId("submission").filter({ hasText: "Texting Parent" });
+    await expect(row.getByRole("link", { name: "Text", exact: true })).toHaveAttribute(
+      "href",
+      /^sms:\+14095550100\?&body=/,
+    );
+    await expect(row.getByRole("link", { name: "Call", exact: true })).toHaveCount(0);
+    await expect(row.getByRole("link", { name: "Reply by email" })).toHaveCount(0);
+  });
+
+  // Gmail drops sms: links, so the email's Text button opens the row with its Text link ready.
+  test("an email's text link opens the row with its Text link focused", async ({
+    page,
+    testing,
+  }) => {
+    await testing.login();
+    const id = await testing.seedSubmission({
+      name: "Linked Texter",
+      email: "test-linked-texter@example.com",
+      phone: "409-555-0100",
+      contact_methods: ["text"],
+    });
+    await loginViaUi(page, "test_admin", "testpassword123");
+    await page.goto(`/submissions?id=${id}&action=text`);
+
+    const row = page.getByTestId("submission").filter({ hasText: "Linked Texter" });
+    await expect(row.getByRole("link", { name: "Text", exact: true })).toBeFocused();
+  });
+
+  // The admin's notification email links here; the invite starts from the submission.
+  test("an email's invite link opens the invite form filled in, and sending it marks the row read", async ({
+    page,
+    testing,
+  }) => {
+    await testing.login();
+    const id = await testing.seedSubmission({
+      name: "Invited Inquirer",
+      email: "test-invited-inquirer@example.com",
+      contact_methods: ["email"],
+    });
+    await loginViaUi(page, "test_admin", "testpassword123");
+    await page.goto(`/submissions?id=${id}&action=invite`);
+
+    const form = page.getByTestId("invite-form");
+    await expect(form.getByLabel("Name")).toHaveValue("Invited Inquirer");
+    await expect(form.getByLabel("Email")).toHaveValue("test-invited-inquirer@example.com");
+    await form.getByRole("button", { name: "Send Invite" }).click();
+
+    await expect(form).toHaveCount(0);
+    const row = page.getByTestId("submission").filter({ hasText: "Invited Inquirer" });
+    await expect(row.getByRole("button", { name: "Mark unread" })).toBeVisible();
+  });
+});

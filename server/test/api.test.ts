@@ -214,6 +214,7 @@ describe("DFG Portal API", () => {
         body: {
           name: "Jane Doe",
           email: "jane@example.com",
+          contact_methods: ["email"],
           instrument: "piano",
           format: "in-person",
           message: "Looking for lessons",
@@ -239,6 +240,7 @@ describe("DFG Portal API", () => {
         body: {
           name: "Bot",
           email: "bot@spam.com",
+          contact_methods: ["email"],
           instrument: "guitar",
           format: "online",
           website: "http://spam.com",
@@ -1189,9 +1191,13 @@ describe("DFG Portal API", () => {
   );
 
   it.effect(
-    "public: the contact form refuses an instrument or format outside the form's options",
+    "public: the contact form refuses an option outside the form's, and a call without a phone",
     Effect.fnUntraced(function* () {
-      const base = { name: "Jane Doe", email: "bad-option@example.com" };
+      const base = {
+        name: "Jane Doe",
+        email: "bad-option@example.com",
+        contact_methods: ["email"],
+      };
       const badInstrument = yield* reqEffect("POST", "/api/contact", {
         body: { ...base, instrument: "kazoo", format: "online" },
       });
@@ -1200,6 +1206,15 @@ describe("DFG Portal API", () => {
         body: { ...base, instrument: "guitar", format: "carrier-pigeon" },
       });
       expect(badFormat.status).toBe(400);
+      const valid = { ...base, instrument: "guitar", format: "online" };
+      const noMethod = yield* reqEffect("POST", "/api/contact", {
+        body: { ...valid, contact_methods: [] },
+      });
+      expect(noMethod.status).toBe(400);
+      const callWithoutPhone = yield* reqEffect("POST", "/api/contact", {
+        body: { ...valid, contact_methods: ["call"], phone: " " },
+      });
+      expect(callWithoutPhone.status).toBe(400);
     }),
   );
 

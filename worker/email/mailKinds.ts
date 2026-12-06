@@ -54,13 +54,24 @@ export const testimonialReminder = mailKind("testimonial_reminder.mjml", {
   testimonialLink: Schema.String,
 });
 
+/**
+ * A new contact submission, for the admin. A reply link is empty when the visitor did not tick
+ * that method, and the template leaves its button out.
+ */
 export const contactSubmission = mailKind("contact_submission.mjml", {
   name: Schema.String,
   email: Schema.String,
   phone: Schema.String,
+  contactMethods: Schema.String,
   instrument: Schema.String,
   format: Schema.String,
   message: Schema.String,
+  replyEmailLink: Schema.String,
+  callLink: Schema.String,
+  textLink: Schema.String,
+  inviteLink: Schema.String,
+  inboxLink: Schema.String,
+  calendarLink: Schema.String,
 });
 
 const kinds = [

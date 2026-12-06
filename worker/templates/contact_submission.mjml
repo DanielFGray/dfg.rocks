@@ -13,6 +13,22 @@
       <mj-class name="small-text" align="center" font-size="13px" font-family="Helvetica" />
       <mj-class name="accent-section" background-color="#1a1a2e" />
       <mj-class name="white-section" background-color="#fff" />
+      <mj-class
+        name="button"
+        font-size="16px"
+        font-family="Helvetica"
+        font-weight="bold"
+        border-radius="10px"
+        inner-padding="12px 24px"
+        padding="6px 25px"
+      />
+      <mj-class name="reply-button" background-color="#1a1a2e" color="#FFF" border="none" />
+      <mj-class
+        name="outline-button"
+        background-color="#fff"
+        color="#1a1a2e"
+        border="2px solid #1a1a2e"
+      />
     </mj-attributes>
   </mj-head>
 
@@ -42,7 +58,35 @@
         <mj-text mj-class="small-text" color="#777" padding-bottom="10px">
           Phone: [[phone]] | Instrument: [[instrument]] | Format: [[format]]
         </mj-text>
+        <mj-text mj-class="small-text" color="#777" padding-bottom="10px">
+          Contact by: [[contactMethods]]
+        </mj-text>
         <mj-text mj-class="text" padding-bottom="20px"> [[message]] </mj-text>
+        <% if (replyEmailLink) { %>
+        <mj-button mj-class="button reply-button" href="[[replyEmailLink]]">
+          Reply by email
+        </mj-button>
+        <% } %>
+        <% if (callLink) { %>
+        <mj-button mj-class="button reply-button" href="[[callLink]]">
+          Call
+        </mj-button>
+        <% } %>
+        <% if (textLink) { %>
+        <mj-button mj-class="button reply-button" href="[[textLink]]">
+          Text
+        </mj-button>
+        <% } %>
+        <mj-button mj-class="button outline-button" href="[[inviteLink]]">
+          Invite to portal
+        </mj-button>
+        <mj-button mj-class="button outline-button" href="[[calendarLink]]">
+          Add trial to calendar
+        </mj-button>
+        <mj-button mj-class="button outline-button" href="[[inboxLink]]">
+          Open in inbox
+        </mj-button>
+        <mj-spacer height="14px" />
       </mj-column>
     </mj-section>
 

@@ -306,6 +306,10 @@ export interface AppPublicBills {
 }
 
 export interface AppPublicContactSubmissions {
+  /**
+   * The ways the visitor agreed to be contacted: email, call, text. Empty for rows saved before the form asked.
+   */
+  contact_methods: Generated<Array<'email' | 'call' | 'text'>>;
   created_at: Generated<Timestamp>;
   email: string;
   format: string;

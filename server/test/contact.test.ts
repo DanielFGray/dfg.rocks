@@ -19,6 +19,7 @@ const runId = Math.random().toString(36).slice(2, 8);
 const submission = (email: string) => ({
   name: "Jane Doe",
   email,
+  contact_methods: ["email" as const],
   instrument: "piano" as const,
   format: "in-person" as const,
   message: "Looking for lessons",
@@ -41,31 +42,27 @@ const savedRow = (email: string) =>
 
 const spamReasonOf = (email: string) =>
   Effect.map(
-    owner.all(
-      Schema.Struct({ spam_reason: Schema.NullOr(Schema.String) }),
-      (k) =>
-        k
-          .selectFrom("app_public.contact_submissions")
-          .select("spam_reason")
-          .where("email", "=", email),
+    owner.all(Schema.Struct({ spam_reason: Schema.NullOr(Schema.String) }), (k) =>
+      k
+        .selectFrom("app_public.contact_submissions")
+        .select("spam_reason")
+        .where("email", "=", email),
     ),
     (rows) => rows.map((row) => row.spam_reason),
   );
 
 const emailJobCount = (email: string) =>
   Effect.map(
-    owner.maybe(
-      Schema.Struct({ count: Schema.Finite }),
-      (k) =>
-        k.selectNoFrom(
-          sql<number>`(
+    owner.maybe(Schema.Struct({ count: Schema.Finite }), (k) =>
+      k.selectNoFrom(
+        sql<number>`(
             select count(*)::int
               from graphile_worker._private_jobs jobs
               join graphile_worker._private_tasks tasks on tasks.id = jobs.task_id
              where tasks.identifier = 'send_email'
                and jobs.payload -> 'variables' ->> 'email' = ${email}
           )`.as("count"),
-        ),
+      ),
     ),
     Option.match({ onNone: () => undefined, onSome: (row) => row.count }),
   );
@@ -127,6 +124,58 @@ describe("contact form", () => {
             location_city: "Houston",
           }),
         );
+      }),
+    );
+
+    it.effect("saves the ways the visitor agreed to be contacted", () =>
+      Effect.gen(function* () {
+        const email = `methods_${runId}@example.com`;
+        const contact = yield* Contact;
+        yield* contact.submitContact(
+          { ...submission(email), phone: "409-555-0100", contact_methods: ["call", "text"] },
+          Option.some("198.51.100.20"),
+        );
+        const rows = yield* owner.all(
+          Schema.Struct({ contact_methods: Schema.Array(Schema.String) }),
+          (k) =>
+            k
+              .selectFrom("app_public.contact_submissions")
+              .select("contact_methods")
+              .where("email", "=", email),
+        );
+        expect(rows).toEqual([{ contact_methods: ["call", "text"] }]);
+      }),
+    );
+
+    it.effect("queues a notification whose links open the saved submission", () =>
+      Effect.gen(function* () {
+        const email = `links_${runId}@example.com`;
+        const contact = yield* Contact;
+        yield* contact.submitContact(
+          { ...submission(email), phone: "409-555-0100", contact_methods: ["call"] },
+          Option.some("198.51.100.20"),
+        );
+        const { id } = yield* owner.one(Schema.Struct({ id: Schema.String }), (k) =>
+          k.selectFrom("app_public.contact_submissions").select("id").where("email", "=", email),
+        );
+        const links = yield* owner.all(
+          Schema.Struct({ callLink: Schema.String, textLink: Schema.String }),
+          (k) =>
+            k.selectNoFrom([
+              sql<string>`(select payload -> 'variables' ->> 'callLink' from graphile_worker._private_jobs
+                            where payload -> 'variables' ->> 'email' = ${email})`.as("callLink"),
+              sql<string>`(select payload -> 'variables' ->> 'textLink' from graphile_worker._private_jobs
+                            where payload -> 'variables' ->> 'email' = ${email})`.as("textLink"),
+            ]),
+        );
+        expect(links).toEqual([
+          {
+            callLink: expect.stringMatching(
+              new RegExp(`^https?://[^/]+/submissions\\?id=${id}&action=call$`),
+            ),
+            textLink: "",
+          },
+        ]);
       }),
     );
 

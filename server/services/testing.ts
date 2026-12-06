@@ -3,6 +3,7 @@ import fs from "fs/promises";
 import { Clock, Effect, Option, Context, Layer, Schema } from "effect";
 import { sql } from "kysely";
 import type { ContentVisibility, LessonStatus, LocationType } from "../../shared/schemas.js";
+import type { ContactMethod } from "../../shared/contactOptions.js";
 import type { SubscriptionPlan } from "../../shared/api/subscriptions.js";
 import { extractNotationTracksFromBytes, resolveAssignedTrackIndex } from "./notationService.js";
 import { Sessions } from "./sessions.js";
@@ -30,9 +31,8 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         ),
 
       createFamily: (values: { slug: string; name: string }) =>
-        owner.one(
-          FamilyColumns,
-          (k) => k.insertInto("app_public.families").values(values).returning(["id", "slug", "name"]),
+        owner.one(FamilyColumns, (k) =>
+          k.insertInto("app_public.families").values(values).returning(["id", "slug", "name"]),
         ),
 
       familyIdBySlug: (slug: string) =>
@@ -73,11 +73,12 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
       }) {
         const name = _name ?? username;
 
-        let userId = Option.getOrNull(
-          yield* owner.maybe(IdColumns, (k) =>
-            k.selectFrom("app_public.users").select("id").where("username", "=", username),
-          ),
-        )?.id ?? null;
+        let userId =
+          Option.getOrNull(
+            yield* owner.maybe(IdColumns, (k) =>
+              k.selectFrom("app_public.users").select("id").where("username", "=", username),
+            ),
+          )?.id ?? null;
 
         if (!userId) {
           const existingByEmail = yield* owner.maybe(IdColumns, (k) =>
@@ -96,12 +97,10 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
           if (Option.isSome(existingByEmail)) {
             userId = existingByEmail.value.id;
           } else {
-            const created = yield* owner.one(
-              IdColumns,
-              (k) =>
-                k
-                  .selectFrom(
-                    sql<{ id: string }>`
+            const created = yield* owner.one(IdColumns, (k) =>
+              k
+                .selectFrom(
+                  sql<{ id: string }>`
                 app_private.really_create_user(
                   ${username}::citext,
                   ${name},
@@ -111,8 +110,8 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
                   ${password}
                 )
               `.as("u"),
-                  )
-                  .select("id"),
+                )
+                .select("id"),
             );
             userId = created.id;
           }
@@ -169,17 +168,29 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
       }),
 
       seedSubmission: Effect.fnUntraced(function* (
-        body: Readonly<{ name: string; email: string; spam_reason?: string }>,
+        body: Readonly<{
+          name: string;
+          email: string;
+          phone?: string;
+          contact_methods?: ReadonlyArray<ContactMethod>;
+          spam_reason?: string;
+        }>,
       ) {
-        yield* owner.exec((k) =>
-          k.insertInto("app_public.contact_submissions").values({
-            name: body.name,
-            email: body.email,
-            instrument: "drums",
-            format: "in-person",
-            spam_reason: body.spam_reason ?? null,
-          }),
+        const row = yield* owner.one(IdColumns, (k) =>
+          k
+            .insertInto("app_public.contact_submissions")
+            .values({
+              name: body.name,
+              email: body.email,
+              phone: body.phone ?? null,
+              contact_methods: [...(body.contact_methods ?? [])],
+              instrument: "drums",
+              format: "in-person",
+              spam_reason: body.spam_reason ?? null,
+            })
+            .returning("id"),
         );
+        return row.id;
       }),
 
       clear: Effect.fnUntraced(function* () {
@@ -215,41 +226,37 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
           ),
         );
 
-        const testMaterialFiles = yield* owner.all(
-          StoredMaterialColumns,
-          (k) =>
-            k
-              .selectFrom("app_public.materials")
-              .select(["id", "storage_backend", "storage_key"])
-              .where((eb) => {
-                const conditions = [
-                  eb("storage_key", "like", "test/%"),
-                  eb("storage_key", "like", "/test/%"),
-                  eb("storage_key", "like", "/tmp/test-%"),
-                  eb("title", "like", "Test:%"),
-                  eb("original_filename", "in", [
-                    "Scale-Patterns.pdf",
-                    "Moonlight-Sonata.pdf",
-                    "Fresh-Upload.pdf",
-                  ]),
-                  eb("title", "in", ["Scale Patterns", "Moonlight Sonata", "Fresh Upload"]),
-                ];
-                if (testUserIds.length > 0) {
-                  conditions.push(eb("uploaded_by", "in", testUserIds));
-                }
-                return eb.or(conditions);
-              }),
+        const testMaterialFiles = yield* owner.all(StoredMaterialColumns, (k) =>
+          k
+            .selectFrom("app_public.materials")
+            .select(["id", "storage_backend", "storage_key"])
+            .where((eb) => {
+              const conditions = [
+                eb("storage_key", "like", "test/%"),
+                eb("storage_key", "like", "/test/%"),
+                eb("storage_key", "like", "/tmp/test-%"),
+                eb("title", "like", "Test:%"),
+                eb("original_filename", "in", [
+                  "Scale-Patterns.pdf",
+                  "Moonlight-Sonata.pdf",
+                  "Fresh-Upload.pdf",
+                ]),
+                eb("title", "in", ["Scale Patterns", "Moonlight Sonata", "Fresh Upload"]),
+              ];
+              if (testUserIds.length > 0) {
+                conditions.push(eb("uploaded_by", "in", testUserIds));
+              }
+              return eb.or(conditions);
+            }),
         );
 
         if (testMaterialFiles.length > 0) {
           yield* owner.exec((k) =>
-            k
-              .deleteFrom("app_public.materials")
-              .where(
-                "id",
-                "in",
-                testMaterialFiles.map((m) => m.id),
-              ),
+            k.deleteFrom("app_public.materials").where(
+              "id",
+              "in",
+              testMaterialFiles.map((m) => m.id),
+            ),
           );
         }
 
@@ -281,17 +288,15 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
           modules?: ReadonlyArray<{ title: string; sort_order?: number }>;
         }>,
       ) {
-        const course = yield* owner.one(
-          SeededCourseColumns,
-          (k) =>
-            k
-              .insertInto("app_public.courses")
-              .values({
-                title: body.title,
-                instrument: body.instrument,
-                description: body.description ?? "",
-              })
-              .returning(["id", "title", "instrument", "description"]),
+        const course = yield* owner.one(SeededCourseColumns, (k) =>
+          k
+            .insertInto("app_public.courses")
+            .values({
+              title: body.title,
+              instrument: body.instrument,
+              description: body.description ?? "",
+            })
+            .returning(["id", "title", "instrument", "description"]),
         );
 
         const mods = body.modules ?? [];
@@ -339,24 +344,22 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
           ? yield* extractNotationTracksFromBytes(bytes, originalFilename)
           : null;
 
-        const material = yield* owner.one(
-          IdColumns,
-          (k) =>
-            k
-              .insertInto("app_public.materials")
-              .values({
-                title: body.title,
-                original_filename: originalFilename,
-                storage_backend: location.storageBackend,
-                storage_key: location.storageKey,
-                content_hash: null,
-                mime_type: body.mime_type ?? "application/pdf",
-                file_size: body.file_size ?? bytes.byteLength,
-                visibility: body.visibility ?? "course",
-                notation_tracks:
-                  notationTracks === null ? null : sql`${JSON.stringify(notationTracks)}::jsonb`,
-              })
-              .returning(["id"]),
+        const material = yield* owner.one(IdColumns, (k) =>
+          k
+            .insertInto("app_public.materials")
+            .values({
+              title: body.title,
+              original_filename: originalFilename,
+              storage_backend: location.storageBackend,
+              storage_key: location.storageKey,
+              content_hash: null,
+              mime_type: body.mime_type ?? "application/pdf",
+              file_size: body.file_size ?? bytes.byteLength,
+              visibility: body.visibility ?? "course",
+              notation_tracks:
+                notationTracks === null ? null : sql`${JSON.stringify(notationTracks)}::jsonb`,
+            })
+            .returning(["id"]),
         );
 
         return material.id;
@@ -368,13 +371,11 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         assignedTrackIndex?: string | null;
       }) {
         const student = yield* queries.userIdByUsername(values.username);
-        const material = yield* owner.one(
-          MaterialNotationColumns,
-          (k) =>
-            k
-              .selectFrom("app_public.materials")
-              .select(["id", "notation_tracks"])
-              .where("title", "=", values.materialTitle),
+        const material = yield* owner.one(MaterialNotationColumns, (k) =>
+          k
+            .selectFrom("app_public.materials")
+            .select(["id", "notation_tracks"])
+            .where("title", "=", values.materialTitle),
         );
         const assignedTrackIndex = yield* resolveAssignedTrackIndex(
           material.notation_tracks,
@@ -401,10 +402,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
       enroll: Effect.fnUntraced(function* (values: { username: string; courseTitle: string }) {
         const student = yield* queries.userIdByUsername(values.username);
         const course = yield* owner.one(IdColumns, (k) =>
-          k
-            .selectFrom("app_public.courses")
-            .select("id")
-            .where("title", "=", values.courseTitle),
+          k.selectFrom("app_public.courses").select("id").where("title", "=", values.courseTitle),
         );
 
         yield* owner.exec((k) =>
@@ -520,19 +518,17 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         }
 
         const code = crypto.randomBytes(7).toString("hex");
-        const invitation = yield* owner.one(
-          IdColumns,
-          (k) =>
-            k
-              .insertInto("app_public.family_invitations")
-              .values({
-                family_id: familyId,
-                email: values.email,
-                code,
-                invited_role: values.invitedRole ?? "parent",
-                ...(values.expiresAt ? { expires_at: values.expiresAt } : {}),
-              })
-              .returning(["id"]),
+        const invitation = yield* owner.one(IdColumns, (k) =>
+          k
+            .insertInto("app_public.family_invitations")
+            .values({
+              family_id: familyId,
+              email: values.email,
+              code,
+              invited_role: values.invitedRole ?? "parent",
+              ...(values.expiresAt ? { expires_at: values.expiresAt } : {}),
+            })
+            .returning(["id"]),
         );
 
         return { invitationId: invitation.id, code };
@@ -555,25 +551,19 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
 
       /** The link the invitation email to this address carries, as the worker would build it. */
       invitationLink: Effect.fnUntraced(function* (email: string) {
-        const row = yield* owner.one(
-          InvitationLinkColumns,
-          (k) =>
-            k
-              .selectFrom("app_public.family_invitations as invitation")
-              .innerJoin(
-                "app_public.user_emails as address",
-                "address.user_id",
-                "invitation.user_id",
-              )
-              .innerJoin(
-                "app_private.user_email_secrets as secret",
-                "secret.user_email_id",
-                "address.id",
-              )
-              .select(["invitation.id", "secret.verification_token as token"])
-              .where("invitation.family_id", "is", null)
-              .where("address.email", "=", sql<string>`${email}::citext`)
-              .where("secret.verification_token", "is not", null),
+        const row = yield* owner.one(InvitationLinkColumns, (k) =>
+          k
+            .selectFrom("app_public.family_invitations as invitation")
+            .innerJoin("app_public.user_emails as address", "address.user_id", "invitation.user_id")
+            .innerJoin(
+              "app_private.user_email_secrets as secret",
+              "secret.user_email_id",
+              "address.id",
+            )
+            .select(["invitation.id", "secret.verification_token as token"])
+            .where("invitation.family_id", "is", null)
+            .where("address.email", "=", sql<string>`${email}::citext`)
+            .where("secret.verification_token", "is not", null),
         );
         return { id: row.id, token: row.token ?? "" };
       }),
