@@ -19,7 +19,7 @@ import {
   LocationType,
 } from "../../shared/schemas.js";
 import { setSessionCookie } from "./raw.js";
-import { FailureBoundary } from "../../shared/api/failureBoundary.js";
+import { FailureBoundary, failureBoundaryErrors } from "../../shared/api/failureBoundary.js";
 import { toHttpError } from "../dbErrors.js";
 import { FailureBoundaryLayer } from "@danielfgray/stompbox/http/server";
 
@@ -224,41 +224,13 @@ export class TestingApiInProductionError extends S.TaggedError<
 >()("TestingApiInProductionError", {}) {}
 
 /**
- * The testing handlers' own refusals answer as the boundary declares them;
- * anything else (a missing row, a failed config read) is a defect for the logs,
- * as the typed contract's boundary answers unexpected failures.
+ * The testing handlers' own refusals answer as the boundary declares them; anything else (a missing
+ * row, a failed config read) is a defect for the logs, which the boundary answers as a 500.
  */
-const expectedTags = new Set([
-  "BadGateway",
-  "BillNotFoundError",
-  "Conflict",
-  "CreditNotFoundError",
-  "CrossPayerError",
-  "DatabaseError",
-  "Denied",
-  "Forbidden",
-  "InternalError",
-  "InvalidOperation",
-  "InvalidStateError",
-  "Locked",
-  "NotFound",
-  "PaymentNotFoundError",
-  "PayloadTooLarge",
-  "RateLimitError",
-  "RefundExceedsPaymentError",
-  "ServiceUnavailable",
-  "TooManyRequests",
-  "Unauthorized",
-  "ValidationError",
-]);
+const boundaryAnswer = S.Union(failureBoundaryErrors);
 const dieUnexpected = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-  Effect.catchIf(
-    effect,
-    (error): error is never => {
-      const tag = (error as { _tag?: unknown })._tag;
-      return typeof tag !== "string" || !expectedTags.has(tag);
-    },
-    (error) => Effect.die(error),
+  Effect.catch(effect, (error) =>
+    S.is(boundaryAnswer)(error) ? Effect.fail(error) : Effect.die(error),
   );
 
 export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (handlers) =>
