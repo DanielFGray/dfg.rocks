@@ -479,7 +479,7 @@ describe("Stripe webhook", () => {
     expect(await subscriptionRow(subscriptionId)).toMatchObject({ status: "canceled" });
   });
 
-  it("answers 502 and records no event when the Stripe retrieve fails, so Stripe retries", async () => {
+  it("answers 500 and records no event when the Stripe retrieve fails, so Stripe retries", async () => {
     const eventId = `evt_${randomUUID()}`;
     const subscriptionId = `sub_${randomUUID()}`;
     stripeAnswers.set(subscriptionId, { status: 500 });
@@ -495,7 +495,7 @@ describe("Stripe webhook", () => {
       ),
     );
 
-    expect(response.status).toBe(502);
+    expect(response.status).toBe(500);
     expect(await recordedEvent(eventId)).toBeUndefined();
     expect(await subscriptionRow(subscriptionId)).toBeUndefined();
   });

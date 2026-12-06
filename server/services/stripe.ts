@@ -94,9 +94,13 @@ export const StripeSubscription = S.Struct({
   }),
 });
 
-/** A Stripe call for a subscription failed for a reason other than the subscription being gone. */
+/**
+ * A Stripe call for a subscription failed for a reason other than the subscription being gone. It is
+ * a defect, not a typed refusal: the boundary logs it with a trace id and answers 500, which is what
+ * the webhook needs so Stripe retries the event.
+ */
 const subscriptionUnavailable = () =>
-  new BadGateway({ message: "Stripe subscription could not be retrieved" });
+  Effect.die(new Error("Stripe subscription could not be retrieved"));
 
 // Each call reads only the settings it uses: the portal needs no price.
 const secretKey = Config.Redacted("STRIPE_SECRET_KEY").pipe(Effect.mapError(notConfigured));
@@ -446,7 +450,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
           http.execute,
           Effect.catch(() =>
             Effect.logWarning("Stripe subscription request failed", { subscription: id }).pipe(
-              Effect.andThen(Effect.fail(subscriptionUnavailable())),
+              Effect.andThen(subscriptionUnavailable()),
             ),
           ),
         );
@@ -466,7 +470,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
           Effect.catch(() =>
             Effect.logWarning("Stripe subscription body did not match", {
               subscription: id,
-            }).pipe(Effect.andThen(Effect.fail(subscriptionUnavailable()))),
+            }).pipe(Effect.andThen(subscriptionUnavailable())),
           ),
         );
         return Option.some(subscription);
