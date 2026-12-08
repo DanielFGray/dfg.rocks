@@ -7,6 +7,7 @@ import { messagesQuery, useSwitchActiveStudent } from "../lib/queries.js";
 import { api } from "../lib/api.js";
 import { resetAuthClientState } from "../lib/authClientState.js";
 import { Button } from "./ui/Button.js";
+import { unreadCount } from "./messages/helpers.js";
 import { Select } from "./ui/Select.js";
 import { Sidebar } from "./ui/Sidebar.js";
 
@@ -74,15 +75,9 @@ export function PortalNav() {
   };
 
   // Realtime invalidates the messages query, so the count follows new and read messages. It counts
-  // the messages to the student the portal shows (a parent's active child) or to the user.
-  const { data: messages } = useQuery({
-    ...messagesQuery(activeStudentId ?? undefined),
-    enabled: Boolean(user),
-  });
-  const readerId = activeStudentId ?? user?.id;
-  const unreadMessages =
-    messages?.filter((message) => message.recipient_id === readerId && !message.is_read)
-      .length ?? 0;
+  // only messages to the signed-in user: those are the ones opening their thread marks read.
+  const { data: messages } = useQuery({ ...messagesQuery(), enabled: Boolean(user) });
+  const unreadMessages = user ? unreadCount(messages ?? [], user.id) : 0;
   const label = (it: (typeof navItems)[number], text: string) =>
     it.id === "nav-messages" && unreadMessages > 0 ? (
       <>

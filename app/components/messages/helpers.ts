@@ -19,7 +19,7 @@ export function groupByPartner(messages: readonly Message[], myId: string): Map<
   return groups;
 }
 
-/** Count unread messages from a specific partner. */
+/** Counts the messages to `myId` that are unread: one conversation's, or all of them. */
 export function unreadCount(thread: readonly Message[], myId: string): number {
   return thread.filter((m) => m.recipient_id === myId && !m.is_read).length;
 }
