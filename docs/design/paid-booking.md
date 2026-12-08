@@ -28,20 +28,22 @@ A home visit (`in_person_teacher_travels`) adds mileage:
 
 ## Deposit
 
-- A pay-per-lesson (`single_booking`) booking takes a flat $20 deposit, whatever the lesson total. Any part of the deposit that the bill does not use becomes credit.
+- A pay-per-lesson (`single_booking`) booking takes a flat $20 deposit (`bookingDepositCents` in `shared/pricing.ts`), whatever the lesson total. Any part of the deposit that the bill does not use becomes credit.
 - Account credit pays the deposit first. When the credit covers it, the booking is confirmed with no payment page. Otherwise Stripe Checkout charges the difference.
 - The deposit takes only payment methods that settle at once (card, Cash App Pay), because the hold below must end in a known state.
-- A monthly-plan (`monthly_prepaid`) booking takes no deposit. When the lesson is longer than the plan's length, the extra minutes, at the prorated rate, go on the completion invoice.
+- A monthly-plan (`monthly_prepaid`) booking takes no deposit and books the lesson at once. When the lesson is longer than the plan's length, the extra minutes, at the prorated rate, go on the completion invoice.
 
 ### The hold
 
-Booking a paid slot creates a lesson in a pending state and a Checkout Session that expires after 30 minutes (Stripe's minimum). A database rule refuses any two overlapping lessons that are pending or scheduled, so two people cannot pay for one time and a pending lesson blocks its slot. Available slots subtract pending and scheduled lessons as well as calendar events.
+A booking that needs a deposit writes a row in `app_public.booking_holds`, not a lesson. No lesson list, bill or calendar event shows an unpaid booking. The hold keeps its slot for 31 minutes; the service then creates a Checkout Session that expires at the same time (Stripe's shortest is 30 minutes from creation) and carries the hold id in its metadata.
 
-- `checkout.session.completed` with `payment_status=paid` confirms the lesson: it becomes scheduled, the deposit is recorded, and a job writes the calendar event.
-- `checkout.session.expired` releases the hold: the pending lesson is removed.
-- A payment that arrives for a lesson no longer pending becomes credit for the payer.
+- `app_public.booking_slot_is_free` checks a slot against scheduled lessons and live holds of every student. It takes a transaction-scoped advisory lock first, so two bookings of one slot run one after the other and the second sees the first. A database constraint cannot do this job: staff may book overlapping lessons, and older data may hold overlaps.
+- Available slots subtract `app_public.booked_times` (scheduled lessons and live holds) as well as calendar events, because a hold has no event and a new lesson's event is written by a job after commit.
+- `checkout.session.completed` with `payment_status=paid` calls `app_private.confirm_booking_hold`: it removes the hold and writes the scheduled lesson, its held deposit (with the Stripe payment intent) and its bill, in one transaction. A job then writes the calendar event. The lesson is written even when staff booked the same time during the hold, because the payer has paid for it.
+- `checkout.session.expired` removes the hold. A hold past `expires_at` frees its slot at once, whether or not the event has arrived.
+- A payment for a hold that is already gone (a redelivered event) changes nothing.
 
-No Stripe, OpenRouteService or Google Calendar call runs inside a visitor transaction. The service creates the Checkout Session after the pending lesson commits, and a job writes calendar events.
+No Stripe, OpenRouteService or Google Calendar call runs inside a visitor transaction. The service creates the Checkout Session after the hold commits, and removes the hold when Stripe refuses the session.
 
 ## Cancel and reschedule
 

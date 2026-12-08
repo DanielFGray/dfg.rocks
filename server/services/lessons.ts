@@ -5,7 +5,7 @@ import { BillingModel, LessonStatus, LocationType } from "../../shared/schemas.j
 import { visitorDb } from "@danielfgray/stompbox/visitor";
 import type { DB } from "../../generated/db.js";
 import { settleSingleBookingCancellation, singleBookingObligation } from "./singleBookingBills.js";
-import { calculateDepositAmount } from "./billingCalculation.js";
+import { bookingDepositCents } from "../../shared/pricing.js";
 import { LessonPolicy } from "./lessonPolicy.js";
 import { Conflict, NotFound } from "@danielfgray/stompbox/http";
 import { Denied } from "../../shared/api/errors.js";
@@ -173,12 +173,21 @@ const RescheduleExistingRow = Schema.Struct({
   status: LessonStatus,
 });
 
-const PreflightRow = Schema.Struct({
-  overlap_count: Schema.Finite,
-  rate_cents: Schema.NullOr(Schema.Finite),
-  lesson_duration_minutes: Schema.NullOr(Schema.Finite),
-  billing_model: Schema.NullOr(BillingModel),
+const BookingRateRow = Schema.Struct({ billing_model: BillingModel });
+
+const SlotFreeRow = Schema.Struct({ free: Schema.Boolean });
+
+const BookingHoldRow = Schema.Struct({
+  id: Schema.String,
+  deposit_cents: Schema.Finite,
+  expires_at: Schema.Date,
 });
+
+/**
+ * How long a booking holds its slot while the deposit is paid. Stripe's shortest Checkout Session
+ * is 30 minutes from its creation; the session is created just after the hold and expires with it.
+ */
+const holdMinutes = 31;
 
 export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
   make: Effect.gen(function* () {
@@ -803,7 +812,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
           yield* visitor.exec((k) =>
             k.insertInto("app_public.lesson_deposits").values({
               lesson_id: row.id,
-              amount_cents: calculateDepositAmount(row.rate_cents),
+              amount_cents: bookingDepositCents,
               status: "held",
             }),
           );
@@ -821,67 +830,62 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         );
       }),
 
+      /**
+       * Books a slot for a student. A pay-per-lesson rate needs a deposit, so the slot is held
+       * (Held) until Stripe confirms the payment and the webhook writes the lesson; any other rate
+       * books the lesson at once (Booked). The slot check locks booking for the transaction, so a
+       * concurrent booking of an overlapping slot waits and then sees this one.
+       */
       bookLesson: Effect.fn("bookLesson")(function* (values: {
         userId: string;
         scheduledAt: Date;
         durationMinutes: number;
-        locationType:
-          | "in_person_teacher_travels"
-          | "in_person_student_travels"
-          | "studio"
-          | "online";
+        locationType: LocationType;
       }) {
-        const slotEnd = new Date(values.scheduledAt.getTime() + values.durationMinutes * 60000);
-
-        const preflight = yield* visitor.one(PreflightRow, (k) =>
+        const rate = yield* visitor.maybe(BookingRateRow, (k) =>
           k
-            .with("ol", (qb) =>
-              qb
-                .selectFrom("app_public.lessons")
-                .select((eb) => eb.fn.countAll<number>().as("overlap_count"))
-                .where("status", "=", "scheduled")
-                .where("scheduled_at", "<", slotEnd)
-                .where(
-                  sql`scheduled_at + (duration_minutes || ' minutes')::interval`,
-                  ">",
-                  values.scheduledAt,
-                ),
-            )
-            .with("rate", (qb) =>
-              qb
-                .selectFrom("app_public.student_rates")
-                .select(["rate_cents", "lesson_duration_minutes", "billing_model"])
-                .where("student_id", "=", values.userId)
-                .where("location_type", "=", values.locationType),
-            )
-            .selectFrom("ol")
-            .select((eb) => [
-              "ol.overlap_count",
-              eb.selectFrom("rate").select("rate_cents").as("rate_cents"),
-              eb.selectFrom("rate").select("lesson_duration_minutes").as("lesson_duration_minutes"),
-              eb.selectFrom("rate").select("billing_model").as("billing_model"),
-            ]),
+            .selectFrom("app_public.student_rates")
+            .select(["billing_model"])
+            .where("student_id", "=", values.userId)
+            .where("location_type", "=", values.locationType),
         );
-
-        if (preflight.overlap_count > 0) {
-          return yield* new Denied({ message: "This time slot is no longer available" });
-        }
-
-        if (
-          preflight.rate_cents == null ||
-          preflight.lesson_duration_minutes == null ||
-          preflight.billing_model == null
-        ) {
+        if (Option.isNone(rate)) {
           return yield* new NotFound({
             message: "No rate configured for this location type. Please contact your teacher.",
           });
         }
 
-        const rate = {
-          rate_cents: preflight.rate_cents,
-          lesson_duration_minutes: preflight.lesson_duration_minutes,
-          billing_model: preflight.billing_model,
-        };
+        const slot = yield* visitor.one(SlotFreeRow, (k) =>
+          k.selectNoFrom((eb) =>
+            eb
+              .fn<boolean>("app_public.booking_slot_is_free", [
+                eb.val(values.scheduledAt),
+                eb.val(values.durationMinutes),
+              ])
+              .as("free"),
+          ),
+        );
+        if (!slot.free) {
+          return yield* new Denied({ message: "This time slot is no longer available" });
+        }
+
+        if (rate.value.billing_model === "single_booking") {
+          const now = yield* Clock.currentTimeMillis;
+          const hold = yield* visitor.one(BookingHoldRow, (k) =>
+            k
+              .insertInto("app_public.booking_holds")
+              .values({
+                student_id: values.userId,
+                scheduled_at: values.scheduledAt,
+                duration_minutes: values.durationMinutes,
+                location_type: values.locationType,
+                deposit_cents: bookingDepositCents,
+                expires_at: new Date(now + holdMinutes * 60_000),
+              })
+              .returning(["id", "deposit_cents", "expires_at"]),
+          );
+          return { _tag: "Held", hold } as const;
+        }
 
         const lesson = yield* visitor.one(MyLessonRow, (k) =>
           k
@@ -895,19 +899,14 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
             })
             .returning(myLessonColumns),
         );
+        return { _tag: "Booked", lesson } as const;
+      }),
 
-        if (rate.billing_model === "single_booking") {
-          yield* visitor.exec((k) =>
-            k.insertInto("app_public.lesson_deposits").values({
-              lesson_id: lesson.id,
-              amount_cents: calculateDepositAmount(rate.rate_cents),
-              status: "held",
-            }),
-          );
-          yield* visitor.exec((k) => singleBookingObligation(k, lesson.id));
-        }
-
-        return lesson;
+      /** Removes a hold whose Checkout Session could not be created, so its slot frees at once. */
+      releaseHold: Effect.fn("releaseHold")(function* (holdId: string) {
+        yield* visitor.exec((k) =>
+          k.deleteFrom("app_public.booking_holds").where("id", "=", holdId),
+        );
       }),
     };
   }),

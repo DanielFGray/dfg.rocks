@@ -12,6 +12,7 @@ import { Config, Effect, Layer, Schema as S } from "effect";
 import { ContactMethod } from "../../shared/contactOptions.js";
 import { SubscriptionPlan } from "../../shared/api/subscriptions.js";
 import { Testing } from "../services/testing.js";
+import { StripeWebhook } from "../services/stripeWebhook.js";
 import {
   BillingModel,
   BooleanFromString,
@@ -225,6 +226,11 @@ export const testingGroup = HttpApiGroup.make("testing")
     }),
   )
   .add(HttpApiEndpoint.get("connectCalendar", "/testing/connect-calendar", {}))
+  .add(
+    HttpApiEndpoint.get("payBookingDeposit", "/testing/pay-booking-deposit", {
+      query: S.Struct({ username: S.String }),
+    }),
+  )
   .add(
     HttpApiEndpoint.get("seedRate", "/testing/seed-rate", {
       query: TestingSeedRateQuery,
@@ -457,6 +463,17 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
       "connectCalendar",
       Effect.fnUntraced(function* () {
         yield* Testing.use((testingService) => testingService.connectCalendar());
+        return HttpServerResponse.jsonUnsafe({ success: true });
+      }, dieUnexpected),
+    )
+    .handle(
+      "payBookingDeposit",
+      Effect.fnUntraced(function* ({ query }) {
+        // Through the real webhook, as Stripe would deliver the paid Checkout Session.
+        const event = yield* Testing.use((testingService) =>
+          testingService.paidDepositEvent(query.username),
+        );
+        yield* StripeWebhook.use((webhook) => webhook.receive(event.body, event.signature));
         return HttpServerResponse.jsonUnsafe({ success: true });
       }, dieUnexpected),
     )

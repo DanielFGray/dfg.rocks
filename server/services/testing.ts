@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import fs from "fs/promises";
-import { Clock, Effect, Option, Context, Layer, Schema } from "effect";
+import { Clock, Config, Effect, Option, Context, Layer, Redacted, Schema } from "effect";
 import { sql } from "kysely";
 import type {
   BillingModel,
@@ -230,6 +230,44 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         );
       }),
 
+      /**
+       * The signed Stripe event that a paid deposit sends for the account's newest booking hold,
+       * for the caller to pass to the webhook. Signed with STRIPE_WEBHOOK_SECRET as Stripe signs.
+       */
+      paidDepositEvent: Effect.fnUntraced(function* (username: string) {
+        const payer = yield* queries.userIdByUsername(username);
+        const hold = yield* owner.one(IdColumns, (k) =>
+          k
+            .selectFrom("app_public.booking_holds")
+            .select("id")
+            .where("booked_by", "=", payer.id)
+            .orderBy("created_at", "desc")
+            .limit(1),
+        );
+        const secret = yield* Config.Redacted("STRIPE_WEBHOOK_SECRET");
+        const body = JSON.stringify({
+          id: `evt_test_${crypto.randomUUID()}`,
+          type: "checkout.session.completed",
+          data: {
+            object: {
+              id: `cs_test_${hold.id}`,
+              payment_status: "paid",
+              payment_intent: `pi_test_${hold.id}`,
+              metadata: { booking_hold_id: hold.id },
+            },
+          },
+        });
+        const timestamp = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+        const signature = crypto
+          .createHmac("sha256", Redacted.value(secret))
+          .update(`${timestamp}.${body}`)
+          .digest("hex");
+        return {
+          body: new TextEncoder().encode(body),
+          signature: `t=${timestamp},v1=${signature}`,
+        };
+      }),
+
       seedRate: Effect.fnUntraced(function* (values: {
         username: string;
         locationType: LocationType;
@@ -334,6 +372,48 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
           );
         }
 
+        // Ledger rows restrict deleting the users they name, so test payers' money goes first.
+        if (testUserIds.length > 0) {
+          const idsOf = (
+            table: "app_public.bills" | "app_public.credits" | "app_public.payments",
+          ) =>
+            owner
+              .all(IdColumns, (k) =>
+                k.selectFrom(table).select("id").where("payer_id", "in", testUserIds),
+              )
+              .pipe(Effect.map((rows) => rows.map((row) => row.id)));
+          const bills = yield* idsOf("app_public.bills");
+          const credits = yield* idsOf("app_public.credits");
+          const payments = yield* idsOf("app_public.payments");
+          if (credits.length > 0) {
+            yield* owner.exec((k) =>
+              k.deleteFrom("app_public.credit_applications").where("credit_id", "in", credits),
+            );
+          }
+          if (bills.length > 0) {
+            yield* owner.exec((k) =>
+              k.deleteFrom("app_public.credit_applications").where("bill_id", "in", bills),
+            );
+            yield* owner.exec((k) =>
+              k.deleteFrom("app_public.bill_adjustments").where("bill_id", "in", bills),
+            );
+            yield* owner.exec((k) =>
+              k.deleteFrom("app_public.payment_allocations").where("bill_id", "in", bills),
+            );
+          }
+          if (payments.length > 0) {
+            yield* owner.exec((k) =>
+              k.deleteFrom("app_public.refunds").where("payment_id", "in", payments),
+            );
+          }
+          for (const table of [
+            "app_public.credits",
+            "app_public.payments",
+            "app_public.bills",
+          ] as const) {
+            yield* owner.exec((k) => k.deleteFrom(table).where("payer_id", "in", testUserIds));
+          }
+        }
         yield* owner.exec((k) =>
           k.deleteFrom("app_public.users").where("username", "like", "test_%"),
         );

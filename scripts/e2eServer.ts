@@ -14,6 +14,8 @@ const childEnv: NodeJS.ProcessEnv = {
   // Stripe is faked in NODE_ENV=test (server/services/stripeFake.ts). The key only has to be set;
   // no request reaches Stripe.
   STRIPE_SECRET_KEY: "sk_test_e2e_fake",
+  // The testing API signs the webhook events it sends (pay-booking-deposit) with this secret.
+  STRIPE_WEBHOOK_SECRET: "whsec_e2e_fake",
   // Google Calendar is faked too (server/services/googleCalendarFake.ts); the token refresh needs
   // client credentials to be set, and the fake accepts any.
   GOOGLE_CALENDAR_CLIENT_ID: "e2e-fake-client",

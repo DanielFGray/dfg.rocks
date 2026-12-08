@@ -1,12 +1,12 @@
-import { expect, it, vi } from "@effect/vitest";
-import { Effect, Layer, Schema } from "effect";
+import { expect, it } from "@effect/vitest";
+import { Effect, Layer } from "effect";
 import { applicationLayer } from "../runtime.js";
 import { Worker } from "../../worker/worker.js";
-import { sql } from "kysely";
 import { ownerDb } from "@danielfgray/stompbox/visitor";
 import type { DB } from "../../generated/db.js";
-import { handleApiRequest } from "./apiHandler.js";
-import { Sessions } from "../services/sessions.js";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import { GoogleCalendar } from "../services/googleCalendar.js";
 
 const owner = ownerDb<DB>();
 
@@ -14,7 +14,6 @@ const owner = ownerDb<DB>();
 const testServices = applicationLayer.pipe(
   Layer.provideMerge(Layer.succeed(Worker, { isRunning: Effect.succeed(true) })),
 );
-const IdRow = Schema.Struct({ id: Schema.String });
 
 // The calendar settings the service reads before it calls Google: a refresh token that marks the
 // calendar as connected, and a cached access token, so no refresh request is made.
@@ -37,69 +36,46 @@ const writeCalendarSettings = Effect.forEach(calendarSettings, ([key, value]) =>
 );
 
 const clearCalendarSettings = owner.exec((k) =>
-  k
-    .deleteFrom("app_private.admin_settings")
-    .where(
-      "key",
-      "in",
-      calendarSettings.map(([key]) => key),
-    ),
+  k.deleteFrom("app_private.admin_settings").where(
+    "key",
+    "in",
+    calendarSettings.map(([key]) => key),
+  ),
 );
 
-it.layer(testServices)("GET /api/available-slots", (test) => {
-  test.effect("answers a Google 500 as a 502 whose body holds no Google text", () =>
-    Effect.gen(function* () {
-      const runId = Math.random().toString(36).slice(2, 8);
-      const created = yield* owner.one(
-        IdRow,
-        (k) =>
-          k
-            .selectFrom(
-              sql<{ id: string }>`
-                app_private.really_create_user(
-                  ${`slots_user_${runId}`}::citext,
-                  'Slots User',
-                  null,
-                  true,
-                  ${`slots_user_${runId}@test.dfg.rocks`}::citext,
-                  'slots-password'
-                )`.as("u"),
-            )
-            .select("id"),
-      );
-      const sessions = yield* Sessions;
-      const { token } = yield* sessions.createSession(created.id);
+// Google answering every call with a 500 whose body holds text the service must not pass on.
+const failingGoogle = Layer.succeed(
+  HttpClient.HttpClient,
+  HttpClient.make((request) =>
+    Effect.succeed(
+      HttpClientResponse.fromWeb(
+        request,
+        new Response("internal detail from google", { status: 500 }),
+      ),
+    ),
+  ),
+);
 
+it.layer(testServices)("available slots", (test) => {
+  test.effect("turns a Google 500 into a BadGateway that holds no Google text", () =>
+    Effect.gen(function* () {
       yield* Effect.acquireRelease(writeCalendarSettings, () =>
         clearCalendarSettings.pipe(Effect.orDie),
       );
-      yield* Effect.acquireRelease(
-        Effect.sync(() =>
-          vi
-            .spyOn(globalThis, "fetch")
-            .mockImplementation(
-              async () => new Response("internal detail from google", { status: 500 }),
-            ),
-        ),
-        (spy) => Effect.sync(() => spy.mockRestore()),
+      const calendar = yield* GoogleCalendar.pipe(
+        Effect.provide(GoogleCalendar.layerWithHttp(failingGoogle)),
       );
 
-      const response = yield* Effect.promise(() =>
-        handleApiRequest(
-          new Request("http://dfg.test/api/available-slots?date=2026-07-14", {
-            headers: { cookie: `session=${token}`, "x-requested-with": "dfg" },
-          }),
-        ),
+      const error = yield* Effect.flip(
+        calendar.getAvailableSlots({ date: "2026-07-14", days: 7, duration: 60 }),
       );
 
-      expect(response.status).toBe(502);
-      const body = yield* Effect.promise(() => response.text());
-      expect(body).not.toContain("internal detail from google");
-      expect(JSON.parse(body)).toEqual({
+      expect(error).toMatchObject({
         _tag: "BadGateway",
         message: "Google Calendar request failed",
         upstreamStatus: 500,
       });
+      expect(JSON.stringify(error)).not.toContain("internal detail from google");
     }).pipe(Effect.scoped),
   );
 });

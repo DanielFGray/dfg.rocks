@@ -7,6 +7,7 @@ import {
 } from "arctic";
 import { Config, Duration, Effect, Option, Context, Layer, Redacted } from "effect";
 import * as S from "effect/Schema";
+import { sql } from "kysely";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpBody from "effect/http/HttpBody";
 import { OwnerPool } from "../pools.js";
@@ -72,6 +73,9 @@ const GcalEventListSchema = S.Struct({
   nextPageToken: S.optional(S.String),
   nextSyncToken: S.optional(S.String),
 });
+
+const BookedTimeRow = S.Struct({ starts_at: S.Date, ends_at: S.Date });
+type BookedTime = typeof BookedTimeRow.Type;
 
 const RefreshTokenResponseSchema = S.Struct({
   access_token: S.String,
@@ -590,10 +594,24 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
         const endDate = new Date(startDate);
         endDate.setDate(endDate.getDate() + params.days);
         const events = yield* listEventsEffect(startDate.toISOString(), endDate.toISOString());
+        // Lessons and deposit holds take their times before (or without) a calendar event: the
+        // worker writes a lesson's event after it commits, and a hold has none.
+        const booked = yield* owner.all(BookedTimeRow, (k) =>
+          k
+            .selectFrom(
+              sql<BookedTime>`app_public.booked_times(${startDate}, ${endDate})`.as("booked"),
+            )
+            .select(["booked.starts_at", "booked.ends_at"]),
+        );
+        const busy: GcalEvent[] = booked.map((time, index) => ({
+          id: `booked-${index}`,
+          start: { dateTime: time.starts_at.toISOString() },
+          end: { dateTime: time.ends_at.toISOString() },
+        }));
         return {
           _tag: "Slots",
           slots: computeAvailableSlots(
-            events,
+            [...events, ...busy],
             params.date,
             params.days,
             params.duration,
@@ -659,8 +677,12 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
   }),
 }) {
   static readonly layer = Layer.effect(this, this.make);
+  /**
+   * The same service over another HTTP client. It builds its own service rather than reuse `layer`,
+   * which a memo map may already hold on another client.
+   */
   static readonly layerWithHttp = <R>(client: Layer.Layer<HttpClient.HttpClient, never, R>) =>
-    this.layer.pipe(Layer.provide(client));
+    Layer.effect(this, this.make).pipe(Layer.provide(client));
 
   // Sync helpers — no I/O needed
   static getAuthCookieName(): string {

@@ -149,7 +149,12 @@ function BookLessonPage() {
           },
         }),
       ),
-    onSuccess: () => {
+    onSuccess: (booking) => {
+      if (booking._tag === "PayDeposit") {
+        // Stripe's hosted page collects the deposit; the lesson appears once Stripe confirms it.
+        window.location.assign(booking.checkout_url);
+        return;
+      }
       void router.invalidate();
       setBookingSlot(null);
       navigate({ to: "/my-lessons" });

@@ -95,12 +95,21 @@ it.layer(services)("lesson calendar queue", (test) => {
             lessonId: fixture.lesson.id,
             scheduledAt: fixture.nextTime,
           }),
-          book: service.bookLesson({
-            userId: fixture.studentId,
-            scheduledAt: fixture.nextTime,
-            durationMinutes: 60,
-            locationType: "online",
-          }),
+          // The fixture's rate is monthly prepaid, so the booking needs no deposit and books at once.
+          book: service
+            .bookLesson({
+              userId: fixture.studentId,
+              scheduledAt: fixture.nextTime,
+              durationMinutes: 60,
+              locationType: "online",
+            })
+            .pipe(
+              Effect.flatMap((booking) =>
+                booking._tag === "Booked"
+                  ? Effect.succeed(booking.lesson)
+                  : Effect.die("a monthly-prepaid booking needs no deposit"),
+              ),
+            ),
         };
         const lesson = yield* mutations[method].pipe(
           withAuthContext(fixture.sessionId),

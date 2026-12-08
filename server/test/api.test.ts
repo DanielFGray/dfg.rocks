@@ -1465,7 +1465,21 @@ describe("DFG Portal API", () => {
         },
       });
       expect(bookingResponse.status).toBe(200);
-      const booking = yield* resJson(bookingResponse);
+      // A pay-per-lesson booking holds the slot and sends the payer to Checkout for the deposit.
+      expect((yield* resJson(bookingResponse))._tag).toBe("PayDeposit");
+      const hold = yield* Effect.tryPromise(() =>
+        testDb.query(
+          `select id from app_public.booking_holds
+            where student_id = $1 and scheduled_at = '2027-01-12T22:30:00.000Z'`,
+          [studentId],
+        ),
+      );
+      // The Stripe webhook confirms the paid hold; the lesson, its deposit and its bill follow.
+      const confirmed = yield* Effect.tryPromise(() =>
+        testDb.query(`select app_private.confirm_booking_hold($1, 'pi_api_test') as lesson_id`, [
+          hold.rows[0].id,
+        ]),
+      );
       const obligation = yield* Effect.tryPromise(() =>
         testDb.query(
           `select b.payer_id, b.status, b.total_cents, bli.line_type, d.amount_cents, d.status as deposit_status
@@ -1473,7 +1487,7 @@ describe("DFG Portal API", () => {
              join app_public.bills b on b.id = bli.bill_id
              join app_public.lesson_deposits d on d.lesson_id = bli.lesson_id
             where bli.lesson_id = $1`,
-          [booking.id],
+          [confirmed.rows[0].lesson_id],
         ),
       );
       expect(obligation.rows).toEqual([
@@ -1482,7 +1496,7 @@ describe("DFG Portal API", () => {
           status: "issued",
           total_cents: 12000,
           line_type: "single_booking",
-          amount_cents: 4000,
+          amount_cents: 2000,
           deposit_status: "held",
         },
       ]);

@@ -5,6 +5,7 @@ import { Contract } from "../../shared/httpApi.js";
 import { CurrentSession } from "../../shared/api/guards.js";
 import { serializeLesson, serializeLessonNote } from "../../shared/responseMappers.js";
 import { Lessons } from "../services/lessons.js";
+import { Stripe } from "../services/stripe.js";
 import { GoogleCalendar } from "../services/googleCalendar.js";
 import { resolveEffectiveStudent } from "../services/sessions.js";
 import { LessonPolicy } from "../services/lessonPolicy.js";
@@ -131,17 +132,33 @@ export const LessonsApiGroupLive = HttpApiBuilder.group(Contract, "lessons", (ha
         const auth = yield* CurrentSession;
         const effective = resolveEffectiveStudent(auth);
         const studentId = payload.student_id ?? effective.studentId;
-        const lesson = yield* Lessons.use((lessonService) =>
-          lessonService
-            .bookLesson({
-              userId: studentId,
-              scheduledAt: payload.scheduled_at,
-              durationMinutes: payload.duration_minutes,
-              locationType: payload.location_type,
-            })
-            .pipe(withAuthContext(auth.session.id)),
+        const lessons = yield* Lessons;
+        const booking = yield* lessons
+          .bookLesson({
+            userId: studentId,
+            scheduledAt: payload.scheduled_at,
+            durationMinutes: payload.duration_minutes,
+            locationType: payload.location_type,
+          })
+          .pipe(withAuthContext(auth.session.id));
+        if (booking._tag === "Booked") {
+          return { _tag: "Booked", lesson: serializeLesson(booking.lesson) } as const;
+        }
+        // The hold has committed; Stripe is called outside the visitor transaction. A failed call
+        // releases the hold, so the slot does not stay blocked for half an hour.
+        const checkoutUrl = yield* Stripe.use((stripe) =>
+          stripe.createDepositCheckout({
+            holdId: booking.hold.id,
+            payerId: auth.user.id,
+            amountCents: booking.hold.deposit_cents,
+            expiresAt: booking.hold.expires_at,
+          }),
+        ).pipe(
+          Effect.tapError(() =>
+            lessons.releaseHold(booking.hold.id).pipe(withAuthContext(auth.session.id)),
+          ),
         );
-        return serializeLesson(lesson);
+        return { _tag: "PayDeposit", checkout_url: checkoutUrl } as const;
       }),
     ),
 );

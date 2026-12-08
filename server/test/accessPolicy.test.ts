@@ -277,6 +277,8 @@ describe("access policy for signed-in accounts", () => {
     expect(executable.rows.map((r) => r.fn)).toEqual([
       "app_public.accept_invitation_to_family(uuid,text)",
       "app_public.add_my_child(text,jsonb)",
+      "app_public.booked_times(timestamp with time zone,timestamp with time zone)",
+      "app_public.booking_slot_is_free(timestamp with time zone,integer)",
       "app_public.can_book_for_family_student(uuid)",
       "app_public.can_read_course(uuid,uuid)",
       "app_public.change_password(text,text)",

@@ -305,6 +305,24 @@ export interface AppPublicBills {
   voided_at: Timestamp | null;
 }
 
+export interface AppPublicBookingHolds {
+  /**
+   * The account that booked and pays: the student, or a parent booking for a child.
+   */
+  booked_by: Generated<string>;
+  created_at: Generated<Timestamp>;
+  deposit_cents: number;
+  duration_minutes: number;
+  /**
+   * When the slot is released. The Checkout Session that collects the deposit expires at the same time, so no payment can arrive for a released hold.
+   */
+  expires_at: Timestamp;
+  id: Generated<string>;
+  location_type: AppPublicLocationType;
+  scheduled_at: Timestamp;
+  student_id: string;
+}
+
 export interface AppPublicContactSubmissions {
   /**
    * The ways the visitor agreed to be contacted: email, call, text. Empty for rows saved before the form asked.
@@ -485,6 +503,7 @@ export interface AppPublicLessonDeposits {
    * Lifecycle: held -> refunded | captured.
    */
   status: Generated<AppPublicDepositStatus>;
+  stripe_payment_intent_id: string | null;
   updated_at: Generated<Timestamp>;
 }
 
@@ -1073,6 +1092,7 @@ export interface DB {
   "app_public.bill_line_items": AppPublicBillLineItems;
   "app_public.bill_notifications": AppPublicBillNotifications;
   "app_public.bills": AppPublicBills;
+  "app_public.booking_holds": AppPublicBookingHolds;
   "app_public.contact_submissions": AppPublicContactSubmissions;
   "app_public.courses": AppPublicCourses;
   "app_public.credit_applications": AppPublicCreditApplications;

@@ -1,5 +1,3 @@
-import type { BillingModel } from "../../shared/schemas.js";
-
 // -- Type exports --
 
 export type LineCategory = "tuition" | "fees";
@@ -48,17 +46,6 @@ export interface PaymentAllocation {
   billId: string;
   amountCents: number;
 }
-
-export interface SingleBookingDepositOutcome {
-  billingModel: "single_booking";
-  depositCents: number;
-}
-
-export interface MonthlyPrepaidOutcome {
-  billingModel: "monthly_prepaid";
-}
-
-export type BookingOutcome = SingleBookingDepositOutcome | MonthlyPrepaidOutcome;
 
 // -- Cent validation --
 
@@ -214,29 +201,6 @@ export function selectEffectiveRate(
   );
 
   return applicable[0];
-}
-
-// -- Single-booking / deposit outcomes --
-
-export function calculateDepositAmount(rateCents: number, denominator = 3): number {
-  assertPositiveCents(rateCents, "rateCents");
-  if (!Number.isInteger(denominator) || denominator <= 0) {
-    throw new Error("deposit denominator must be a positive integer");
-  }
-  return Math.ceil(rateCents / denominator);
-}
-
-export function resolveBookingOutcome(
-  billingModel: BillingModel,
-  rateCents: number,
-): BookingOutcome {
-  if (billingModel === "monthly_prepaid") {
-    return { billingModel: "monthly_prepaid" };
-  }
-  return {
-    billingModel: "single_booking",
-    depositCents: calculateDepositAmount(rateCents),
-  };
 }
 
 // -- Oldest-first payment allocation --

@@ -54,3 +54,9 @@ export interface PromotionCodeDeclaration {
 }
 
 export const promotionCodes: ReadonlyArray<PromotionCodeDeclaration> = [];
+
+/**
+ * The deposit a pay-per-lesson booking pays through Stripe, whatever the lesson costs. It counts
+ * toward the lesson's bill; any part the bill does not use becomes credit.
+ */
+export const bookingDepositCents = 2000;

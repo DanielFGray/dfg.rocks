@@ -80,6 +80,8 @@ type TestingApi = {
   }): Promise<void>;
   /** Connects the server's in-memory calendar with no events, so booking shows slots. */
   connectCalendar(): Promise<void>;
+  /** Sends the webhook a paid Checkout event for this account's newest booking hold. */
+  payBookingDeposit(username: string): Promise<void>;
   seedRate(data: {
     username: string;
     location_type: string;
@@ -349,6 +351,10 @@ export const test = base.extend<{
 
       async connectCalendar() {
         await get("connect-calendar");
+      },
+
+      async payBookingDeposit(username) {
+        await get("pay-booking-deposit", { username });
       },
 
       async seedRate(data) {

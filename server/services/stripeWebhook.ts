@@ -37,6 +37,25 @@ const SubscriptionEvent = S.Struct({
   data: S.Struct({ object: StripeSubscription }),
 });
 
+// The Checkout events the webhook applies to bookings: a paid session confirms its hold, and an
+// expired one releases it. Sessions without a booking_hold_id (subscriptions) are only recorded.
+const CheckoutEventType = S.Literals(["checkout.session.completed", "checkout.session.expired"]);
+
+const CheckoutEvent = S.Struct({
+  id: S.String,
+  type: CheckoutEventType,
+  data: S.Struct({
+    object: S.Struct({
+      id: S.String,
+      // Only a booking deposit's session needs these; a subscription's session is only recorded.
+      payment_status: S.optional(S.String),
+      payment_intent: S.optional(S.NullOr(S.String)),
+      metadata: S.optional(S.NullOr(S.Record(S.String, S.String))),
+    }),
+  }),
+});
+type CheckoutEvent = typeof CheckoutEvent.Type;
+
 // Every event has an id and a type. The type decides whether the full event is decoded.
 const Envelope = S.Struct({ id: S.String, type: S.String });
 
@@ -219,6 +238,44 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
       });
     });
 
+    /**
+     * A paid deposit turns its hold into a lesson; an expired session releases the hold. Both are
+     * idempotent: a hold that is already gone changes nothing.
+     */
+    const applyBookingCheckout = Effect.fnUntraced(function* (event: CheckoutEvent) {
+      const session = event.data.object;
+      const holdId = session.metadata?.booking_hold_id;
+      if (holdId === undefined) return;
+      if (event.type === "checkout.session.expired") {
+        yield* owner.exec((k) => k.deleteFrom("app_public.booking_holds").where("id", "=", holdId));
+        return;
+      }
+      if (session.payment_status !== "paid" || session.payment_intent == null) {
+        return yield* Effect.logWarning("Stripe deposit session completed unpaid; hold kept", {
+          event: event.id,
+          session: session.id,
+        });
+      }
+      const paymentIntent = session.payment_intent;
+      const confirmed = yield* owner.one(ConfirmedHoldRow, (k) =>
+        k.selectNoFrom((eb) =>
+          eb
+            .fn<string | null>("app_private.confirm_booking_hold", [
+              eb.val(holdId),
+              eb.val(paymentIntent),
+            ])
+            .as("lesson_id"),
+        ),
+      );
+      if (confirmed.lesson_id === null) {
+        yield* Effect.logWarning("Stripe deposit paid for a hold that is gone", {
+          event: event.id,
+          hold: holdId,
+          payment_intent: paymentIntent,
+        });
+      }
+    });
+
     return {
       /**
        * Verifies and applies one delivery. The event id is inserted in the same transaction as the
@@ -243,6 +300,13 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
           ? Option.some(
               yield* S.decodeEffect(S.fromJsonString(SubscriptionEvent))(text).pipe(
                 Effect.mapError(() => malformed("Stripe subscription event does not match")),
+              ),
+            )
+          : Option.none();
+        const checkout = S.is(CheckoutEventType)(envelope.type)
+          ? Option.some(
+              yield* S.decodeEffect(S.fromJsonString(CheckoutEvent))(text).pipe(
+                Effect.mapError(() => malformed("Stripe checkout event does not match")),
               ),
             )
           : Option.none();
@@ -287,6 +351,9 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
             if (Option.isSome(write)) {
               yield* applySubscription(write.value);
             }
+            if (Option.isSome(checkout)) {
+              yield* applyBookingCheckout(checkout.value);
+            }
           }),
         );
       }),
@@ -297,6 +364,8 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
 }
 
 const SubscriptionWrittenRow = Schema.Struct({ id: Schema.String });
+
+const ConfirmedHoldRow = Schema.Struct({ lesson_id: Schema.NullOr(Schema.String) });
 
 const SubscriptionPayerRow = Schema.Struct({ id: Schema.String });
 
