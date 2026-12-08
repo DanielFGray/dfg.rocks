@@ -7,8 +7,9 @@ import { planPrices } from "../../shared/pricing.js";
 /**
  * Stands in for Stripe in E2E runs, which start with NODE_ENV=test. It answers the calls the app
  * makes with the shapes Stripe returns, and sends no request off the test server. Checkout answers
- * with the success URL it was given, and the portal with its return URL marked `portal=opened`, so a
- * browser test can see which page the app asked for and that the app followed it.
+ * with the success URL it was given, as if paid at once; expiring a session always succeeds; the
+ * portal answers with its return URL marked `portal=opened`. A browser test can so see which page
+ * the app asked for and that the app followed it.
  */
 
 // The sold plans' prices, from shared/pricing.ts, under the ids the testing API's subscriptions use.
@@ -37,8 +38,12 @@ export const stripeFakeHttp = Layer.succeed(
       return Effect.succeed(
         successUrl === null
           ? json(400, { error: { message: "success_url is required" } })
-          : json(200, { url: successUrl }),
+          : json(200, { id: `cs_e2e_${crypto.randomUUID()}`, url: successUrl }),
       );
+    }
+    const expire = /^\/v1\/checkout\/sessions\/([^/]+)\/expire$/.exec(url.pathname);
+    if (request.method === "POST" && expire !== null) {
+      return Effect.succeed(json(200, { id: expire[1], status: "expired" }));
     }
     if (request.method === "POST" && url.pathname === "/v1/billing_portal/sessions") {
       const returnUrl = formFields(request).get("return_url");

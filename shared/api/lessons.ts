@@ -5,7 +5,9 @@ import { Schema as S } from "effect";
 import {
   CancellationPolicySettings,
   Lesson,
+  BillingModel,
   LessonCancellationPolicy,
+  LessonLength,
   LessonNote,
   LessonStatus,
   LocationType,
@@ -42,9 +44,33 @@ export const BookingResult = S.Union([
 ]);
 export type BookingResult = S.Schema.Type<typeof BookingResult>;
 
-const BookLessonPayload = S.Struct({
+/** A slot the caller booked that waits for its deposit, and the Checkout page that pays it. */
+export const BookingHold = S.Struct({
+  id: S.String,
   scheduled_at: S.DateFromString,
   duration_minutes: S.Finite,
+  expires_at: S.DateFromString,
+  checkout_url: S.NullOr(S.String),
+});
+export type BookingHold = S.Schema.Type<typeof BookingHold>;
+
+/**
+ * A place the student has a rate for, and what each length adds to the payer's bills there: for a
+ * pay-per-lesson rate the lesson's price, for a monthly plan the price of the minutes over the
+ * plan's length (0 within it).
+ */
+export const BookingOption = S.Struct({
+  location_type: LocationType,
+  billing_model: BillingModel,
+  lengths: S.Array(S.Struct({ minutes: LessonLength, price_cents: S.Finite })),
+});
+export type BookingOption = S.Schema.Type<typeof BookingOption>;
+
+const BookingOptionsQuery = S.Struct({ student_id: S.optional(S.String) });
+
+const BookLessonPayload = S.Struct({
+  scheduled_at: S.DateFromString,
+  duration_minutes: LessonLength,
   location_type: LocationType,
   student_id: S.optional(S.String),
 });
@@ -133,10 +159,26 @@ export const lessonsGroup = HttpApiGroup.make("lessons")
     }),
   )
   .add(
+    HttpApiEndpoint.get("bookingOptions", "/my-lessons/booking-options", {
+      query: BookingOptionsQuery,
+      success: S.Array(BookingOption),
+    }),
+  )
+  .add(
     HttpApiEndpoint.post("bookLesson", "/my-lessons/book", {
       payload: BookLessonPayload,
       success: BookingResult,
+    }).middleware(Csrf),
+  )
+  .add(
+    HttpApiEndpoint.get("myBookingHolds", "/my-lessons/holds", {
+      success: S.Array(BookingHold),
     }),
+  )
+  .add(
+    HttpApiEndpoint.post("releaseBookingHold", "/my-lessons/holds/:id/release", {
+      params: params("id"),
+    }).middleware(Csrf),
   )
   .middleware(Session)
   .prefix("/api");

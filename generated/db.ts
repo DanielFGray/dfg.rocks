@@ -310,6 +310,8 @@ export interface AppPublicBookingHolds {
    * The account that booked and pays: the student, or a parent booking for a child.
    */
   booked_by: Generated<string>;
+  checkout_session_id: string | null;
+  checkout_url: string | null;
   created_at: Generated<Timestamp>;
   deposit_cents: number;
   duration_minutes: number;

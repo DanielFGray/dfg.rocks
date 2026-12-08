@@ -11,7 +11,9 @@ A confirmed paid booking admits a free user as a student through `app_private.ad
 ## Price
 
 - A rate is a student's price for one place (`app_public.student_rates`, one row per student and location type) and its base length.
-- The person chooses 30, 45, 60 or 90 minutes. The lesson price is the rate's price per minute times the chosen length.
+- The person chooses 30, 45, 60 or 90 minutes (`LessonLength` in `shared/schemas.ts`). The lesson price is the rate's price per minute times the chosen length, rounded to the nearest cent, half a cent up. `app_public.lesson_price_cents` is the one place that rule lives: the booking page's prices and the bill both come from it.
+- For a monthly plan the rate's base length is the plan's length. The extra minutes of a longer lesson are its length minus that base, so they are not stored; the completion invoice prices them with the rate in effect on the lesson's date.
+- Open times are cut at the chosen length: a 45-minute search offers starts 45 minutes apart.
 - A person with no rate for a place gets the studio default rate for that place from admin settings. The first booking copies it into their own pay-per-lesson rate, which staff can change later.
 - The booking page offers only the places that have a rate for the student (their own or the studio default).
 
@@ -51,6 +53,7 @@ A booking that needs a deposit writes a row in `app_public.booking_holds`, not a
 - `checkout.session.completed` with `payment_status=paid` calls `app_private.confirm_booking_hold`: it removes the hold and writes the scheduled lesson, its held deposit (with the Stripe payment intent) and its bill, in one transaction. A job then writes the calendar event. The lesson is written even when staff booked the same time during the hold, because the payer has paid for it.
 - `checkout.session.expired` removes the hold. A hold past `expires_at` frees its slot at once, whether or not the event has arrived.
 - A payment for a hold that is already gone (a redelivered event) changes nothing.
+- The hold keeps its Checkout Session's id and page. A payer who leaves Checkout sees their live holds on the booking page, with "Finish paying" (the same page) and "Release". Release expires the session at Stripe first, so it can no longer be paid, then removes the hold. Stripe refuses to expire a session already paid; the hold then stays, and the webhook confirms it.
 
 No Stripe, OpenRouteService or Google Calendar call runs inside a visitor transaction. The service creates the Checkout Session after the hold commits, and removes the hold when Stripe refuses the session.
 

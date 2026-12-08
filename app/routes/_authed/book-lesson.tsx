@@ -1,13 +1,16 @@
 import { Effect } from "effect";
 import { useState } from "react";
 import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { Sessions } from "../../../server/services/sessions.js";
 import { api } from "../../lib/api.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
-import type { LocationType, TimeSlot } from "../../../shared/schemas.js";
+import { LessonLength, type LocationType, type TimeSlot } from "../../../shared/schemas.js";
+import type { BookingOption } from "../../../shared/api/lessons.js";
+import { formatCents } from "../../components/billing/helpers.js";
+import { locationOptions } from "../../components/lessons/helpers.js";
 import { runServerEffect } from "../../lib/serverEffect.js";
 import { GoogleCalendar } from "../../../server/services/googleCalendar.js";
 import { Button } from "../../components/ui/Button.js";
@@ -16,6 +19,7 @@ import { EmptyState } from "../../components/ui/EmptyState.js";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog.js";
 import { Main } from "../../components/ui/Container.js";
 import { Calendar } from "../../components/ui/Calendar.js";
+import { HeldSlots } from "../../components/lessons/HeldSlots.js";
 import { Popover, DialogTrigger } from "react-aria-components";
 import { CalendarDate } from "@internationalized/date";
 
@@ -36,6 +40,7 @@ const getBookLessonPageData = createServerFn({ method: "GET" })
     const obj = data as Record<string, unknown>;
     return {
       date: typeof obj.date === "string" ? obj.date : getDefaultBookingDate(),
+      minutes: parseLessonLength(obj.minutes),
     };
   })
   .handler(async ({ data }) => {
@@ -46,20 +51,24 @@ const getBookLessonPageData = createServerFn({ method: "GET" })
         googleCalendarService.getAvailableSlots({
           date: data.date,
           days: 7,
-          duration: 60,
+          duration: data.minutes,
         }),
       ),
     );
   });
 
 export const Route = createFileRoute("/_authed/book-lesson")({
-  validateSearch: (search: Record<string, unknown>) => ({
+  validateSearch: (search: Record<string, unknown>): { date: string; minutes?: LessonLength } => ({
     date:
       typeof search.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(search.date)
         ? search.date
         : getDefaultBookingDate(),
+    minutes: parseLessonLength(search.minutes),
   }),
-  loaderDeps: ({ search }) => ({ date: search.date }),
+  loaderDeps: ({ search }) => ({
+    date: search.date,
+    minutes: search.minutes ?? defaultLessonLength,
+  }),
   loader: ({ deps }) => getBookLessonPageData({ data: deps }),
   head: () => ({ meta: [{ title: "Book a Lesson | DFG Portal" }] }),
   component: BookLessonPage,
@@ -70,12 +79,24 @@ export const Route = createFileRoute("/_authed/book-lesson")({
  * Constants
  * --------------------------------------------------------------------------- */
 
-const locationOptions = [
-  { value: "online", label: "Online" },
-  { value: "studio", label: "Studio" },
-  { value: "in_person_teacher_travels", label: "In-Person (Teacher Travels)" },
-  { value: "in_person_student_travels", label: "In-Person (Student Travels)" },
-];
+const defaultLessonLength: LessonLength = 60;
+
+function parseLessonLength(value: unknown): LessonLength {
+  const minutes = Number(value);
+  return LessonLength.literals.find((length) => length === minutes) ?? defaultLessonLength;
+}
+
+function locationLabel(location: LocationType): string {
+  return locationOptions.find((option) => option.value === location)?.label ?? location;
+}
+
+/** What the payer pays for a length at a place: the lesson's price, or a plan's extra minutes. */
+function lengthLabel(option: BookingOption, minutes: number, price: number): string {
+  if (option.billing_model === "single_booking") return `${minutes} minutes, ${formatCents(price)}`;
+  return price === 0
+    ? `${minutes} minutes, in your plan`
+    : `${minutes} minutes, ${formatCents(price)} extra`;
+}
 
 /* ---------------------------------------------------------------------------
  * Helpers
@@ -120,9 +141,10 @@ function BookLessonPage() {
   const navigate = useNavigate();
   const router = useRouter();
   const search = Route.useSearch();
+  const minutes = search.minutes ?? defaultLessonLength;
   const availability = Route.useLoaderData();
   const { user, isParent, familyStudents, activeStudentId } = useAuth();
-  const [selectedLocation, setSelectedLocation] = useState<LocationType>("online");
+  const [chosenLocation, setChosenLocation] = useState<LocationType | null>(null);
   const [selectedStudentId, setSelectedStudentId] = useState(
     activeStudentId ?? (isParent ? familyStudents[0]?.id : user?.id) ?? "",
   );
@@ -137,14 +159,25 @@ function BookLessonPage() {
     setBookingSlot(null);
   }
 
+  const { data: options } = useQuery({
+    queryKey: ["booking-options", selectedStudentId],
+    queryFn: () =>
+      Effect.runPromise(
+        api.lessons.bookingOptions({ query: { student_id: selectedStudentId || undefined } }),
+      ),
+  });
+  // The chosen place while the student has a rate there, else the first place they have one.
+  const option =
+    options?.find((candidate) => candidate.location_type === chosenLocation) ?? options?.[0];
+
   const bookMutation = useMutation({
     mutationFn: (slot: TimeSlot) =>
       Effect.runPromise(
         api.lessons.bookLesson({
           payload: {
             scheduled_at: slot.start,
-            duration_minutes: 60,
-            location_type: selectedLocation,
+            duration_minutes: minutes,
+            location_type: option?.location_type ?? "online",
             student_id: selectedStudentId || undefined,
           },
         }),
@@ -180,7 +213,7 @@ function BookLessonPage() {
     d.setDate(d.getDate() - 7);
     navigate({
       to: "/book-lesson",
-      search: { date: d.toISOString().slice(0, 10) },
+      search: { date: d.toISOString().slice(0, 10), minutes },
       replace: true,
     });
     setBookingSlot(null);
@@ -191,7 +224,7 @@ function BookLessonPage() {
     d.setDate(d.getDate() + 7);
     navigate({
       to: "/book-lesson",
-      search: { date: d.toISOString().slice(0, 10) },
+      search: { date: d.toISOString().slice(0, 10), minutes },
       replace: true,
     });
     setBookingSlot(null);
@@ -201,20 +234,46 @@ function BookLessonPage() {
     <Main data-testid="book-lesson">
       <h1 className="mb-6 text-3xl font-bold tracking-tight">Book a Lesson</h1>
 
+      <HeldSlots />
+
       {availability._tag === "CalendarNotConnected" ? (
         <EmptyState message="Online booking is unavailable right now. Please contact your teacher to book a lesson." />
+      ) : options === undefined ? null : option === undefined ? (
+        <EmptyState message="No lesson prices are set up for you yet. Please contact your teacher to book a lesson." />
       ) : (
         <>
-          {/* Location type selector */}
-          <div className="mb-6">
+          {/* The places the student has a rate for, and the lesson lengths with their prices */}
+          <div className="mb-6 flex flex-wrap gap-4">
             <Select
               id="booking-location"
               name="location_type"
               label="Lesson Type"
-              options={locationOptions}
-              value={selectedLocation}
-              onChange={(v) => setSelectedLocation(v as LocationType)}
+              options={options.map((candidate) => ({
+                value: candidate.location_type,
+                label: locationLabel(candidate.location_type),
+              }))}
+              value={option.location_type}
+              onChange={(v) => setChosenLocation(v as LocationType)}
               data-testid="booking-location"
+            />
+            <Select
+              id="booking-length"
+              name="duration_minutes"
+              label="Length"
+              options={option.lengths.map((length) => ({
+                value: String(length.minutes),
+                label: lengthLabel(option, length.minutes, length.price_cents),
+              }))}
+              value={String(minutes)}
+              onChange={(v) => {
+                navigate({
+                  to: "/book-lesson",
+                  search: { date: search.date, minutes: parseLessonLength(v) },
+                  replace: true,
+                });
+                setBookingSlot(null);
+              }}
+              data-testid="booking-length"
             />
           </div>
 
@@ -271,7 +330,7 @@ function BookLessonPage() {
                       const monday = calendarDateToMonday(date);
                       navigate({
                         to: "/book-lesson",
-                        search: { date: monday },
+                        search: { date: monday, minutes },
                         replace: true,
                       });
                       setBookingSlot(null);
@@ -319,7 +378,7 @@ function BookLessonPage() {
             title="Confirm Booking"
             message={
               bookingSlot
-                ? `Book a lesson on ${formatConfirmDate(bookingSlot.start)} at ${formatTime(bookingSlot.start)}?`
+                ? `Book a ${minutes}-minute lesson on ${formatConfirmDate(bookingSlot.start)} at ${formatTime(bookingSlot.start)}?`
                 : ""
             }
             confirmLabel="Book Lesson"

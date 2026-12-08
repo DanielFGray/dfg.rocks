@@ -83,4 +83,81 @@ test.describe("Book a lesson", () => {
     await page.goto("/my-lessons");
     await expect(page.getByTestId("my-lesson-card")).toHaveCount(1);
   });
+
+  test("a payer who leaves Checkout sees the held slot and can release it", async ({
+    page,
+    testing,
+  }) => {
+    await testing.login({ username: "test_leaver", role: "student", name: "Lee Leaver" });
+    await testing.seedRate({
+      username: "test_leaver",
+      location_type: "online",
+      rate_cents: 6000,
+      billing_model: "single_booking",
+    });
+    await testing.connectCalendar();
+
+    const bookingPage = `/book-lesson?date=${mondayNextWeek()}`;
+    await page.goto(bookingPage);
+    const firstSlot = page.getByTestId("slot").first();
+    await expect(firstSlot).toBeVisible();
+    const heldTime = await firstSlot.textContent();
+    await firstSlot.click();
+    await page.getByRole("button", { name: "Book Lesson" }).click();
+    await expect(page.getByTestId("deposit-received")).toBeVisible();
+
+    // Back on the booking page, as Stripe's back link would bring them, the hold is offered.
+    await page.goto(bookingPage);
+    const held = page.getByTestId("held-slot");
+    await expect(held).toHaveCount(1);
+    await expect(held.getByRole("link", { name: "Finish paying" })).toBeVisible();
+    await expect(page.getByTestId("slot").first()).not.toHaveText(heldTime ?? "");
+
+    await held.getByRole("button", { name: "Release" }).click();
+    await expect(held).toHaveCount(0);
+    await expect(page.getByTestId("slot").first()).toHaveText(heldTime ?? "");
+  });
+
+  test("a student books 45 and 90 minutes, at places with a rate only", async ({
+    page,
+    testing,
+  }) => {
+    await testing.login({ username: "test_lengths", role: "student", name: "Len Lengths" });
+    await testing.seedRate({
+      username: "test_lengths",
+      location_type: "online",
+      rate_cents: 6000,
+      billing_model: "monthly_prepaid",
+    });
+    await testing.connectCalendar();
+
+    await page.goto(`/book-lesson?date=${mondayNextWeek()}`);
+    await page.getByTestId("booking-location").click();
+    await expect(page.getByRole("option")).toHaveText(["Online"]);
+    await page.keyboard.press("Escape");
+
+    for (const minutes of [45, 90]) {
+      await page.getByTestId("booking-length").click();
+      await page.getByRole("option", { name: new RegExp(`^${minutes} minutes`) }).click();
+      await expect(page).toHaveURL(new RegExp(`minutes=${minutes}`));
+      await page.getByTestId("slot").first().click();
+      await expect(page.getByRole("alertdialog")).toContainText(`${minutes}-minute lesson`);
+      await page.getByRole("button", { name: "Book Lesson" }).click();
+      await expect(page.getByTestId("my-lessons")).toBeVisible();
+      await expect(
+        page.getByTestId("my-lesson-card").filter({ hasText: `${minutes} min` }),
+      ).toHaveCount(1);
+      await page.goto(`/book-lesson?date=${mondayNextWeek()}`);
+    }
+  });
+
+  test("a student with no rate is told to contact their teacher", async ({ page, testing }) => {
+    await testing.login({ username: "test_unpriced", role: "student", name: "Una Unpriced" });
+    await testing.connectCalendar();
+
+    await page.goto(`/book-lesson?date=${mondayNextWeek()}`);
+    await expect(page.getByText("No lesson prices are set up for you yet")).toBeVisible();
+    await expect(page.getByTestId("booking-location")).toHaveCount(0);
+    await expect(page.getByTestId("slot")).toHaveCount(0);
+  });
 });

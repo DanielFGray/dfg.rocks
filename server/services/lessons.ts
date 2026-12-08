@@ -1,7 +1,7 @@
 import { Clock, Effect, Option, Context, Layer } from "effect";
 import { sql } from "kysely";
 import { Schema } from "effect";
-import { BillingModel, LessonStatus, LocationType } from "../../shared/schemas.js";
+import { BillingModel, LessonLength, LessonStatus, LocationType } from "../../shared/schemas.js";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
 import type { DB } from "../../generated/db.js";
 import { settleSingleBookingCancellation, singleBookingObligation } from "./singleBookingBills.js";
@@ -175,6 +175,12 @@ const RescheduleExistingRow = Schema.Struct({
 
 const BookingRateRow = Schema.Struct({ billing_model: BillingModel });
 
+const BookingOptionRow = Schema.Struct({
+  location_type: LocationType,
+  billing_model: BillingModel,
+  lengths: Schema.Array(Schema.Struct({ minutes: LessonLength, price_cents: Schema.Finite })),
+});
+
 const SlotFreeRow = Schema.Struct({ free: Schema.Boolean });
 
 const BookingHoldRow = Schema.Struct({
@@ -182,6 +188,16 @@ const BookingHoldRow = Schema.Struct({
   deposit_cents: Schema.Finite,
   expires_at: Schema.Date,
 });
+
+const MyHoldRow = Schema.Struct({
+  id: Schema.String,
+  scheduled_at: Schema.Date,
+  duration_minutes: Schema.Finite,
+  expires_at: Schema.Date,
+  checkout_url: Schema.NullOr(Schema.String),
+});
+
+const HoldSessionRow = Schema.Struct({ checkout_session_id: Schema.NullOr(Schema.String) });
 
 /**
  * How long a booking holds its slot while the deposit is paid. Stripe's shortest Checkout Session
@@ -836,6 +852,36 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
        * books the lesson at once (Booked). The slot check locks booking for the transaction, so a
        * concurrent booking of an overlapping slot waits and then sees this one.
        */
+      /**
+       * The places the student has a rate for, each with what every bookable length adds to the
+       * payer's bills (see BookingOption). A place with no rate is not offered.
+       */
+      bookingOptions: Effect.fn("bookingOptions")(function* (studentId: string) {
+        return yield* visitor.all(BookingOptionRow, (k) =>
+          k
+            .selectFrom("app_public.student_rates as sr")
+            .select((eb) => [
+              "sr.location_type",
+              "sr.billing_model",
+              // A monthly plan covers its own length; only the minutes over it cost more.
+              sql<(typeof BookingOptionRow)["Encoded"]["lengths"]>`(
+                select jsonb_agg(jsonb_build_object(
+                  'minutes', length.minutes,
+                  'price_cents', app_public.lesson_price_cents(
+                    sr.rate_cents,
+                    sr.lesson_duration_minutes,
+                    case when sr.billing_model = 'single_booking' then length.minutes
+                         else greatest(length.minutes - sr.lesson_duration_minutes, 0) end
+                  )
+                ) order by length.minutes)
+                from unnest(${eb.val(LessonLength.literals)}::integer[]) as length(minutes)
+              )`.as("lengths"),
+            ])
+            .where("sr.student_id", "=", studentId)
+            .orderBy("sr.location_type"),
+        );
+      }),
+
       bookLesson: Effect.fn("bookLesson")(function* (values: {
         userId: string;
         scheduledAt: Date;
@@ -902,7 +948,52 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         return { _tag: "Booked", lesson } as const;
       }),
 
-      /** Removes a hold whose Checkout Session could not be created, so its slot frees at once. */
+      /** The live holds the caller booked, newest first, for the booking page to offer. */
+      myHolds: Effect.fn("myHolds")(function* () {
+        return yield* visitor.all(MyHoldRow, (k) =>
+          k
+            .selectFrom("app_public.booking_holds")
+            .select(["id", "scheduled_at", "duration_minutes", "expires_at", "checkout_url"])
+            // Staff may read every hold; this list is the caller's own bookings.
+            .where("booked_by", "=", sql<string>`app_public.current_user_id()`)
+            .where("expires_at", ">", sql<Date>`now()`)
+            .orderBy("created_at", "desc"),
+        );
+      }),
+
+      /** The Checkout Session of a hold the caller booked; NotFound when there is none. */
+      myHoldSession: Effect.fn("myHoldSession")(function* (holdId: string) {
+        const hold = yield* visitor.maybe(HoldSessionRow, (k) =>
+          k
+            .selectFrom("app_public.booking_holds")
+            .select(["checkout_session_id"])
+            .where("id", "=", holdId)
+            .where("booked_by", "=", sql<string>`app_public.current_user_id()`),
+        );
+        if (Option.isNone(hold)) {
+          return yield* new NotFound({ message: "This held slot has already been released" });
+        }
+        return Option.fromNullishOr(hold.value.checkout_session_id);
+      }),
+
+      /** Records the Checkout Session Stripe created for a hold. */
+      attachCheckout: Effect.fn("attachCheckout")(function* (values: {
+        holdId: string;
+        sessionId: string;
+        url: string;
+      }) {
+        yield* visitor.exec((k) =>
+          k
+            .updateTable("app_public.booking_holds")
+            .set({ checkout_session_id: values.sessionId, checkout_url: values.url })
+            .where("id", "=", values.holdId),
+        );
+      }),
+
+      /**
+       * Removes a hold the caller booked, so its slot frees at once: one whose Checkout Session
+       * could not be created, or one the payer released after expiring its session.
+       */
       releaseHold: Effect.fn("releaseHold")(function* (holdId: string) {
         yield* visitor.exec((k) =>
           k.deleteFrom("app_public.booking_holds").where("id", "=", holdId),

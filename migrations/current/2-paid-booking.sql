@@ -26,8 +26,14 @@ comment on column app_public.booking_holds.booked_by is
 comment on column app_public.booking_holds.expires_at is
   'When the slot is released. The Checkout Session that collects the deposit expires at the same time, so no payment can arrive for a released hold.';
 
+-- The Checkout Session that collects the deposit, written once it exists, so the payer can return
+-- to it or release the slot (which expires the session first).
+alter table app_public.booking_holds add column if not exists checkout_session_id text unique;
+alter table app_public.booking_holds add column if not exists checkout_url text;
+
 alter table app_public.booking_holds enable row level security;
 grant select, insert, delete on app_public.booking_holds to :DATABASE_VISITOR;
+grant update (checkout_session_id, checkout_url) on app_public.booking_holds to :DATABASE_VISITOR;
 
 drop policy if exists select_own on app_public.booking_holds;
 create policy select_own on app_public.booking_holds for select
@@ -50,7 +56,14 @@ create policy insert_family on app_public.booking_holds for insert
     )
   );
 
--- The booking service removes a hold whose Checkout Session could not be created.
+-- The booking service records the hold's Checkout Session once Stripe has created it.
+drop policy if exists update_own on app_public.booking_holds;
+create policy update_own on app_public.booking_holds for update
+  using (booked_by = app_public.current_user_id())
+  with check (booked_by = app_public.current_user_id());
+
+-- The booking service removes a hold whose Checkout Session could not be created, or that its
+-- payer released.
 drop policy if exists delete_own on app_public.booking_holds;
 create policy delete_own on app_public.booking_holds for delete
   using (booked_by = app_public.current_user_id());
@@ -114,6 +127,18 @@ $$ language sql stable security definer set search_path to pg_catalog, pg_temp;
 
 grant execute on function app_public.booked_times(timestamptz, timestamptz) to :DATABASE_VISITOR;
 
+-- The price of a lesson of p_minutes at a rate of p_rate_cents for p_rate_minutes: the rate's
+-- price per minute times the length, rounded to the nearest cent, half a cent up. Every price the
+-- app shows or bills for a lesson length comes from here.
+create or replace function app_public.lesson_price_cents(
+  p_rate_cents integer,
+  p_rate_minutes integer,
+  p_minutes integer
+) returns integer as $$
+  select round(p_rate_cents::numeric * p_minutes / p_rate_minutes)::integer;
+$$ language sql immutable strict parallel safe;
+grant execute on function app_public.lesson_price_cents(integer, integer, integer) to :DATABASE_VISITOR;
+
 -- The bill for one single-booking lesson, in two parts: app_private does the work for any caller
 -- the server trusts (the Stripe webhook confirming a paid booking has no signed-in user), and
 -- app_public checks that the signed-in user may bill this lesson first.
@@ -122,13 +147,15 @@ returns uuid as $$
 declare
   v_student_id uuid;
   v_location app_public.location_type;
-  v_rate_cents integer;
+  v_minutes integer;
+  v_price_cents integer;
   v_payer_id uuid;
   v_bill_id uuid;
   v_lesson_date date;
 begin
-  select student_id, location_type, (scheduled_at at time zone 'America/Chicago')::date
-    into v_student_id, v_location, v_lesson_date
+  select student_id, location_type, duration_minutes,
+         (scheduled_at at time zone 'America/Chicago')::date
+    into v_student_id, v_location, v_minutes, v_lesson_date
     from app_public.lessons
    where id = p_lesson_id
      for update;
@@ -136,12 +163,13 @@ begin
     raise exception 'Lesson not found' using errcode = 'NTFND';
   end if;
 
-  select sr.rate_cents into v_rate_cents
+  select app_public.lesson_price_cents(sr.rate_cents, sr.lesson_duration_minutes, v_minutes)
+    into v_price_cents
     from app_public.student_rates sr
    where sr.student_id = v_student_id
      and sr.location_type = v_location
      and sr.billing_model = 'single_booking';
-  if v_rate_cents is null then
+  if v_price_cents is null then
     return null;
   end if;
 
@@ -162,15 +190,15 @@ begin
     tax_cents, total_cents
   ) values (
     v_payer_id, app_public.next_bill_number(), 'draft', v_lesson_date, v_lesson_date,
-    v_lesson_date, v_rate_cents, 0, 0, v_rate_cents
+    v_lesson_date, v_price_cents, 0, 0, v_price_cents
   ) returning id into v_bill_id;
 
   insert into app_public.bill_line_items (
     bill_id, student_id, line_type, description, quantity,
     unit_price_cents, amount_cents, lesson_id
   ) values (
-    v_bill_id, v_student_id, 'single_booking', 'Single lesson booking',
-    1, v_rate_cents, v_rate_cents, p_lesson_id
+    v_bill_id, v_student_id, 'single_booking', v_minutes || '-minute lesson',
+    1, v_price_cents, v_price_cents, p_lesson_id
   );
 
   update app_public.bills
