@@ -236,27 +236,44 @@ $$ language plpgsql volatile security definer set search_path to pg_catalog, pg_
 
 /*
  * Turns a paid hold into a lesson with its deposit, once. Called by the Stripe webhook as the
- * database owner, with the hold id from the Checkout Session's metadata. Returns the lesson's id,
- * or null when the hold is gone: it was already confirmed (a redelivered event) or released.
- *
- * The lesson is written even when staff booked the slot during the hold: staff bookings never
- * check for overlaps, and the payer has paid for this time.
+ * database owner, with the hold id from the Checkout Session's metadata. Returns one row with the
+ * new lesson's id, or with a credit's id when the time was taken after the hold expired; no row
+ * when the hold is gone (already confirmed by a redelivered event, or released).
  */
 drop function if exists app_private.confirm_booking_hold(text, text);
+drop function if exists app_private.confirm_booking_hold(uuid, text);
 create or replace function app_private.confirm_booking_hold(
   p_hold_id uuid,
   p_payment_intent_id text
-) returns uuid as $$
+) returns table (lesson_id uuid, credit_id uuid) as $$
 declare
   v_hold app_public.booking_holds;
   v_lesson_id uuid;
+  v_credit_id uuid;
 begin
   perform pg_advisory_xact_lock(hashtext('app_public.booking_slots'));
   delete from app_public.booking_holds
    where id = p_hold_id
   returning * into v_hold;
   if v_hold.id is null then
-    return null;
+    return;
+  end if;
+
+  -- The hold is gone, so it no longer counts against its own time. A payment that arrives after
+  -- the hold expired may find the time taken; the deposit then becomes the payer's credit, and no
+  -- second lesson is written over the first.
+  if not app_public.booking_slot_is_free(v_hold.scheduled_at, v_hold.duration_minutes) then
+    insert into app_public.credits (payer_id, student_id, amount_cents, reason, created_by)
+    values (
+      app_public.payer_id_for_student(v_hold.student_id),
+      v_hold.student_id,
+      v_hold.deposit_cents,
+      'Deposit for a lesson time that was taken before the payment arrived',
+      v_hold.booked_by
+    )
+    returning id into v_credit_id;
+    return query select null::uuid, v_credit_id;
+    return;
   end if;
 
   insert into app_public.lessons (student_id, scheduled_at, duration_minutes, location_type, status)
@@ -267,6 +284,6 @@ begin
   values (v_lesson_id, v_hold.deposit_cents, 'held', p_payment_intent_id);
 
   perform app_private.create_single_booking_obligation(v_lesson_id);
-  return v_lesson_id;
+  return query select v_lesson_id, null::uuid;
 end;
 $$ language plpgsql volatile security definer set search_path to pg_catalog, pg_temp;

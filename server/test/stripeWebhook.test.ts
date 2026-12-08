@@ -667,6 +667,41 @@ describe("Stripe webhook: booking deposits", () => {
     ]);
   });
 
+  it("turns a payment that arrives after its time was taken into credit, once", async () => {
+    const start = slotStart();
+    const holdId = await hold(start, -1);
+    // The hold expired, and the time was booked before the payment arrived.
+    await ownerPool.query(
+      `insert into app_public.lessons (student_id, scheduled_at, duration_minutes, location_type, status)
+       values ($1, $2, 60, 'online', 'scheduled')`,
+      [studentId, start],
+    );
+    const event = checkoutEvent("checkout.session.completed", holdId);
+
+    expect((await handleApiRequest(signedRequest(event))).status).toBe(200);
+    expect(
+      (await handleApiRequest(signedRequest(checkoutEvent("checkout.session.completed", holdId))))
+        .status,
+    ).toBe(200);
+
+    // Only the lesson that took the time, with no deposit of this payment.
+    expect(await lessonsAt(start)).toEqual([
+      {
+        status: "scheduled",
+        amount_cents: null,
+        deposit_status: null,
+        stripe_payment_intent_id: null,
+      },
+    ]);
+    expect(await holdExists(holdId)).toBe(false);
+    const credits = await ownerPool.query(
+      `select amount_cents, created_by from app_public.credits
+        where student_id = $1 and reason like 'Deposit for a lesson time that was taken%'`,
+      [studentId],
+    );
+    expect(credits.rows).toEqual([{ amount_cents: 2000, created_by: studentId }]);
+  });
+
   it("releases the hold when its Checkout Session expires", async () => {
     const start = slotStart();
     const holdId = await hold(start);

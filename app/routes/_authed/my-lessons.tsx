@@ -282,7 +282,8 @@ function MyLessonsPage() {
       {search.booked === 1 && (
         <p data-testid="deposit-received" className="mb-6 text-sm text-muted">
           Thanks, your deposit is paid. The lesson shows here once Stripe confirms the payment,
-          usually within a minute.
+          usually within a minute. If the payment took so long that someone else booked the time,
+          the deposit becomes credit toward your next bill instead.
         </p>
       )}
 

@@ -1476,7 +1476,7 @@ describe("DFG Portal API", () => {
       );
       // The Stripe webhook confirms the paid hold; the lesson, its deposit and its bill follow.
       const confirmed = yield* Effect.tryPromise(() =>
-        testDb.query(`select app_private.confirm_booking_hold($1, 'pi_api_test') as lesson_id`, [
+        testDb.query(`select lesson_id from app_private.confirm_booking_hold($1, 'pi_api_test')`, [
           hold.rows[0].id,
         ]),
       );
@@ -1630,7 +1630,7 @@ describe("DFG Portal API", () => {
           ),
         );
         const confirmed = yield* Effect.tryPromise(() =>
-          testDb.query(`select app_private.confirm_booking_hold($1, $2) as lesson_id`, [
+          testDb.query(`select lesson_id from app_private.confirm_booking_hold($1, $2)`, [
             hold.rows[0].id,
             paymentIntent,
           ]),

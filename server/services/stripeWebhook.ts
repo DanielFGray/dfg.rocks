@@ -9,6 +9,7 @@ import {
   Result,
   Schema as S,
 } from "effect";
+import { sql } from "kysely";
 import { Hex } from "effect/encoding";
 import { OwnerPool } from "../pools.js";
 import { runnerOn, toDatabaseError } from "@danielfgray/stompbox/db";
@@ -257,21 +258,27 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
         });
       }
       const paymentIntent = session.payment_intent;
-      const confirmed = yield* owner.one(ConfirmedHoldRow, (k) =>
-        k.selectNoFrom((eb) =>
-          eb
-            .fn<string | null>("app_private.confirm_booking_hold", [
-              eb.val(holdId),
-              eb.val(paymentIntent),
-            ])
-            .as("lesson_id"),
-        ),
+      const confirmed = yield* owner.maybe(ConfirmedHoldRow, (k) =>
+        k
+          .selectFrom(
+            sql<ConfirmedHold>`app_private.confirm_booking_hold(${holdId}, ${paymentIntent})`.as(
+              "confirmed",
+            ),
+          )
+          .select(["confirmed.lesson_id", "confirmed.credit_id"]),
       );
-      if (confirmed.lesson_id === null) {
+      if (Option.isNone(confirmed)) {
         yield* Effect.logWarning("Stripe deposit paid for a hold that is gone", {
           event: event.id,
           hold: holdId,
           payment_intent: paymentIntent,
+        });
+      } else if (confirmed.value.credit_id !== null) {
+        yield* Effect.logWarning("Stripe deposit paid after its time was taken; it became credit", {
+          event: event.id,
+          hold: holdId,
+          payment_intent: paymentIntent,
+          credit: confirmed.value.credit_id,
         });
       }
     });
@@ -365,7 +372,11 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
 
 const SubscriptionWrittenRow = Schema.Struct({ id: Schema.String });
 
-const ConfirmedHoldRow = Schema.Struct({ lesson_id: Schema.NullOr(Schema.String) });
+const ConfirmedHoldRow = Schema.Struct({
+  lesson_id: Schema.NullOr(Schema.String),
+  credit_id: Schema.NullOr(Schema.String),
+});
+type ConfirmedHold = (typeof ConfirmedHoldRow)["Encoded"];
 
 const SubscriptionPayerRow = Schema.Struct({ id: Schema.String });
 
