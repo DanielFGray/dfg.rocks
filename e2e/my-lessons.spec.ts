@@ -61,7 +61,7 @@ test.describe("my lessons cancellation and rescheduling", () => {
           billing_model: "single_booking",
           hours_until_lesson: 168,
           is_late: false,
-          deposit_outcome: "refunded",
+          deposit_outcome: "credited",
           fee_outcome: "none",
           amount_cents: 4250,
         }),
@@ -76,7 +76,7 @@ test.describe("my lessons cancellation and rescheduling", () => {
 
     await page.getByTestId("cancel-my-lesson").click();
     const policy = page.getByTestId("cancellation-policy");
-    await expect(policy).toContainText("deposit will be refunded");
+    await expect(policy).toContainText("deposit will become account credit");
     await expect(policy).toContainText("$42.50");
 
     await page.getByTestId("cancellation-reason").fill("Schedule conflict");

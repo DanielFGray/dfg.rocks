@@ -77,13 +77,16 @@ comment on table app_public.lesson_deposits is
 
 /*
  * Whether the slot from p_start for p_duration_minutes is free of scheduled lessons and live
- * holds, across every student. It takes a transaction-scoped advisory lock first, so two
- * bookings serialize: the second one waits until the first commits its hold or lesson, then
- * sees it. Call it in the transaction that then writes the hold or the lesson.
+ * holds, across every student. p_except_lesson_id names a lesson being moved, so it does not
+ * collide with its own old time; null excludes nothing. It takes a transaction-scoped advisory
+ * lock first, so two bookings serialize: the second one waits until the first commits its hold or
+ * lesson, then sees it. Call it in the transaction that then writes the hold or the lesson.
  */
+drop function if exists app_public.booking_slot_is_free(timestamptz, integer);
 create or replace function app_public.booking_slot_is_free(
   p_start timestamptz,
-  p_duration_minutes integer
+  p_duration_minutes integer,
+  p_except_lesson_id uuid default null
 ) returns boolean as $$
 declare
   v_end timestamptz := p_start + make_interval(mins => p_duration_minutes);
@@ -92,6 +95,7 @@ begin
   return not exists (
     select 1 from app_public.lessons
      where status = 'scheduled'
+       and id is distinct from p_except_lesson_id
        and scheduled_at < v_end
        and scheduled_at + make_interval(mins => duration_minutes) > p_start
   ) and not exists (
@@ -103,7 +107,7 @@ begin
 end;
 $$ language plpgsql volatile security definer set search_path to pg_catalog, pg_temp;
 
-grant execute on function app_public.booking_slot_is_free(timestamptz, integer) to :DATABASE_VISITOR;
+grant execute on function app_public.booking_slot_is_free(timestamptz, integer, uuid) to :DATABASE_VISITOR;
 
 /*
  * The busy times from p_from to p_to: scheduled lessons and live holds of every student, with no

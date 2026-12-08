@@ -64,10 +64,12 @@ No Stripe, OpenRouteService or Google Calendar call runs inside a visitor transa
 | Student, 24 h or more before | Becomes account credit | Nothing owed |
 | Student, less than 24 h before | Teacher keeps it | Forgiven |
 | Student reschedules, 24 h or more before | Moves to the new time | — |
-| Student reschedules, less than 24 h before | Late-cancel rule; the new time takes a new deposit | — |
+| Student reschedules, less than 24 h before | Refused: the student cancels (the teacher keeps the deposit) and books again, which takes a new deposit | — |
 | Staff cancel | Staff choose each time: refund to card, or credit | Nothing owed |
 
-A refund to card uses the Stripe Refunds API on the deposit's payment.
+A refund to card uses the Stripe Refunds API on the deposit's payment. The cancel commits first and marks the deposit refunded to the card; the refund call follows, keyed on the deposit's id so a retry never refunds twice. If Stripe fails, cancelling again retries it.
+
+A reschedule, a staff booking and a staff edit of the time or length check the slot with `app_public.booking_slot_is_free`, naming the lesson being moved, so none can land on a scheduled lesson or a live hold. Staff cannot delete a lesson that holds a deposit; they cancel it.
 
 ## Bill and invoice
 

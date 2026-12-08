@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { ModalOverlay, Modal, Dialog, Heading } from "react-aria-components";
 import { Button } from "./Button.js";
 import { getErrorMessage } from "../../lib/errors.js";
@@ -18,6 +18,10 @@ type ConfirmDialogProps = {
   message: string;
   confirmLabel?: string;
   variant?: "danger" | "default";
+  /** Extra controls under the message, such as a choice the confirmation depends on. */
+  children?: ReactNode;
+  /** Holds the confirm button off until the children's choice is made. */
+  confirmDisabled?: boolean;
 };
 
 export const ConfirmDialog = ({
@@ -28,6 +32,8 @@ export const ConfirmDialog = ({
   message,
   confirmLabel = "Confirm",
   variant = "default",
+  children,
+  confirmDisabled = false,
 }: ConfirmDialogProps) => {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +69,7 @@ export const ConfirmDialog = ({
         if (!isOpen && !pending) onCancel();
       }}
       isDismissable={false}
-      className="data-[entering]:animate-in data-[entering]:fade-in data-[exiting]:animate-out data-[exiting]:fade-out fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs data-[entering]:animate-in data-[entering]:fade-in data-[exiting]:animate-out data-[exiting]:fade-out"
     >
       <Modal className="w-full max-w-lg outline-hidden">
         <Dialog
@@ -74,6 +80,7 @@ export const ConfirmDialog = ({
             {title}
           </Heading>
           <p className="mb-6 text-muted">{message}</p>
+          {children}
           {error ? (
             <p role="alert" className="mb-6 text-sm text-red-600 dark:text-red-400">
               {error}
@@ -86,7 +93,7 @@ export const ConfirmDialog = ({
             <Button
               variant={variant === "danger" ? "danger" : "primary"}
               onClick={handleConfirm}
-              disabled={pending}
+              disabled={pending || confirmDisabled}
             >
               {pending ? "Working..." : confirmLabel}
             </Button>

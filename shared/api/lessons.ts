@@ -110,6 +110,26 @@ export const CancelLessonPayload = S.Struct({
   reason: S.optional(S.String.pipe(S.check(S.isMaxLength(1000)))),
 });
 
+/**
+ * Staff cancel a lesson. A lesson with a held deposit needs `deposit`: refund it to the card that
+ * paid it, or give the payer account credit.
+ */
+export const StaffCancelLessonPayload = S.Struct({
+  reason: S.optional(S.String.pipe(S.check(S.isMaxLength(1000)))),
+  deposit: S.optional(S.Literals(["card", "credit"])),
+});
+
+/** The held deposit a staff cancel would return; null when the lesson holds none. */
+export const LessonDepositResponse = S.Struct({
+  deposit: S.NullOr(
+    S.Struct({
+      amount_cents: S.Finite,
+      /** False for a deposit with no Stripe payment behind it, which only credit can return. */
+      paid_by_card: S.Boolean,
+    }),
+  ),
+});
+
 export const RescheduleLessonPayload = S.Struct({
   scheduled_at: S.DateFromString,
 });
@@ -206,8 +226,14 @@ export const lessonsAdminGroup = HttpApiGroup.make("lessonsAdmin")
   .add(
     HttpApiEndpoint.post("cancelLesson", "/lessons/:id/cancel", {
       params: params("id"),
-      payload: CancelLessonPayload,
+      payload: StaffCancelLessonPayload,
       success: Lesson,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("lessonDeposit", "/lessons/:id/deposit", {
+      params: params("id"),
+      success: LessonDepositResponse,
     }),
   )
   .add(

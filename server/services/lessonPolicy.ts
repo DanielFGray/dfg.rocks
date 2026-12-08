@@ -10,7 +10,6 @@ import {
 import { OwnerPool } from "../pools.js";
 import { runnerOn } from "@danielfgray/stompbox/db";
 import type { DB } from "../../generated/db.js";
-import { sql } from "kysely";
 
 export const DEFAULT_CANCELLATION_WINDOW_HOURS = 24;
 export const DEFAULT_LATE_CANCEL_CHARGE_PERCENT = 50;
@@ -35,7 +34,7 @@ export function calculateLessonCancellationPolicy(
   let amountCents = 0;
 
   if (input.billingModel === "single_booking" && input.heldDepositCents !== null) {
-    depositOutcome = isLate ? "captured" : "refunded";
+    depositOutcome = isLate ? "captured" : "credited";
     amountCents = input.heldDepositCents;
   } else if (input.billingModel === "monthly_prepaid" && isLate) {
     feeOutcome = "recorded";
@@ -49,21 +48,16 @@ export function calculateLessonCancellationPolicy(
     deposit_outcome: depositOutcome,
     fee_outcome: feeOutcome,
     amount_cents: amountCents,
- };
+  };
 }
 
 function numberSetting(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
-
 const AdminSettingColumns = S.Struct({
   key: S.String,
   value: S.Unknown,
-});
-
-const OverlapCountColumns = S.Struct({
-  overlap_count: S.Number,
 });
 
 export class LessonPolicy extends Context.Service<LessonPolicy>()("dfg-rocks/lessonPolicy", {
@@ -93,29 +87,6 @@ export class LessonPolicy extends Context.Service<LessonPolicy>()("dfg-rocks/les
 
     return {
       getSettings,
-
-      hasScheduledOverlap: Effect.fn("hasScheduledLessonOverlap")(function* (values: {
-        lessonId?: string;
-        scheduledAt: Date;
-        durationMinutes: number;
-      }) {
-        const slotEnd = new Date(values.scheduledAt.getTime() + values.durationMinutes * 60 * 1000);
-        const result = yield* owner.one(OverlapCountColumns, (k) => {
-          let query = k
-            .selectFrom("app_public.lessons")
-            .select((eb) => eb.fn.countAll<number>().as("overlap_count"))
-            .where("status", "=", "scheduled")
-            .where("scheduled_at", "<", slotEnd)
-            .where(
-              sql`scheduled_at + (duration_minutes || ' minutes')::interval`,
-              ">",
-              values.scheduledAt,
-            );
-          if (values.lessonId) query = query.where("id", "!=", values.lessonId);
-          return query;
-        });
-        return result.overlap_count > 0;
-      }),
 
       saveSettings: Effect.fn("saveCancellationPolicySettings")(function* (
         settings: CancellationPolicySettings,

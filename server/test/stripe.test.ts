@@ -19,6 +19,8 @@ interface SentRequest {
 }
 
 const sent: SentRequest[] = [];
+// The Idempotency-Key header of each refund request.
+const refundKeys: Array<string | undefined> = [];
 let stripeFails = false;
 
 const checkoutPage = "https://checkout.stripe.com/c/pay/cs_test";
@@ -54,6 +56,10 @@ const fakeStripe = HttpClient.make((request, url) => {
           : Response.json({ id: expired[1], status: "expired" }),
       ),
     );
+  }
+  if (!stripeFails && url.pathname === "/v1/refunds") {
+    refundKeys.push(request.headers["idempotency-key"]);
+    return Effect.succeed(HttpClientResponse.fromWeb(request, Response.json({ id: "re_test" })));
   }
   if (!stripeFails && url.pathname === "/v1/prices") {
     const asked = url.searchParams.getAll("lookup_keys[]");
@@ -213,6 +219,37 @@ afterAll(async () => {
 }, 30_000);
 
 it.layer(stripeTestLayer)("Stripe service", (it) => {
+  describe("Refunds", () => {
+    it.effect("refunds a deposit's payment, once per deposit", () =>
+      Effect.gen(function* () {
+        sent.length = 0;
+        refundKeys.length = 0;
+        const stripe = yield* Stripe;
+        const refundId = yield* stripe.refundDeposit({
+          depositId: "deposit-1",
+          paymentIntentId: "pi_refund_test",
+          amountCents: 2000,
+        });
+
+        expect(refundId).toBe("re_test");
+        expect(sent).toEqual([
+          {
+            path: "/v1/refunds",
+            authorization: "Bearer sk_test_placeholder",
+            stripeVersion: stripeApiVersion,
+            form: {
+              payment_intent: "pi_refund_test",
+              amount: "2000",
+              "metadata[lesson_deposit_id]": "deposit-1",
+            },
+          },
+        ]);
+        // The key is the deposit, so a retry after a lost answer is the same refund.
+        expect(refundKeys).toEqual(["lesson-deposit-refund-deposit-1"]);
+      }),
+    );
+  });
+
   describe("Checkout", () => {
     it.effect(
       "starts a monthly subscription for a payer with no customer yet, so Stripe asks for one",

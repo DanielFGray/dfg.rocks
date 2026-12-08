@@ -111,12 +111,12 @@ function PolicySummary({ policy }: { policy: LessonCancellationPolicy }) {
       policy.fee_outcome === "recorded"
         ? `A ${amount} monthly cancellation fee will be recorded.`
         : "No monthly cancellation fee will be recorded.";
-  } else if (policy.deposit_outcome === "refunded") {
-    outcome = `Your ${amount} deposit will be refunded.`;
+  } else if (policy.deposit_outcome === "credited") {
+    outcome = `Your ${amount} deposit will become account credit.`;
   } else if (policy.deposit_outcome === "captured") {
-    outcome = `Your ${amount} deposit will be captured.`;
+    outcome = `The teacher keeps your ${amount} deposit.`;
   } else {
-    outcome = "No deposit will be refunded or captured.";
+    outcome = "No deposit is involved.";
   }
 
   return (
