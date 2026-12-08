@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="4.0">
+<part-list><score-part id="P1"><part-name>Snare</part-name>
+<score-instrument id="P1-I1"><instrument-name>Snare Drum</instrument-name></score-instrument>
+<midi-instrument id="P1-I1"><midi-channel>10</midi-channel><midi-unpitched>39</midi-unpitched></midi-instrument>
+</score-part></part-list>
+<part id="P1">
+<measure number="1"><attributes><divisions>8</divisions><time><beats>2</beats><beat-type>4</beat-type></time><clef><sign>percussion</sign></clef><staff-details><staff-lines>1</staff-lines></staff-details></attributes>
+<direction><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>96</per-minute></metronome></direction-type><sound tempo="96"/></direction>
+<note><rest/><duration>8</duration><voice>1</voice><type>quarter</type></note>
+<note><grace slash="yes"/><unpitched><display-step>C</display-step><display-octave>5</display-octave></unpitched><instrument id="P1-I1"/><voice>1</voice><type>16th</type></note>
+<note><unpitched><display-step>C</display-step><display-octave>5</display-octave></unpitched><duration>4</duration><instrument id="P1-I1"/><voice>1</voice><type>eighth</type></note>
+<note><grace slash="yes"/><unpitched><display-step>C</display-step><display-octave>5</display-octave></unpitched><instrument id="P1-I1"/><voice>1</voice><type>16th</type></note>
+<note><grace slash="yes"/><unpitched><display-step>C</display-step><display-octave>5</display-octave></unpitched><instrument id="P1-I1"/><voice>1</voice><type>16th</type></note>
+<note><unpitched><display-step>C</display-step><display-octave>5</display-octave></unpitched><duration>4</duration><instrument id="P1-I1"/><voice>1</voice><type>eighth</type></note>
+</measure>
+<measure number="2"><note><rest/><duration>16</duration><voice>1</voice><type>half</type></note></measure>
+</part></score-partwise>

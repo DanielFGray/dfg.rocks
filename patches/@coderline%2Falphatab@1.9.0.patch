@@ -1,5 +1,5 @@
 diff --git a/dist/alphaTab.core.mjs b/dist/alphaTab.core.mjs
-index c02bd31c8de1f087c8f0071c57e21b661e3a05ae..bc46d90925dce185449b6733ee79e0cc13e78cd6 100644
+index c02bd31c8de1f087c8f0071c57e21b661e3a05ae..d6d161db4b6360dfa5b50ce6d9432adb4ebe30a5 100644
 --- a/dist/alphaTab.core.mjs
 +++ b/dist/alphaTab.core.mjs
 @@ -13478,7 +13478,7 @@ class Track {
@@ -114,7 +114,119 @@ index c02bd31c8de1f087c8f0071c57e21b661e3a05ae..bc46d90925dce185449b6733ee79e0cc
  	}
  	stopAnimation() {
  		this.element.style.transition = "none";
-@@ -40785,14 +40822,16 @@ class MidiFileSequencer {
+@@ -33932,6 +33969,11 @@ class NoteEvent extends MidiEvent {
+ * @public
+ */
+ class NoteOnEvent extends NoteEvent {
++	/**
++	* How many milliseconds of real time before its tick the note sounds, at any tempo and playback speed (a drum grace).
++	* A standard MIDI file has no place for it, so an exported file plays the note on its tick.
++	*/
++	leadMs = 0;
+ 	constructor(track, tick, channel, noteKey, noteVelocity) {
+ 		super(track, tick, 128, channel, noteKey, noteVelocity);
+ 	}
+@@ -34207,6 +34249,7 @@ class MidiFileWire {
+ 				data[i + 3] = note.channel;
+ 				data[i + 4] = note.noteKey;
+ 				data[i + 5] = note.noteVelocity;
++				if (e.type === 128) data[i + 6] = note.leadMs;
+ 				break;
+ 			case 176:
+ 				const cc = e;
+@@ -34260,7 +34303,11 @@ class MidiFileWire {
+ 			case 88: return new TimeSignatureEvent(track, tick, data[i + 3], data[i + 4], data[i + 5], data[i + 6]);
+ 			case 241: return new AlphaTabRestEvent(track, tick, data[i + 3]);
+ 			case 242: return new AlphaTabMetronomeEvent(track, tick, data[i + 3], data[i + 4], data[i + 5]);
+-			case 128: return new NoteOnEvent(track, tick, data[i + 3], data[i + 4], data[i + 5]);
++			case 128: {
++				const noteOn = new NoteOnEvent(track, tick, data[i + 3], data[i + 4], data[i + 5]);
++				noteOn.leadMs = data[i + 6];
++				return noteOn;
++			}
+ 			case 144: return new NoteOffEvent(track, tick, data[i + 3], data[i + 4], data[i + 5]);
+ 			case 176: return new ControlChangeEvent(track, tick, data[i + 3], data[i + 4], data[i + 5]);
+ 			case 192: return new ProgramChangeEvent(track, tick, data[i + 3], data[i + 4]);
+@@ -40361,6 +40408,13 @@ class MidiSequencerState {
+ 	firstTimeSignatureNumerator = 0;
+ 	firstTimeSignatureDenominator = 0;
+ 	synthData = [];
++	/**
++	* Notes that sound a fixed real time before their written time (NoteOnEvent.leadMs), ordered by written time.
++	* The state's clock runs in score time, so a lead is lead * playbackSpeed there and changes with the speed:
++	* the notes cannot sit in synthData, whose order is fixed when the file loads.
++	*/
++	leadData = [];
++	leadIndex = 0;
+ 	metronomeClicks = [];
+ 	division = MidiUtils.QuarterTime;
+ 	eventIndex = 0;
+@@ -40452,6 +40506,7 @@ class MidiFileSequencer {
+ 		else if (timePosition < this._mainState.currentTime) {
+ 			this._mainState.currentTime = 0;
+ 			this._mainState.eventIndex = 0;
++			this._mainState.leadIndex = 0;
+ 			this._mainState.syncPointIndex = 0;
+ 			this._mainState.tempoChangeIndex = 0;
+ 			this._mainState.currentTempo = this._mainState.tempoChanges[0].bpm;
+@@ -40510,7 +40565,8 @@ class MidiFileSequencer {
+ 		let previousTick = 0;
+ 		for (const mEvent of events) {
+ 			const synthData = new SynthEvent(state.synthData.length, mEvent);
+-			state.synthData.push(synthData);
++			if (mEvent.type === 128 && mEvent.leadMs > 0) state.leadData.push(synthData);
++			else state.synthData.push(synthData);
+ 			const deltaTick = mEvent.tick - previousTick;
+ 			absTick += deltaTick;
+ 			absTime += deltaTick * (6e4 / (bpm * midiFile.division));
+@@ -40567,6 +40623,8 @@ class MidiFileSequencer {
+ 			if (a.time < b.time) return -1;
+ 			return a.eventIndex - b.eventIndex;
+ 		});
++		// The longer lead sounds first. Across groups this order holds while groups are further apart than their leads.
++		state.leadData.sort((a, b) => a.time - b.time || b.event.leadMs - a.event.leadMs || a.eventIndex - b.eventIndex);
+ 		state.endTime = absTime;
+ 		state.endTick = absTick;
+ 		state.metronomeChannel = maxChannel + 1;
+@@ -40585,6 +40643,21 @@ class MidiFileSequencer {
+ 			this._currentState.eventIndex++;
+ 			anyEventsDispatched = true;
+ 		}
++		return this._dispatchDueLeads() || anyEventsDispatched;
++	}
++	/**
++	* Dispatches the led notes whose time has come: their written time less their lead, scaled into score time.
++	*/
++	_dispatchDueLeads() {
++		const state = this._currentState;
++		let anyEventsDispatched = false;
++		while (state.leadIndex < state.leadData.length) {
++			const synthEvent = state.leadData[state.leadIndex];
++			if (synthEvent.time - synthEvent.event.leadMs * this.playbackSpeed >= state.currentTime) break;
++			this._synthesizer.dispatchEvent(synthEvent);
++			state.leadIndex++;
++			anyEventsDispatched = true;
++		}
+ 		return anyEventsDispatched;
+ 	}
+ 	_fillMidiEventQueueLimited(maxMilliseconds) {
+@@ -40601,6 +40674,7 @@ class MidiFileSequencer {
+ 			this._currentState.eventIndex++;
+ 			anyEventsDispatched = true;
+ 		}
++		if (this._currentState.currentTime < endTime) anyEventsDispatched = this._dispatchDueLeads() || anyEventsDispatched;
+ 		return anyEventsDispatched;
+ 	}
+ 	mainTickPositionToTimePosition(tickPosition) {
+@@ -40764,6 +40838,7 @@ class MidiFileSequencer {
+ 		if (this.isPlayingMain && this.mainPlaybackRange) this._currentState.currentTime = this.mainPlaybackRange.startTick;
+ 		else this._currentState.currentTime = 0;
+ 		this._currentState.eventIndex = 0;
++		this._currentState.leadIndex = 0;
+ 	}
+ 	resetOneTimeMidi() {
+ 		this._oneTimeState = null;
+@@ -40785,14 +40860,16 @@ class MidiFileSequencer {
  		let bpm = 120;
  		let timeSignatureNumerator = 4;
  		let timeSignatureDenominator = 4;
@@ -139,7 +251,76 @@ index c02bd31c8de1f087c8f0071c57e21b661e3a05ae..bc46d90925dce185449b6733ee79e0cc
  		}
  		state.tempoChanges.push(new MidiFileSequencerTempoChange(bpm, 0, 0));
  		const millisPerTick = 6e4 / (bpm * this._mainState.division);
-@@ -53195,7 +53234,7 @@ class AlphaTabApiBase {
+@@ -46635,9 +46712,11 @@ class AlphaSynthMidiFileHandler {
+ 		tick += this.tickShift;
+ 		if (!this._smf1Mode) this._midiFile.addEvent(new AlphaTabMetronomeEvent(0, tick, counter, durationInTicks, 0));
+ 	}
+-	addNote(track, start, length, key, velocity, channel) {
++	addNote(track, start, length, key, velocity, channel, leadMs = 0) {
+ 		start += this.tickShift;
+-		this._midiFile.addEvent(new NoteOnEvent(track, start, channel, AlphaSynthMidiFileHandler._fixValue(key), AlphaSynthMidiFileHandler._fixValue(velocity)));
++		const noteOn = new NoteOnEvent(track, start, channel, AlphaSynthMidiFileHandler._fixValue(key), AlphaSynthMidiFileHandler._fixValue(velocity));
++		noteOn.leadMs = leadMs;
++		this._midiFile.addEvent(noteOn);
+ 		this._midiFile.addEvent(new NoteOffEvent(track, start + length, channel, AlphaSynthMidiFileHandler._fixValue(key), AlphaSynthMidiFileHandler._fixValue(velocity)));
+ 	}
+ 	static _fixValue(value) {
+@@ -48138,7 +48217,9 @@ class MidiFileGenerator {
+ 		else {
+ 			const brushInfo = this._getBrushInfo(beat);
+ 			const rasgueadoInfo = this._getRasgueadoInfo(beat, audioDuration);
+-			for (const n of beat.notes) this._generateNote(n, barStartTick + beatStart, audioDuration, tempoOnBeatStart, brushInfo, rasgueadoInfo);
++			const lead = MidiFileGenerator._percussionGraceLead(beat);
++			if (lead) for (const n of beat.notes) this._generateNote(n, barStartTick + lead.mainBeat.playbackStart, 0, tempoOnBeatStart, brushInfo, rasgueadoInfo, lead.leadMs);
++			else for (const n of beat.notes) this._generateNote(n, barStartTick + beatStart, audioDuration, tempoOnBeatStart, brushInfo, rasgueadoInfo);
+ 		}
+ 		if (beat.fade !== 0) this._generateFade(beat, barStartTick + beatStart, audioDuration);
+ 		if (beat.vibrato !== 0) {
+@@ -48158,6 +48239,25 @@ class MidiFileGenerator {
+ 			});
+ 		}
+ 	}
++	/**
++	* How far a grace stroke on a drum staff (a flam or drag) sounds before the next stroke of its group, in real time.
++	* A drummer plays a flam this tight at any tempo, so the gap does not scale with the tempo or the playback speed.
++	*/
++	static percussionGraceLeadMs = 25;
++	/**
++	* Where a before-beat grace on a drum staff sounds: on its main beat's tick, led by the grace lead once per stroke
++	* that follows it in the group. The sequencer applies the lead in real time. Null for any other beat.
++	*/
++	static _percussionGraceLead(beat) {
++		const group = beat.graceGroup;
++		if (beat.graceType !== 2 || !beat.voice.bar.staff.isPercussion || !group || !group.isComplete) return null;
++		const mainBeat = group.beats[group.beats.length - 1].nextBeat;
++		if (!mainBeat || mainBeat.voice !== beat.voice) return null;
++		return {
++			mainBeat,
++			leadMs: (group.beats.length - group.beats.indexOf(beat)) * MidiFileGenerator.percussionGraceLeadMs
++		};
++	}
+ 	static _calculateTripletFeelInfo(beatStart, audioDuration, beat) {
+ 		let initialDuration;
+ 		switch (beat.voice.bar.masterBar.tripletFeel) {
+@@ -48229,7 +48329,7 @@ class MidiFileGenerator {
+ 		}
+ 		return track.playbackInfo.primaryChannel;
+ 	}
+-	_generateNote(note, beatStart, beatDuration, tempoOnBeatStart, brushInfo, rasgueadoInfo) {
++	_generateNote(note, beatStart, beatDuration, tempoOnBeatStart, brushInfo, rasgueadoInfo, leadMs = 0) {
+ 		const track = note.beat.voice.bar.staff.track;
+ 		const staff = note.beat.voice.bar.staff;
+ 		let noteKey = note.calculateRealValue(this.applyTranspositionPitches, true);
+@@ -48272,7 +48372,7 @@ class MidiFileGenerator {
+ 		else if (note.beat.hasWhammyBar && note.index === 0) this._generateWhammy(note.beat, noteStart, noteDuration, channel, tempoOnBeatStart);
+ 		else if (note.slideInType !== 0 || note.slideOutType !== 0) this._generateSlide(note, noteStart, noteDuration, noteKey, channel, tempoOnBeatStart);
+ 		else if (note.vibrato !== 0 || note.isTieDestination && note.tieOrigin.vibrato !== 0) this._generateVibrato(note, noteStart, noteDuration, noteKey, channel);
+-		if (!note.isTieDestination && (!note.slideOrigin || note.slideOrigin.slideOutType !== 2)) this._handler.addNote(track.index, noteStart, noteSoundDuration, noteKey, velocity, channel);
++		if (!note.isTieDestination && (!note.slideOrigin || note.slideOrigin.slideOutType !== 2)) this._handler.addNote(track.index, noteStart, noteSoundDuration, noteKey, velocity, channel, leadMs);
+ 	}
+ 	/**
+ 	* For every note within the octave, the number of keys to go up when playing ornaments.
+@@ -53195,7 +53295,7 @@ class AlphaTabApiBase {
  		if (this._isDestroyed) return;
  		this._beatVisibilityChecker.bounds = this.boundsLookup;
  		this._currentBeat = null;
@@ -149,7 +330,7 @@ index c02bd31c8de1f087c8f0071c57e21b661e3a05ae..bc46d90925dce185449b6733ee79e0cc
  		this.postRenderFinished.trigger();
  		this.uiFacade.triggerEvent(this.container, "postRenderFinished", null);
 diff --git a/dist/alphaTab.js b/dist/alphaTab.js
-index 0934d6f5c1dc89ed4468663ead397ddfb09a6ed0..b137f74564a0281e80a47f6492d1f9d5a5df7257 100644
+index 0934d6f5c1dc89ed4468663ead397ddfb09a6ed0..30a9b39eb06625a0027484b936405f039e1a911f 100644
 --- a/dist/alphaTab.js
 +++ b/dist/alphaTab.js
 @@ -13482,7 +13482,7 @@
