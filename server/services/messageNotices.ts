@@ -70,9 +70,9 @@ export class MessageNotices extends Context.Service<MessageNotices>()("dfg-rocks
 
       /**
        * messages__email_unread: emails `user_id` the unread messages told to them that no earlier
-       * email covered. Sends nothing when the user turned message email off, has no email
-       * address, or has read them all. It runs in one transaction, so the email and the record of
-       * what it covered commit together.
+       * email covered. Sends nothing when the user turned message email off, has no primary email
+       * address (which is always verified), or has read them all. It runs in one transaction, so
+       * the email and the record of what it covered commit together.
        */
       emailUnread: Effect.fn("MessageNotices.emailUnread")(
         function* ({ user_id }: typeof UnreadMessagesEmail.Type) {
@@ -122,7 +122,7 @@ export class MessageNotices extends Context.Service<MessageNotices>()("dfg-rocks
               )
               // Compared in SQL: a JavaScript Date would drop the timestamps' microseconds.
               .where(
-                sql<boolean>`message.created_at > coalesce(secrets.messages_emailed_until, '-infinity')`,
+                sql<boolean>`message.created_at > secrets.messages_emailed_until`,
               )
               .orderBy("message.created_at", "asc"),
           );

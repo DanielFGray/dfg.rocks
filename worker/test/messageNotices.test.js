@@ -186,4 +186,16 @@ describe("message notices", () => {
     );
     expect(await emailUnread(family.parent, family.parentEmail)).toEqual([]);
   });
+
+  test("leaves out messages sent before the account's message email started", async () => {
+    // A user no earlier test emailed, so only the account's own start limits the email.
+    const reader = await user("Olive", "student");
+    await pool.query(
+      "insert into app_public.messages (sender_id, recipient_id, body, created_at) values ($1, $2, 'Old news', now() - interval '1 day')",
+      [family.teacher, reader.id],
+    );
+    await send(family.teacher, reader.id, "Fresh news");
+    const [mail] = await emailUnread(reader.id, reader.email);
+    expect(mail.variables.rows.map((/** @type {any} */ row) => row.body)).toEqual(["Fresh news"]);
+  });
 });

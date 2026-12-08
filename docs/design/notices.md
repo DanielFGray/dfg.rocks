@@ -17,7 +17,7 @@ A notice tells a user that something happened in the portal: a new message, and 
 
 1. An insert on `app_public.messages` queues `messages__notify` through `app_private.tg__add_job`.
 2. `messages__notify` (`server/services/messageNotices.ts`) queues `messages__email_unread` for each user told about the message. The job runs 10 minutes later, with the job key `messages__email_unread:<user>` in `preserve_run_at` mode. A later message in the burst replaces the queued job but keeps its run time, so the email goes 10 minutes after the first message.
-3. When it runs, `messages__email_unread` checks the user's setting, then emails every unread message told to them that is newer than `app_private.user_secrets.messages_emailed_until`. It sends nothing when there is none. The email shows the newest 20 messages, each body cut at 1,000 characters, and counts the rest.
+3. When it runs, `messages__email_unread` checks the user's setting, then emails every unread message told to them that is newer than `app_private.user_secrets.messages_emailed_until`, to their primary address, which the schema requires to be verified. It sends nothing when there is none. That time starts when the account does (for accounts older than message email, when the migration ran), so the first email does not list every message left unread before. The email shows the newest 20 messages, each body cut at 1,000 characters, and counts the rest.
 4. The email job and the new `messages_emailed_until` commit in one transaction. The time is compared and set in SQL: a JavaScript Date drops the timestamp's microseconds, so the last emailed message would compare as newer.
 
 ## Unsubscribe without sign-in

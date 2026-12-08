@@ -38,8 +38,15 @@ comment on table app_public.notice_opt_outs is
 alter table app_private.user_secrets
   add column if not exists notice_token text not null default encode(gen_random_bytes(18), 'hex');
 -- The newest message an unread-messages email has covered, so the next email lists only newer ones.
+-- It starts when the account (or this migration) does, so the first email does not list every
+-- message left unread before message email existed.
 alter table app_private.user_secrets
   add column if not exists messages_emailed_until timestamptz;
+update app_private.user_secrets set messages_emailed_until = now()
+  where messages_emailed_until is null;
+alter table app_private.user_secrets
+  alter column messages_emailed_until set default now(),
+  alter column messages_emailed_until set not null;
 
 /*
  * The users told about a message to `recipient_id`: the recipient, and when the recipient is a

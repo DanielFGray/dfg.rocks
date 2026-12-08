@@ -120,7 +120,7 @@ export interface AppPrivateUserSecrets {
   last_login_at: Generated<Timestamp>;
   magic_link_token: string | null;
   magic_link_token_expires_at: Timestamp | null;
-  messages_emailed_until: Timestamp | null;
+  messages_emailed_until: Generated<Timestamp>;
   notice_token: Generated<string>;
   password_hash: string | null;
   reset_password_token: string | null;
