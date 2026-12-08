@@ -661,6 +661,8 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
   }),
 }) {
   static readonly layer = Layer.effect(this, this.make);
+  static readonly layerWithHttp = <R>(client: Layer.Layer<HttpClient.HttpClient, never, R>) =>
+    this.layer.pipe(Layer.provide(client));
 
   // Sync helpers — no I/O needed
   static getAuthCookieName(): string {

@@ -5,11 +5,13 @@ import { NodeServices } from "@effect/platform-node";
 import { WorkerError } from "@danielfgray/stompbox/worker";
 import { OwnerPool } from "../pools.js";
 import { Worker } from "../../worker/worker.js";
+import { GoogleCalendar } from "../services/googleCalendar.js";
 
 it.effect("fails the layer when the worker runner cannot start", () =>
   Effect.gen(function* () {
     const rootDatabase = OwnerPool.layer;
     const worker = Worker.layer.pipe(
+      Layer.provide(GoogleCalendar.layer),
       Layer.provide(rootDatabase),
       Layer.provide(NodeServices.layer),
       Layer.provide(FetchHttpClient.layer),

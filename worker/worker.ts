@@ -60,7 +60,8 @@ export class WorkerJobs extends Context.Service<WorkerJobs>()("dfg-rocks/worker/
       Layer.mergeAll(
         AccountMail.layer,
         EmailDeliveryLive,
-        CalendarSync.layer,
+        // The application's GoogleCalendar, so E2E jobs write to the same fake the API reads.
+        CalendarSync.layerNoDeps,
         BillingLedger.layer,
         RecurringSchedule.layer,
         Invitations.layer,

@@ -13,6 +13,7 @@ import { ContactMethod } from "../../shared/contactOptions.js";
 import { SubscriptionPlan } from "../../shared/api/subscriptions.js";
 import { Testing } from "../services/testing.js";
 import {
+  BillingModel,
   BooleanFromString,
   ContentVisibility,
   FamilyInviteRole,
@@ -20,7 +21,10 @@ import {
   LocationType,
 } from "../../shared/schemas.js";
 import { setSessionCookie } from "./raw.js";
-import { FailureBoundary, failureBoundaryErrors } from "../../shared/api/failureBoundary.js";
+import {
+  FailureBoundary,
+  failureBoundaryErrors,
+} from "../../shared/api/failureBoundary.js";
 import { toHttpError } from "../dbErrors.js";
 import { FailureBoundaryLayer } from "@danielfgray/stompbox/http/server";
 
@@ -28,7 +32,12 @@ const TestingLoginQuery = S.Struct({
   username: S.optional(S.String),
   password: S.optional(S.String),
   role: S.optional(
-    S.Union([S.Literal("admin"), S.Literal("teacher"), S.Literal("student"), S.Literal("parent")]),
+    S.Union([
+      S.Literal("admin"),
+      S.Literal("teacher"),
+      S.Literal("student"),
+      S.Literal("parent"),
+    ]),
   ),
   name: S.optional(S.String),
   email: S.optional(S.String),
@@ -133,6 +142,14 @@ const TestingSeedLessonQuery = S.Struct({
   status: S.optional(LessonStatus),
 });
 
+const TestingSeedRateQuery = S.Struct({
+  username: S.String,
+  location_type: LocationType,
+  rate_cents: S.FiniteFromString,
+  duration_minutes: S.optional(S.Literals(["30", "60"])),
+  billing_model: S.optional(BillingModel),
+});
+
 export const testingGroup = HttpApiGroup.make("testing")
   .add(
     HttpApiEndpoint.get("login", "/testing/login", {
@@ -140,9 +157,13 @@ export const testingGroup = HttpApiGroup.make("testing")
     }),
   )
   .add(
-    HttpApiEndpoint.get("testimonialReminder", "/testing/testimonial-reminder", {
-      query: TestingTestimonialReminderQuery,
-    }),
+    HttpApiEndpoint.get(
+      "testimonialReminder",
+      "/testing/testimonial-reminder",
+      {
+        query: TestingTestimonialReminderQuery,
+      },
+    ),
   )
   .add(HttpApiEndpoint.get("clear", "/testing/clear", {}))
   .add(
@@ -176,9 +197,13 @@ export const testingGroup = HttpApiGroup.make("testing")
     }),
   )
   .add(
-    HttpApiEndpoint.get("seedFamilyMembership", "/testing/seed-family-membership", {
-      query: TestingSeedFamilyMembershipQuery,
-    }),
+    HttpApiEndpoint.get(
+      "seedFamilyMembership",
+      "/testing/seed-family-membership",
+      {
+        query: TestingSeedFamilyMembershipQuery,
+      },
+    ),
   )
   .add(
     HttpApiEndpoint.get("seedSubscription", "/testing/seed-subscription", {
@@ -215,9 +240,17 @@ export const testingGroup = HttpApiGroup.make("testing")
       query: TestingSeedLessonQuery,
     }),
   )
+  .add(HttpApiEndpoint.get("connectCalendar", "/testing/connect-calendar", {}))
+  .add(
+    HttpApiEndpoint.get("seedRate", "/testing/seed-rate", {
+      query: TestingSeedRateQuery,
+    }),
+  )
   .prefix("/api");
 
-const testingApi = HttpApi.make("dfg").add(testingGroup).middleware(FailureBoundary);
+const testingApi = HttpApi.make("dfg")
+  .add(testingGroup)
+  .middleware(FailureBoundary);
 
 /** The testing API as its own router layer. app.ts imports this module only outside production. */
 
@@ -236,208 +269,249 @@ const dieUnexpected = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     S.is(boundaryAnswer)(error) ? Effect.fail(error) : Effect.die(error),
   );
 
-export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (handlers) =>
-  handlers
-    .handle(
-      "login",
-      Effect.fnUntraced(function* ({ query }) {
-        const session = yield* Testing.use((testingService) =>
-          testingService.login({
-            username: query.username,
-            password: query.password,
-            role: query.role,
-            name: query.name,
-            email: query.email,
-            onboarded: query.onboarded,
-          }),
-        );
-        let response = HttpServerResponse.redirect("/dashboard");
-        response = yield* setSessionCookie(response, session.token, session.expiresAt);
-        return response;
-      }, dieUnexpected),
-    )
-    .handle(
-      "testimonialReminder",
-      Effect.fnUntraced(function* ({ query }) {
-        yield* Testing.use((testingService) =>
-          testingService.setTestimonialReminder({
-            username: query.username,
-            promptEnabled: query.prompt_enabled ?? false,
-            nextPromptAt: query.next_prompt_at ? new Date(query.next_prompt_at) : null,
-          }),
-        );
-        return HttpServerResponse.redirect("/dashboard");
-      }, dieUnexpected),
-    )
-    .handle(
-      "clear",
-      Effect.fnUntraced(function* () {
-        yield* Testing.use((testingService) => testingService.clear());
-        return HttpServerResponse.redirect("/login");
-      }, dieUnexpected),
-    )
-    .handle(
-      "seedSubmission",
-      Effect.fnUntraced(function* ({ payload }) {
-        const submissionId = yield* Testing.use((testingService) =>
-          testingService.seedSubmission(payload),
-        );
-        return HttpServerResponse.jsonUnsafe({ submissionId });
-      }, dieUnexpected),
-    )
-    .handle(
-      "seedCourse",
-      Effect.fnUntraced(function* ({ payload }) {
-        const courseId = yield* Testing.use((testingService) => testingService.seedCourse(payload));
-        return HttpServerResponse.jsonUnsafe({ success: true, courseId });
-      }, dieUnexpected),
-    )
-    .handle(
-      "seedMaterial",
-      Effect.fnUntraced(function* ({ payload }) {
-        const materialId = yield* Testing.use((testingService) =>
-          testingService.seedMaterial(payload),
-        );
-        return HttpServerResponse.jsonUnsafe({ success: true, materialId });
-      }, dieUnexpected),
-    )
-    .handle(
-      "assignMaterial",
-      Effect.fnUntraced(function* ({ query }) {
-        const materialId = yield* Testing.use((testingService) =>
-          testingService.assignMaterial({
-            username: query.username,
-            materialTitle: query.material_title,
-            assignedTrackIndex: query.assigned_track_index,
-          }),
-        );
-        return HttpServerResponse.jsonUnsafe({ success: true, materialId });
-      }, dieUnexpected),
-    )
-    .handle(
-      "enroll",
-      Effect.fnUntraced(function* ({ query }) {
-        const courseId = yield* Testing.use((testingService) =>
-          testingService.enroll({
-            username: query.username,
-            courseTitle: query.course_title,
-          }),
-        );
-        return HttpServerResponse.jsonUnsafe({ success: true, courseId });
-      }, dieUnexpected),
-    )
-    .handle(
-      "seedFamily",
-      Effect.fnUntraced(function* ({ query }) {
-        yield* Testing.use((testingService) =>
-          testingService.seedFamily({
-            slug: query.slug,
-            name: query.name,
-            ownerUsername: query.owner_username,
-          }),
-        );
-        return HttpServerResponse.jsonUnsafe({ success: true });
-      }, dieUnexpected),
-    )
-    .handle(
-      "seedSubscription",
-      Effect.fnUntraced(function* ({ query }) {
-        yield* Testing.use((testingService) =>
-          testingService.seedSubscription({
-            username: query.username,
-            plan: query.plan,
-            status: query.status ?? "active",
-            periodEndInDays: query.period_end_days ?? 30,
-            cancelAtPeriodEnd: query.cancel_at_period_end ?? false,
-          }),
-        );
-        return HttpServerResponse.jsonUnsafe({ success: true });
-      }, dieUnexpected),
-    )
-    .handle(
-      "seedFamilyMembership",
-      Effect.fnUntraced(function* ({ query }) {
-        yield* Testing.use((testingService) =>
-          testingService.seedFamilyMembership({
-            username: query.username,
-            familySlug: query.family_slug,
-            isOwner: query.is_owner ?? false,
-            isBillingContact: query.is_billing_contact ?? false,
-          }),
-        );
-        return HttpServerResponse.jsonUnsafe({ success: true });
-      }, dieUnexpected),
-    )
-    .handle(
-      "seedInvitation",
-      Effect.fnUntraced(function* ({ query }) {
-        const invitation = yield* Testing.use((testingService) =>
-          testingService.seedInvitation({
-            email: query.email,
-            familySlug: query.family_slug,
-            invitedRole: query.invited_role,
-            expiresAt: query.expires_at ? new Date(query.expires_at) : undefined,
-          }),
-        );
-        return HttpServerResponse.redirect(
-          `/accept-invite?id=${invitation.invitationId}&code=${invitation.code}`,
-        );
-      }, dieUnexpected),
-    )
-    .handle(
-      "seedDeleteAccount",
-      Effect.fnUntraced(function* ({ query }) {
-        const token = yield* Testing.use((testingService) =>
-          testingService.seedDeleteAccount(query.username),
-        );
-        return HttpServerResponse.redirect(`/confirm-delete-account?token=${token}`);
-      }, dieUnexpected),
-    )
-    .handle(
-      "invitationLink",
-      Effect.fnUntraced(function* ({ query }) {
-        const link = yield* Testing.use((testingService) =>
-          testingService.invitationLink(query.email),
-        );
-        return HttpServerResponse.redirect(
-          `/invite?${new URLSearchParams({ id: link.id, token: link.token })}`,
-        );
-      }, dieUnexpected),
-    )
-    .handle(
-      "expireInvitation",
-      Effect.fnUntraced(function* ({ query }) {
-        yield* Testing.use((testingService) => testingService.expireInvitation(query.email));
-      }, dieUnexpected),
-    )
-    .handle(
-      "seedMessage",
-      Effect.fnUntraced(function* ({ payload }) {
-        yield* Testing.use((testingService) =>
-          testingService.seedMessage({
-            senderUsername: payload.sender_username,
-            recipientUsername: payload.recipient_username,
-            body: payload.body,
-          }),
-        );
-        return HttpServerResponse.jsonUnsafe({ success: true });
-      }, dieUnexpected),
-    )
-    .handle(
-      "seedLesson",
-      Effect.fnUntraced(function* ({ query }) {
-        yield* Testing.use((testingService) =>
-          testingService.seedLesson({
-            username: query.username,
-            scheduledAt: query.scheduled_at,
-            durationMinutes: query.duration_minutes ?? 60,
-            locationType: query.location_type ?? "online",
-            status: query.status ?? "scheduled",
-          }),
-        );
-        return HttpServerResponse.jsonUnsafe({ success: true });
-      }, dieUnexpected),
-    ),
+export const TestingApiGroupLive = HttpApiBuilder.group(
+  testingApi,
+  "testing",
+  (handlers) =>
+    handlers
+      .handle(
+        "login",
+        Effect.fnUntraced(function* ({ query }) {
+          const session = yield* Testing.use((testingService) =>
+            testingService.login({
+              username: query.username,
+              password: query.password,
+              role: query.role,
+              name: query.name,
+              email: query.email,
+              onboarded: query.onboarded,
+            }),
+          );
+          let response = HttpServerResponse.redirect("/dashboard");
+          response = yield* setSessionCookie(
+            response,
+            session.token,
+            session.expiresAt,
+          );
+          return response;
+        }, dieUnexpected),
+      )
+      .handle(
+        "testimonialReminder",
+        Effect.fnUntraced(function* ({ query }) {
+          yield* Testing.use((testingService) =>
+            testingService.setTestimonialReminder({
+              username: query.username,
+              promptEnabled: query.prompt_enabled ?? false,
+              nextPromptAt: query.next_prompt_at
+                ? new Date(query.next_prompt_at)
+                : null,
+            }),
+          );
+          return HttpServerResponse.redirect("/dashboard");
+        }, dieUnexpected),
+      )
+      .handle(
+        "clear",
+        Effect.fnUntraced(function* () {
+          yield* Testing.use((testingService) => testingService.clear());
+          return HttpServerResponse.redirect("/login");
+        }, dieUnexpected),
+      )
+      .handle(
+        "seedSubmission",
+        Effect.fnUntraced(function* ({ payload }) {
+          const submissionId = yield* Testing.use((testingService) =>
+            testingService.seedSubmission(payload),
+          );
+          return HttpServerResponse.jsonUnsafe({ submissionId });
+        }, dieUnexpected),
+      )
+      .handle(
+        "seedCourse",
+        Effect.fnUntraced(function* ({ payload }) {
+          const courseId = yield* Testing.use((testingService) =>
+            testingService.seedCourse(payload),
+          );
+          return HttpServerResponse.jsonUnsafe({ success: true, courseId });
+        }, dieUnexpected),
+      )
+      .handle(
+        "seedMaterial",
+        Effect.fnUntraced(function* ({ payload }) {
+          const materialId = yield* Testing.use((testingService) =>
+            testingService.seedMaterial(payload),
+          );
+          return HttpServerResponse.jsonUnsafe({ success: true, materialId });
+        }, dieUnexpected),
+      )
+      .handle(
+        "assignMaterial",
+        Effect.fnUntraced(function* ({ query }) {
+          const materialId = yield* Testing.use((testingService) =>
+            testingService.assignMaterial({
+              username: query.username,
+              materialTitle: query.material_title,
+              assignedTrackIndex: query.assigned_track_index,
+            }),
+          );
+          return HttpServerResponse.jsonUnsafe({ success: true, materialId });
+        }, dieUnexpected),
+      )
+      .handle(
+        "enroll",
+        Effect.fnUntraced(function* ({ query }) {
+          const courseId = yield* Testing.use((testingService) =>
+            testingService.enroll({
+              username: query.username,
+              courseTitle: query.course_title,
+            }),
+          );
+          return HttpServerResponse.jsonUnsafe({ success: true, courseId });
+        }, dieUnexpected),
+      )
+      .handle(
+        "seedFamily",
+        Effect.fnUntraced(function* ({ query }) {
+          yield* Testing.use((testingService) =>
+            testingService.seedFamily({
+              slug: query.slug,
+              name: query.name,
+              ownerUsername: query.owner_username,
+            }),
+          );
+          return HttpServerResponse.jsonUnsafe({ success: true });
+        }, dieUnexpected),
+      )
+      .handle(
+        "seedSubscription",
+        Effect.fnUntraced(function* ({ query }) {
+          yield* Testing.use((testingService) =>
+            testingService.seedSubscription({
+              username: query.username,
+              plan: query.plan,
+              status: query.status ?? "active",
+              periodEndInDays: query.period_end_days ?? 30,
+              cancelAtPeriodEnd: query.cancel_at_period_end ?? false,
+            }),
+          );
+          return HttpServerResponse.jsonUnsafe({ success: true });
+        }, dieUnexpected),
+      )
+      .handle(
+        "seedFamilyMembership",
+        Effect.fnUntraced(function* ({ query }) {
+          yield* Testing.use((testingService) =>
+            testingService.seedFamilyMembership({
+              username: query.username,
+              familySlug: query.family_slug,
+              isOwner: query.is_owner ?? false,
+              isBillingContact: query.is_billing_contact ?? false,
+            }),
+          );
+          return HttpServerResponse.jsonUnsafe({ success: true });
+        }, dieUnexpected),
+      )
+      .handle(
+        "seedInvitation",
+        Effect.fnUntraced(function* ({ query }) {
+          const invitation = yield* Testing.use((testingService) =>
+            testingService.seedInvitation({
+              email: query.email,
+              familySlug: query.family_slug,
+              invitedRole: query.invited_role,
+              expiresAt: query.expires_at
+                ? new Date(query.expires_at)
+                : undefined,
+            }),
+          );
+          return HttpServerResponse.redirect(
+            `/accept-invite?id=${invitation.invitationId}&code=${invitation.code}`,
+          );
+        }, dieUnexpected),
+      )
+      .handle(
+        "seedDeleteAccount",
+        Effect.fnUntraced(function* ({ query }) {
+          const token = yield* Testing.use((testingService) =>
+            testingService.seedDeleteAccount(query.username),
+          );
+          return HttpServerResponse.redirect(
+            `/confirm-delete-account?token=${token}`,
+          );
+        }, dieUnexpected),
+      )
+      .handle(
+        "invitationLink",
+        Effect.fnUntraced(function* ({ query }) {
+          const link = yield* Testing.use((testingService) =>
+            testingService.invitationLink(query.email),
+          );
+          return HttpServerResponse.redirect(
+            `/invite?${new URLSearchParams({ id: link.id, token: link.token })}`,
+          );
+        }, dieUnexpected),
+      )
+      .handle(
+        "expireInvitation",
+        Effect.fnUntraced(function* ({ query }) {
+          yield* Testing.use((testingService) =>
+            testingService.expireInvitation(query.email),
+          );
+        }, dieUnexpected),
+      )
+      .handle(
+        "seedMessage",
+        Effect.fnUntraced(function* ({ payload }) {
+          yield* Testing.use((testingService) =>
+            testingService.seedMessage({
+              senderUsername: payload.sender_username,
+              recipientUsername: payload.recipient_username,
+              body: payload.body,
+            }),
+          );
+          return HttpServerResponse.jsonUnsafe({ success: true });
+        }, dieUnexpected),
+      )
+      .handle(
+        "seedLesson",
+        Effect.fnUntraced(function* ({ query }) {
+          yield* Testing.use((testingService) =>
+            testingService.seedLesson({
+              username: query.username,
+              scheduledAt: query.scheduled_at,
+              durationMinutes: query.duration_minutes ?? 60,
+              locationType: query.location_type ?? "online",
+              status: query.status ?? "scheduled",
+            }),
+          );
+          return HttpServerResponse.jsonUnsafe({ success: true });
+        }, dieUnexpected),
+      )
+      .handle(
+        "connectCalendar",
+        Effect.fnUntraced(function* () {
+          yield* Testing.use((testingService) =>
+            testingService.connectCalendar(),
+          );
+          return HttpServerResponse.jsonUnsafe({ success: true });
+        }, dieUnexpected),
+      )
+      .handle(
+        "seedRate",
+        Effect.fnUntraced(function* ({ query }) {
+          yield* Testing.use((testingService) =>
+            testingService.seedRate({
+              username: query.username,
+              locationType: query.location_type,
+              rateCents: query.rate_cents,
+              durationMinutes: query.duration_minutes === "30" ? 30 : 60,
+              billingModel: query.billing_model ?? "single_booking",
+            }),
+          );
+          return HttpServerResponse.jsonUnsafe({ success: true });
+        }, dieUnexpected),
+      ),
 );
 
 /** The testing routes create users and sessions at will, so they refuse to build in production. */

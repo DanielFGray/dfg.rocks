@@ -11,20 +11,47 @@ import { FailureBoundary } from "../shared/api/failureBoundary.js";
 import { toHttpError } from "./dbErrors.js";
 import { FailureBoundaryLayer } from "@danielfgray/stompbox/http/server";
 import { AuthApiGroupLive } from "./api/auth.js";
-import { CoursesApiGroupLive, CoursesAdminApiGroupLive } from "./api/courses.js";
-import { MaterialsApiGroupLive, MaterialsAdminApiGroupLive } from "./api/materials.js";
-import { PracticeApiGroupLive, PracticeAdminApiGroupLive } from "./api/practice.js";
+import {
+  CoursesApiGroupLive,
+  CoursesAdminApiGroupLive,
+} from "./api/courses.js";
+import {
+  MaterialsApiGroupLive,
+  MaterialsAdminApiGroupLive,
+} from "./api/materials.js";
+import {
+  PracticeApiGroupLive,
+  PracticeAdminApiGroupLive,
+} from "./api/practice.js";
 import { MessagesApiGroupLive } from "./api/messages.js";
-import { LessonsApiGroupLive, LessonsAdminApiGroupLive } from "./api/lessons.js";
+import {
+  LessonsApiGroupLive,
+  LessonsAdminApiGroupLive,
+} from "./api/lessons.js";
 import { AccountsApiGroupLive } from "./api/accounts.js";
-import { TestimonialsApiGroupLive, TestimonialsAdminApiGroupLive } from "./api/testimonials.js";
-import { FamiliesApiGroupLive, FamiliesAdminApiGroupLive } from "./api/families.js";
+import {
+  TestimonialsApiGroupLive,
+  TestimonialsAdminApiGroupLive,
+} from "./api/testimonials.js";
+import {
+  FamiliesApiGroupLive,
+  FamiliesAdminApiGroupLive,
+} from "./api/families.js";
 import { RealtimeApiGroupLive } from "./api/realtime.js";
-import { CalendarConnectAdminApiGroupLive, CalendarAdminApiGroupLive } from "./api/calendar.js";
+import {
+  CalendarConnectAdminApiGroupLive,
+  CalendarAdminApiGroupLive,
+} from "./api/calendar.js";
 import { GuardsLive } from "./api/guards.js";
 import { StudentsAdminApiGroupLive } from "./api/students.js";
-import { PeopleStaffApiGroupLive, PeopleAdminApiGroupLive } from "./api/people.js";
-import { InvitationsStaffApiGroupLive, InvitationsPublicApiGroupLive } from "./api/invitations.js";
+import {
+  PeopleStaffApiGroupLive,
+  PeopleAdminApiGroupLive,
+} from "./api/people.js";
+import {
+  InvitationsStaffApiGroupLive,
+  InvitationsPublicApiGroupLive,
+} from "./api/invitations.js";
 import { OnboardingApiGroupLive } from "./api/onboarding.js";
 import { MonthlyBillingAdminApiGroupLive } from "./api/monthlyBilling.js";
 import { PayersAdminApiGroupLive } from "./api/payers.js";
@@ -106,14 +133,31 @@ const rateLimitLayer = Layer.unwrap(
 const stripeLayer = Layer.unwrap(
   Effect.gen(function* () {
     if ((yield* Config.String("NODE_ENV")) !== "test") return Stripe.layer;
-    const { stripeFakeHttp } = yield* Effect.promise(() => import("./services/stripeFake.js"));
+    const { stripeFakeHttp } = yield* Effect.promise(
+      () => import("./services/stripeFake.js"),
+    );
     return Stripe.layerWithHttp(stripeFakeHttp);
+  }),
+);
+
+// E2E runs answer Google Calendar from an in-memory calendar. CalendarFake stays in the context, so
+// the testing API can connect and empty it; outside E2E it is absent.
+const googleCalendarLayer = Layer.unwrap(
+  Effect.gen(function* () {
+    if ((yield* Config.String("NODE_ENV")) !== "test")
+      return GoogleCalendar.layer;
+    const { CalendarFake } = yield* Effect.promise(
+      () => import("./services/googleCalendarFake.js"),
+    );
+    return GoogleCalendar.layerWithHttp(CalendarFake.layerHttp).pipe(
+      Layer.provideMerge(CalendarFake.layer),
+    );
   }),
 );
 
 const servicesLayer = Layer.mergeAll(
   Realtime.layer,
-  GoogleCalendar.layer,
+  googleCalendarLayer,
   Sessions.layer,
   Lessons.layer,
   RecurringSchedule.layer,
@@ -149,7 +193,8 @@ const servicesLayer = Layer.mergeAll(
 export const applicationLayer = servicesLayer;
 
 /** The services the API handler runs on: the application services and the job runner. */
-export type ApplicationServices = Layer.Success<typeof applicationLayer> | Worker;
+export type ApplicationServices =
+  Layer.Success<typeof applicationLayer> | Worker;
 
 /** The services of the server process: those of the API handler, and the API in this process. */
 export type AppServices = ApplicationServices | InProcessApi;
@@ -201,7 +246,9 @@ const ApiLive = HttpApiBuilder.layer(Contract).pipe(
 const TestingMountLive = Layer.unwrap(
   Effect.gen(function* () {
     if ((yield* Config.String("NODE_ENV")) === "production") return Layer.empty;
-    const { TestingHttpApiLive } = yield* Effect.promise(() => import("./api/testing.js"));
+    const { TestingHttpApiLive } = yield* Effect.promise(
+      () => import("./api/testing.js"),
+    );
     return TestingHttpApiLive;
   }),
 );

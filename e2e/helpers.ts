@@ -1,7 +1,13 @@
-import { test as base, expect, type ConsoleMessage, type Page } from "@playwright/test";
+import {
+  test as base,
+  expect,
+  type ConsoleMessage,
+  type Page,
+} from "@playwright/test";
 import type { UserRole } from "../shared/schemas.js";
 
-const vitePort = process.env.PLAYWRIGHT_VITE_PORT || process.env.VITE_PORT || "4174";
+const vitePort =
+  process.env.PLAYWRIGHT_VITE_PORT || process.env.VITE_PORT || "4174";
 const api_url = process.env.API_URL || `http://127.0.0.1:${vitePort}`;
 
 type TestingApi = {
@@ -46,7 +52,11 @@ type TestingApi = {
     assignedTrackIndex?: number,
   ): Promise<void>;
   enroll(username: string, courseTitle: string): Promise<void>;
-  seedFamily(data?: { name?: string; slug?: string; owner_username?: string }): Promise<void>;
+  seedFamily(data?: {
+    name?: string;
+    slug?: string;
+    owner_username?: string;
+  }): Promise<void>;
   seedFamilyMembership(data: {
     username: string;
     family_slug: string;
@@ -77,6 +87,15 @@ type TestingApi = {
     duration_minutes?: number;
     location_type?: string;
     status?: string;
+  }): Promise<void>;
+  /** Connects the server's in-memory calendar with no events, so booking shows slots. */
+  connectCalendar(): Promise<void>;
+  seedRate(data: {
+    username: string;
+    location_type: string;
+    rate_cents: number;
+    duration_minutes?: 30 | 60;
+    billing_model?: "single_booking" | "monthly_prepaid";
   }): Promise<void>;
   seedMessage(data: {
     sender_username: string;
@@ -142,25 +161,38 @@ export const test = base.extend<{
   expectRefusedFeedbackPost: [false, { option: true }],
   expectRefusedApi: [[], { option: true }],
   browserErrorGuard: [
-    async ({ page, expectMissingPages, expectRefusedFeedbackPost, expectRefusedApi }, use) => {
+    async (
+      { page, expectMissingPages, expectRefusedFeedbackPost, expectRefusedApi },
+      use,
+    ) => {
       const browserErrors: string[] = [];
       const handleConsole = (message: ConsoleMessage) => {
         const type = message.type();
         const text = message.text();
         if (
           type === "error" ||
-          (type === "warning" && regressionWarningPatterns.some((pattern) => pattern.test(text)))
+          (type === "warning" &&
+            regressionWarningPatterns.some((pattern) => pattern.test(text)))
         ) {
           const { url, lineNumber, columnNumber } = message.location();
           // Chromium's built-in PDF viewer, which runs in the PDF preview iframe
           // (MaterialPreview), intermittently fails to load
           // chrome://resources/css/text_defaults_md.css. These URLs belong to
           // Chromium's own pages; no app or test code can cause or fix them.
-          if (url.startsWith("chrome://") || url.startsWith("chrome-extension://")) return;
+          if (
+            url.startsWith("chrome://") ||
+            url.startsWith("chrome-extension://")
+          )
+            return;
           // A page that answers 404 for a missing record is logged by the browser at the page's own
           // URL. Only a test that asks for a missing page may see that one; a missing script or image
           // still fails.
-          if (expectMissingPages && text.includes("status of 404") && url === page.url()) return;
+          if (
+            expectMissingPages &&
+            text.includes("status of 404") &&
+            url === page.url()
+          )
+            return;
           // A post the server refuses on purpose (the feedback dialog's honeypot) is logged by the
           // browser at the endpoint's own URL. Only a test that expects the refusal may see that
           // one; any other failed response still fails.
@@ -175,7 +207,8 @@ export const test = base.extend<{
           if (
             expectRefusedApi.some(
               (suffix) =>
-                url.includes(suffix) && /the server responded with a status of 4\d\d/.test(text),
+                url.includes(suffix) &&
+                /the server responded with a status of 4\d\d/.test(text),
             )
           )
             return;
@@ -194,9 +227,10 @@ export const test = base.extend<{
 
       page.off("console", handleConsole);
       page.off("pageerror", handlePageError);
-      expect(browserErrors, `Unexpected browser errors:\n${browserErrors.join("\n\n")}`).toEqual(
-        [],
-      );
+      expect(
+        browserErrors,
+        `Unexpected browser errors:\n${browserErrors.join("\n\n")}`,
+      ).toEqual([]);
     },
     { auto: true },
   ],
@@ -209,20 +243,28 @@ export const test = base.extend<{
       return s.toString();
     }
 
-    async function get(path: string, params: Record<string, string | undefined> = {}) {
+    async function get(
+      path: string,
+      params: Record<string, string | undefined> = {},
+    ) {
       const q = qs(params);
       const url = `${api_url}/api/testing/${path}${q ? `?${q}` : ""}`;
       const res = await page.request.get(url, { maxRedirects: 0 });
       const succeeded = res.ok() || (res.status() >= 300 && res.status() < 400);
       if (!succeeded) {
-        expect(succeeded, `testing/${path} failed: ${await res.text()}`).toBe(true);
+        expect(succeeded, `testing/${path} failed: ${await res.text()}`).toBe(
+          true,
+        );
       }
       return res;
     }
 
     function redirectUrl(res: Awaited<ReturnType<typeof get>>): string {
       const location = res.headers()["location"];
-      expect(location, "testing endpoint did not return a redirect location").toBeTruthy();
+      expect(
+        location,
+        "testing endpoint did not return a redirect location",
+      ).toBeTruthy();
       return new URL(location!, api_url).toString();
     }
 
@@ -232,9 +274,12 @@ export const test = base.extend<{
           username: "test_admin",
           role: "admin",
           ...opts,
-          onboarded: opts.onboarded === undefined ? undefined : String(opts.onboarded),
+          onboarded:
+            opts.onboarded === undefined ? undefined : String(opts.onboarded),
         });
-        const res = await fetch(`${api_url}/api/testing/login?${q}`, { redirect: "manual" });
+        const res = await fetch(`${api_url}/api/testing/login?${q}`, {
+          redirect: "manual",
+        });
         const succeeded = res.ok || (res.status >= 300 && res.status < 400);
         if (!succeeded) {
           throw new Error(`testing/login failed: ${await res.text()}`);
@@ -243,8 +288,13 @@ export const test = base.extend<{
         const sessionCookie = res.headers
           .get("set-cookie")
           ?.match(/(?:^|;\s*)session=([^;]+)/)?.[1];
-        if (!sessionCookie) throw new Error("testing/login did not return a session cookie");
-        await page.context().addCookies([{ name: "session", value: sessionCookie, url: api_url }]);
+        if (!sessionCookie)
+          throw new Error("testing/login did not return a session cookie");
+        await page
+          .context()
+          .addCookies([
+            { name: "session", value: sessionCookie, url: api_url },
+          ]);
       },
 
       async clear() {
@@ -252,24 +302,42 @@ export const test = base.extend<{
       },
 
       async seedSubmission(data) {
-        const res = await page.request.post(`${api_url}/api/testing/seed-submission`, { data });
-        expect(res.ok(), `testing/seed-submission failed: ${await res.text()}`).toBe(true);
+        const res = await page.request.post(
+          `${api_url}/api/testing/seed-submission`,
+          { data },
+        );
+        expect(
+          res.ok(),
+          `testing/seed-submission failed: ${await res.text()}`,
+        ).toBe(true);
         return ((await res.json()) as { submissionId: string }).submissionId;
       },
 
       async seedCourse(data) {
-        const res = await page.request.post(`${api_url}/api/testing/seed-course`, {
-          data,
-        });
-        expect(res.ok(), `testing/seed-course failed: ${await res.text()}`).toBe(true);
+        const res = await page.request.post(
+          `${api_url}/api/testing/seed-course`,
+          {
+            data,
+          },
+        );
+        expect(
+          res.ok(),
+          `testing/seed-course failed: ${await res.text()}`,
+        ).toBe(true);
         return ((await res.json()) as { courseId: string }).courseId;
       },
 
       async seedMaterial(data) {
-        const res = await page.request.post(`${api_url}/api/testing/seed-material`, {
-          data,
-        });
-        expect(res.ok(), `testing/seed-material failed: ${await res.text()}`).toBe(true);
+        const res = await page.request.post(
+          `${api_url}/api/testing/seed-material`,
+          {
+            data,
+          },
+        );
+        expect(
+          res.ok(),
+          `testing/seed-material failed: ${await res.text()}`,
+        ).toBe(true);
         return ((await res.json()) as { materialId: string }).materialId;
       },
 
@@ -314,7 +382,9 @@ export const test = base.extend<{
       },
 
       async seedDeleteAccountLink(data) {
-        const res = await get("seed-delete-account", { username: data.username });
+        const res = await get("seed-delete-account", {
+          username: data.username,
+        });
         return redirectUrl(res);
       },
 
@@ -334,9 +404,27 @@ export const test = base.extend<{
         });
       },
 
+      async connectCalendar() {
+        await get("connect-calendar");
+      },
+
+      async seedRate(data) {
+        await get("seed-rate", {
+          ...data,
+          rate_cents: data.rate_cents.toString(),
+          duration_minutes: data.duration_minutes?.toString(),
+        });
+      },
+
       async seedMessage(data) {
-        const res = await page.request.post(`${api_url}/api/testing/seed-message`, { data });
-        expect(res.ok(), `testing/seed-message failed: ${await res.text()}`).toBe(true);
+        const res = await page.request.post(
+          `${api_url}/api/testing/seed-message`,
+          { data },
+        );
+        expect(
+          res.ok(),
+          `testing/seed-message failed: ${await res.text()}`,
+        ).toBe(true);
       },
 
       async setTestimonialReminder(data) {
