@@ -17,7 +17,8 @@ export const DEFAULT_LATE_CANCEL_CHARGE_PERCENT = 50;
 type CancellationPolicyInput = {
   billingModel: BillingModel;
   scheduledAt: Date;
-  rateCents: number;
+  /** The lesson's price at its length. */
+  priceCents: number;
   heldDepositCents: number | null;
   settings: CancellationPolicySettings;
   now: Date;
@@ -38,7 +39,7 @@ export function calculateLessonCancellationPolicy(
     amountCents = input.heldDepositCents;
   } else if (input.billingModel === "monthly_prepaid" && isLate) {
     feeOutcome = "recorded";
-    amountCents = Math.round((input.rateCents * input.settings.late_cancel_charge_percent) / 100);
+    amountCents = Math.round((input.priceCents * input.settings.late_cancel_charge_percent) / 100);
   }
 
   return {

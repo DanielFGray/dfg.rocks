@@ -120,11 +120,13 @@ const LessonForCompleteRow = Schema.Struct({
   id: Schema.String,
   student_id: Schema.String,
   location_type: LocationType,
+  duration_minutes: Schema.Finite,
   status: LessonStatus,
 });
 
 const RateRow = Schema.Struct({
-  rate_cents: Schema.Finite,
+  /** The lesson's price at its length (app_public.lesson_price_cents). */
+  price_cents: Schema.Finite,
   billing_model: BillingModel,
 });
 
@@ -152,14 +154,16 @@ const LessonRateJoinRow = Schema.Struct({
   id: Schema.String,
   scheduled_at: Schema.Date,
   status: LessonStatus,
-  rate_cents: Schema.Finite,
+  /** The lesson's price at its length (app_public.lesson_price_cents). */
+  price_cents: Schema.Finite,
   billing_model: BillingModel,
 });
 
 const PolicyRateJoinRow = Schema.Struct({
   scheduled_at: Schema.Date,
   status: LessonStatus,
-  rate_cents: Schema.Finite,
+  /** The lesson's price at its length (app_public.lesson_price_cents). */
+  price_cents: Schema.Finite,
   billing_model: BillingModel,
 });
 
@@ -523,7 +527,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         const existing = yield* visitor.maybe(LessonForCompleteRow, (k) =>
           k
             .selectFrom("app_public.lessons")
-            .select(["id", "student_id", "location_type", "status"])
+            .select(["id", "student_id", "location_type", "duration_minutes", "status"])
             .where("id", "=", id)
             .forUpdate(),
         );
@@ -540,7 +544,12 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         const rate = yield* visitor.maybe(RateRow, (k) =>
           k
             .selectFrom("app_public.student_rates")
-            .select(["rate_cents", "billing_model"])
+            .select([
+              "billing_model",
+              sql<number>`app_public.lesson_price_cents(rate_cents, lesson_duration_minutes, ${lock.duration_minutes})`.as(
+                "price_cents",
+              ),
+            ])
             .where("student_id", "=", lock.student_id)
             .where("location_type", "=", lock.location_type),
         );
@@ -601,7 +610,8 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
               k.insertInto("app_public.credit_applications").values({
                 credit_id: credit.id,
                 bill_id: obligation.value.bill_id,
-                amount_cents: heldDeposit.amount_cents,
+                // A lesson priced under the deposit leaves the rest of the deposit as credit.
+                amount_cents: Math.min(heldDeposit.amount_cents, obligation.value.total_cents),
               }),
             );
             if (obligation.value.total_cents <= heldDeposit.amount_cents) {
@@ -616,7 +626,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         }
         const remainderDue =
           lessonRate.billing_model === "single_booking"
-            ? Math.max(0, lessonRate.rate_cents - (heldDeposit?.amount_cents ?? 0))
+            ? Math.max(0, lessonRate.price_cents - (heldDeposit?.amount_cents ?? 0))
             : 0;
         return yield* visitor.one(LessonRow, (k) =>
           k
@@ -814,7 +824,14 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
                 .onRef("sr.student_id", "=", "l.student_id")
                 .onRef("sr.location_type", "=", "l.location_type"),
             )
-            .select(["l.scheduled_at", "l.status", "sr.rate_cents", "sr.billing_model"])
+            .select([
+              "l.scheduled_at",
+              "l.status",
+              "sr.billing_model",
+              sql<number>`app_public.lesson_price_cents(sr.rate_cents, sr.lesson_duration_minutes, l.duration_minutes)`.as(
+                "price_cents",
+              ),
+            ])
             .where("l.id", "=", values.lessonId)
             .where("l.student_id", "=", values.studentId),
         );
@@ -845,7 +862,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         return yield* lessonPolicy.evaluate({
           billingModel: lesson.billing_model,
           scheduledAt: lesson.scheduled_at,
-          rateCents: lesson.rate_cents,
+          priceCents: lesson.price_cents,
           heldDepositCents: Option.getOrNull(deposit)?.amount_cents ?? null,
           now,
         });
@@ -866,7 +883,15 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
                 .onRef("sr.student_id", "=", "l.student_id")
                 .onRef("sr.location_type", "=", "l.location_type"),
             )
-            .select(["l.id", "l.scheduled_at", "l.status", "sr.rate_cents", "sr.billing_model"])
+            .select([
+              "l.id",
+              "l.scheduled_at",
+              "l.status",
+              "sr.billing_model",
+              sql<number>`app_public.lesson_price_cents(sr.rate_cents, sr.lesson_duration_minutes, l.duration_minutes)`.as(
+                "price_cents",
+              ),
+            ])
             .where("l.id", "=", values.lessonId)
             .where("l.student_id", "=", values.studentId)
             // Locks the lesson only: a student cannot update a rate row, and FOR UPDATE on it
@@ -901,7 +926,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         const policy = yield* lessonPolicy.evaluate({
           billingModel: lesson.billing_model,
           scheduledAt: lesson.scheduled_at,
-          rateCents: lesson.rate_cents,
+          priceCents: lesson.price_cents,
           heldDepositCents: heldDeposit?.amount_cents ?? null,
           settings,
           now,
@@ -969,7 +994,15 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
                 .onRef("sr.student_id", "=", "l.student_id")
                 .onRef("sr.location_type", "=", "l.location_type"),
             )
-            .select(["l.id", "l.scheduled_at", "l.status", "sr.rate_cents", "sr.billing_model"])
+            .select([
+              "l.id",
+              "l.scheduled_at",
+              "l.status",
+              "sr.billing_model",
+              sql<number>`app_public.lesson_price_cents(sr.rate_cents, sr.lesson_duration_minutes, l.duration_minutes)`.as(
+                "price_cents",
+              ),
+            ])
             .where("l.id", "=", values.lessonId)
             .where("l.student_id", "=", values.studentId)
             // Locks the lesson only: a student cannot update a rate row, and FOR UPDATE on it
@@ -995,7 +1028,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
           const policy = yield* lessonPolicy.evaluate({
             billingModel: row.billing_model,
             scheduledAt: oldStart,
-            rateCents: row.rate_cents,
+            priceCents: row.price_cents,
             heldDepositCents: heldDeposit?.amount_cents ?? null,
             settings,
             now,

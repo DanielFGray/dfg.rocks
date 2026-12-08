@@ -13,7 +13,7 @@ describe("lesson cancellation policy", () => {
       calculateLessonCancellationPolicy({
         billingModel: "single_booking",
         scheduledAt: new Date("2026-07-15T12:00:00.000Z"),
-        rateCents: 9000,
+        priceCents: 9000,
         heldDepositCents: 3000,
         settings,
         now,
@@ -32,7 +32,7 @@ describe("lesson cancellation policy", () => {
     const result = calculateLessonCancellationPolicy({
       billingModel: "single_booking",
       scheduledAt: new Date(now.getTime() + 24 * 60 * 60 * 1000 - 1),
-      rateCents: 9000,
+      priceCents: 9000,
       heldDepositCents: 3000,
       settings,
       now,
@@ -48,7 +48,7 @@ describe("lesson cancellation policy", () => {
       calculateLessonCancellationPolicy({
         billingModel: "monthly_prepaid",
         scheduledAt: new Date("2026-07-15T11:59:59.000Z"),
-        rateCents: 8501,
+        priceCents: 8501,
         heldDepositCents: null,
         settings,
         now,
@@ -67,7 +67,7 @@ describe("lesson cancellation policy", () => {
       calculateLessonCancellationPolicy({
         billingModel: "monthly_prepaid",
         scheduledAt: new Date("2026-07-16T12:00:00.000Z"),
-        rateCents: 8500,
+        priceCents: 8500,
         heldDepositCents: null,
         settings,
         now,
