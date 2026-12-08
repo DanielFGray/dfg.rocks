@@ -5,7 +5,9 @@ import { Schema as S } from "effect";
 import {
   CancellationPolicySettings,
   Lesson,
+  BillingModel,
   LessonCancellationPolicy,
+  LessonLength,
   LessonNote,
   LessonStatus,
   LocationType,
@@ -52,9 +54,23 @@ export const BookingHold = S.Struct({
 });
 export type BookingHold = S.Schema.Type<typeof BookingHold>;
 
+/**
+ * A place the student has a rate for, and what each length adds to the payer's bills there: for a
+ * pay-per-lesson rate the lesson's price, for a monthly plan the price of the minutes over the
+ * plan's length (0 within it).
+ */
+export const BookingOption = S.Struct({
+  location_type: LocationType,
+  billing_model: BillingModel,
+  lengths: S.Array(S.Struct({ minutes: LessonLength, price_cents: S.Finite })),
+});
+export type BookingOption = S.Schema.Type<typeof BookingOption>;
+
+const BookingOptionsQuery = S.Struct({ student_id: S.optional(S.String) });
+
 const BookLessonPayload = S.Struct({
   scheduled_at: S.DateFromString,
-  duration_minutes: S.Finite,
+  duration_minutes: LessonLength,
   location_type: LocationType,
   student_id: S.optional(S.String),
 });
@@ -140,6 +156,12 @@ export const lessonsGroup = HttpApiGroup.make("lessons")
     HttpApiEndpoint.get("availableSlots", "/available-slots", {
       query: AvailableSlotsQuery,
       success: AvailableSlots,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("bookingOptions", "/my-lessons/booking-options", {
+      query: BookingOptionsQuery,
+      success: S.Array(BookingOption),
     }),
   )
   .add(

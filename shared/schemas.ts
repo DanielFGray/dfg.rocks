@@ -309,6 +309,10 @@ export const DepositStatus = S.Union([
 
 export type DepositStatus = S.Schema.Type<typeof DepositStatus>;
 
+/** The lengths, in minutes, a person may book a lesson for. */
+export const LessonLength = S.Literals([30, 45, 60, 90]);
+export type LessonLength = S.Schema.Type<typeof LessonLength>;
+
 export const BillingModel = S.Literals(["single_booking", "monthly_prepaid"]);
 
 export type BillingModel = S.Schema.Type<typeof BillingModel>;

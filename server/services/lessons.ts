@@ -1,7 +1,7 @@
 import { Clock, Effect, Option, Context, Layer } from "effect";
 import { sql } from "kysely";
 import { Schema } from "effect";
-import { BillingModel, LessonStatus, LocationType } from "../../shared/schemas.js";
+import { BillingModel, LessonLength, LessonStatus, LocationType } from "../../shared/schemas.js";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
 import type { DB } from "../../generated/db.js";
 import { settleSingleBookingCancellation, singleBookingObligation } from "./singleBookingBills.js";
@@ -174,6 +174,12 @@ const RescheduleExistingRow = Schema.Struct({
 });
 
 const BookingRateRow = Schema.Struct({ billing_model: BillingModel });
+
+const BookingOptionRow = Schema.Struct({
+  location_type: LocationType,
+  billing_model: BillingModel,
+  lengths: Schema.Array(Schema.Struct({ minutes: LessonLength, price_cents: Schema.Finite })),
+});
 
 const SlotFreeRow = Schema.Struct({ free: Schema.Boolean });
 
@@ -846,6 +852,36 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
        * books the lesson at once (Booked). The slot check locks booking for the transaction, so a
        * concurrent booking of an overlapping slot waits and then sees this one.
        */
+      /**
+       * The places the student has a rate for, each with what every bookable length adds to the
+       * payer's bills (see BookingOption). A place with no rate is not offered.
+       */
+      bookingOptions: Effect.fn("bookingOptions")(function* (studentId: string) {
+        return yield* visitor.all(BookingOptionRow, (k) =>
+          k
+            .selectFrom("app_public.student_rates as sr")
+            .select((eb) => [
+              "sr.location_type",
+              "sr.billing_model",
+              // A monthly plan covers its own length; only the minutes over it cost more.
+              sql<(typeof BookingOptionRow)["Encoded"]["lengths"]>`(
+                select jsonb_agg(jsonb_build_object(
+                  'minutes', length.minutes,
+                  'price_cents', app_public.lesson_price_cents(
+                    sr.rate_cents,
+                    sr.lesson_duration_minutes,
+                    case when sr.billing_model = 'single_booking' then length.minutes
+                         else greatest(length.minutes - sr.lesson_duration_minutes, 0) end
+                  )
+                ) order by length.minutes)
+                from unnest(${eb.val(LessonLength.literals)}::integer[]) as length(minutes)
+              )`.as("lengths"),
+            ])
+            .where("sr.student_id", "=", studentId)
+            .orderBy("sr.location_type"),
+        );
+      }),
+
       bookLesson: Effect.fn("bookLesson")(function* (values: {
         userId: string;
         scheduledAt: Date;

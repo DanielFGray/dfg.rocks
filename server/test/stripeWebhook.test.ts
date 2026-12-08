@@ -563,13 +563,13 @@ describe("Stripe webhook: booking deposits", () => {
     );
   });
 
-  async function hold(start: Date, expiresInMinutes = 31): Promise<string> {
+  async function hold(start: Date, expiresInMinutes = 31, minutes = 60): Promise<string> {
     const result = await ownerPool.query(
       `insert into app_public.booking_holds
          (student_id, booked_by, scheduled_at, duration_minutes, location_type, deposit_cents, expires_at)
-       values ($1, $1, $2, 60, 'online', 2000, now() + make_interval(mins => $3))
+       values ($1, $1, $2, $4, 'online', 2000, now() + make_interval(mins => $3))
        returning id`,
-      [studentId, start, expiresInMinutes],
+      [studentId, start, expiresInMinutes, minutes],
     );
     return result.rows[0].id;
   }
@@ -642,6 +642,29 @@ describe("Stripe webhook: booking deposits", () => {
     ]);
     expect(await holdExists(holdId)).toBe(false);
     expect(await slotIsFree(start)).toBe(false);
+  });
+
+  it("bills a paid 90-minute hold at the rate's price per minute", async () => {
+    const start = slotStart();
+    slotStart(); // the lesson runs into the next hour, which no other test may book
+    const holdId = await hold(start, 31, 90);
+
+    const response = await handleApiRequest(
+      signedRequest(checkoutEvent("checkout.session.completed", holdId)),
+    );
+
+    expect(response.status).toBe(200);
+    const billed = await ownerPool.query(
+      `select bli.description, bli.amount_cents, b.total_cents
+         from app_public.lessons l
+         join app_public.bill_line_items bli on bli.lesson_id = l.id
+         join app_public.bills b on b.id = bli.bill_id
+        where l.student_id = $1 and l.scheduled_at = $2`,
+      [studentId, start],
+    );
+    expect(billed.rows).toEqual([
+      { description: "90-minute lesson", amount_cents: 9000, total_cents: 9000 },
+    ]);
   });
 
   it("releases the hold when its Checkout Session expires", async () => {

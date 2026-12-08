@@ -166,6 +166,16 @@ export const LessonsApiGroupLive = HttpApiBuilder.group(Contract, "lessons", (ha
       }),
     )
     .handle(
+      "bookingOptions",
+      Effect.fnUntraced(function* ({ query }) {
+        const auth = yield* CurrentSession;
+        const studentId = query.student_id ?? resolveEffectiveStudent(auth).studentId;
+        return yield* Lessons.use((lessons) =>
+          lessons.bookingOptions(studentId).pipe(withAuthContext(auth.session.id)),
+        );
+      }),
+    )
+    .handle(
       "myBookingHolds",
       Effect.fnUntraced(function* () {
         const auth = yield* CurrentSession;
