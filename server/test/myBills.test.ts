@@ -294,11 +294,11 @@ describe("PDF Service", () => {
       }),
     );
 
-    effectIt.effect("a family member who is not the payer sees the billing contact's bills", () =>
+    effectIt.effect("a family member who is not the payer sees none of the family's bills", () =>
       Effect.gen(function* () {
         const svc = yield* MyBills;
         const bills = yield* svc.bills().pipe(withAuthContext(studentSessionId));
-        expect(bills.map((bill) => bill.id)).toContain(seededBillId);
+        expect(bills.map((bill) => bill.id)).not.toContain(seededBillId);
       }),
     );
 

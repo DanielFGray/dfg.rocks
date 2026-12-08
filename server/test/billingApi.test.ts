@@ -249,27 +249,33 @@ describe("Admin Billing API", () => {
     const detail = await resJson(detailRes);
     expect(detail.bills.map((b: { id: string }) => b.id)).toContain(otherBillId);
 
-    const session = await testDb.query(
-      `insert into app_private.sessions (user_id) values ($1) returning id`,
-      [studentId],
-    );
-    // Only the API login is a member of the visitor role, as in production.
-    const client = new pg.Client({ connectionString: requiredEnv("AUTH_DATABASE_URL") });
-    await client.connect();
-    try {
-      await client.query("begin");
-      await client.query(
-        `select set_config('role', $1, true), set_config('my.session_id', $2, true)`,
-        [requiredEnv("DATABASE_VISITOR"), session.rows[0].id],
+    // The payer reads the bills of their own family and no other; the family's child reads none.
+    const visibleBillIds = async (userId: string) => {
+      const session = await testDb.query(
+        `insert into app_private.sessions (user_id) values ($1) returning id`,
+        [userId],
       );
-      const visible = await client.query(`select id from app_public.bills`);
-      const ids = visible.rows.map((r) => r.id);
-      expect(ids).toContain(familyBillId);
-      expect(ids).not.toContain(otherBillId);
-    } finally {
-      await client.query("rollback");
-      await client.end();
-    }
+      // Only the API login is a member of the visitor role, as in production.
+      const client = new pg.Client({ connectionString: requiredEnv("AUTH_DATABASE_URL") });
+      await client.connect();
+      try {
+        await client.query("begin");
+        await client.query(
+          `select set_config('role', $1, true), set_config('my.session_id', $2, true)`,
+          [requiredEnv("DATABASE_VISITOR"), session.rows[0].id],
+        );
+        return (await client.query(`select id from app_public.bills`)).rows.map((r) => r.id);
+      } finally {
+        await client.query("rollback");
+        await client.end();
+      }
+    };
+    const payerSees = await visibleBillIds(payerId);
+    expect(payerSees).toContain(familyBillId);
+    expect(payerSees).not.toContain(otherBillId);
+    const childSees = await visibleBillIds(studentId);
+    expect(childSees).not.toContain(familyBillId);
+    expect(childSees).not.toContain(otherBillId);
   });
 
   it("billing payer detail returns payer balance and records", async () => {
