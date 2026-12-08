@@ -13,6 +13,7 @@ const parentState: AuthState = {
   },
   needsOnboarding: false,
   isParent: true,
+  isPayer: true,
   familyStudents: [],
   activeStudentId: "s1",
   activeStudent: { id: "s1", username: "kid", name: "Kid" },

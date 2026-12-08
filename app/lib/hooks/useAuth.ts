@@ -12,6 +12,7 @@ export function useAuth(): AuthState & { isAdmin: boolean; isStaff: boolean } {
     isStaff: data.user?.role === "admin" || data.user?.role === "teacher",
     needsOnboarding: data.needsOnboarding,
     isParent: data.isParent,
+    isPayer: data.isPayer,
     familyStudents: data.familyStudents,
     activeStudentId: data.activeStudentId,
     activeStudent: data.activeStudent,

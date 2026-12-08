@@ -106,6 +106,11 @@ const TestingSeedSubscriptionQuery = S.Struct({
   cancel_at_period_end: S.optional(BooleanFromString),
 });
 
+const TestingSeedBillQuery = S.Struct({
+  username: S.String,
+  total_cents: S.FiniteFromString,
+});
+
 const TestingSeedInvitationQuery = S.Struct({
   email: S.String,
   family_slug: S.optional(S.String),
@@ -193,6 +198,11 @@ export const testingGroup = HttpApiGroup.make("testing")
   .add(
     HttpApiEndpoint.get("seedSubscription", "/testing/seed-subscription", {
       query: TestingSeedSubscriptionQuery,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("seedBill", "/testing/seed-bill", {
+      query: TestingSeedBillQuery,
     }),
   )
   .add(
@@ -474,6 +484,15 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
           testingService.paidDepositEvent(query.username),
         );
         yield* StripeWebhook.use((webhook) => webhook.receive(event.body, event.signature));
+        return HttpServerResponse.jsonUnsafe({ success: true });
+      }, dieUnexpected),
+    )
+    .handle(
+      "seedBill",
+      Effect.fnUntraced(function* ({ query }) {
+        yield* Testing.use((testingService) =>
+          testingService.seedBill({ username: query.username, totalCents: query.total_cents }),
+        );
         return HttpServerResponse.jsonUnsafe({ success: true });
       }, dieUnexpected),
     )

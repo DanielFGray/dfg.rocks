@@ -23,6 +23,7 @@ import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as AuthedAssignmentNotesRouteImport } from './routes/_authed/assignment-notes'
 import { Route as AuthedAssignmentsRouteImport } from './routes/_authed/assignments'
 import { Route as AuthedBillingRouteImport } from './routes/_authed/billing'
+import { Route as AuthedBillsRouteImport } from './routes/_authed/bills'
 import { Route as AuthedBookLessonRouteImport } from './routes/_authed/book-lesson'
 import { Route as AuthedDashboardRouteImport } from './routes/_authed/dashboard'
 import { Route as AuthedFamilyRouteImport } from './routes/_authed/family'
@@ -38,17 +39,16 @@ import { Route as AuthedAssignmentsIndexRouteImport } from './routes/_authed/ass
 import { Route as AuthedAssignmentsMaterialIdRouteImport } from './routes/_authed/assignments.$materialId'
 import { Route as AuthedBillingIndexRouteImport } from './routes/_authed/billing.index'
 import { Route as AuthedBillingMonthlyRouteImport } from './routes/_authed/billing.monthly'
+import { Route as AuthedBillsIndexRouteImport } from './routes/_authed/bills.index'
+import { Route as AuthedBillsBillIdRouteImport } from './routes/_authed/bills.$billId'
+import { Route as AuthedBillsAllRouteImport } from './routes/_authed/bills.all'
 import { Route as AuthedCoursesIndexRouteImport } from './routes/_authed/courses.index'
-import { Route as AuthedFamilyBillingRouteImport } from './routes/_authed/family/billing'
 import { Route as AuthedPeopleIndexRouteImport } from './routes/_authed/people.index'
 import { Route as AuthedPeopleIdRouteImport } from './routes/_authed/people.$id'
 import { Route as AuthedSubscribeSuccessRouteImport } from './routes/_authed/subscribe.success'
 import { Route as AuthedBillingBillsBillIdRouteImport } from './routes/_authed/billing.bills.$billId'
 import { Route as AuthedBillingPayersPayerIdRouteImport } from './routes/_authed/billing.payers.$payerId'
-import { Route as AuthedFamilyBillingIndexRouteImport } from './routes/_authed/family/billing.index'
-import { Route as AuthedFamilyBillingBillsRouteImport } from './routes/_authed/family/billing/bills'
-import { Route as AuthedFamilyBillingBillsBillIdRouteImport } from './routes/_authed/family/billing/bills.$billId'
-import { Route as AuthedFamilyBillingPaymentsPaymentIdRouteImport } from './routes/_authed/family/billing/payments.$paymentId'
+import { Route as AuthedBillsPaymentsPaymentIdRouteImport } from './routes/_authed/bills.payments.$paymentId'
 import { Route as AuthedCoursesCourseIdModulesModuleIdEditRouteImport } from './routes/_authed/courses.$courseId.modules.$moduleId.edit'
 
 const IndexRoute = IndexRouteImport.update({
@@ -118,6 +118,11 @@ const AuthedAssignmentsRoute = AuthedAssignmentsRouteImport.update({
 const AuthedBillingRoute = AuthedBillingRouteImport.update({
   id: '/billing',
   path: '/billing',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedBillsRoute = AuthedBillsRouteImport.update({
+  id: '/bills',
+  path: '/bills',
   getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedBookLessonRoute = AuthedBookLessonRouteImport.update({
@@ -196,15 +201,25 @@ const AuthedBillingMonthlyRoute = AuthedBillingMonthlyRouteImport.update({
   path: '/monthly',
   getParentRoute: () => AuthedBillingRoute,
 } as any)
+const AuthedBillsIndexRoute = AuthedBillsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AuthedBillsRoute,
+} as any)
+const AuthedBillsBillIdRoute = AuthedBillsBillIdRouteImport.update({
+  id: '/$billId',
+  path: '/$billId',
+  getParentRoute: () => AuthedBillsRoute,
+} as any)
+const AuthedBillsAllRoute = AuthedBillsAllRouteImport.update({
+  id: '/all',
+  path: '/all',
+  getParentRoute: () => AuthedBillsRoute,
+} as any)
 const AuthedCoursesIndexRoute = AuthedCoursesIndexRouteImport.update({
   id: '/courses/',
   path: '/courses/',
   getParentRoute: () => AuthedRoute,
-} as any)
-const AuthedFamilyBillingRoute = AuthedFamilyBillingRouteImport.update({
-  id: '/billing',
-  path: '/billing',
-  getParentRoute: () => AuthedFamilyRoute,
 } as any)
 const AuthedPeopleIndexRoute = AuthedPeopleIndexRouteImport.update({
   id: '/people/',
@@ -233,29 +248,11 @@ const AuthedBillingPayersPayerIdRoute =
     path: '/payers/$payerId',
     getParentRoute: () => AuthedBillingRoute,
   } as any)
-const AuthedFamilyBillingIndexRoute =
-  AuthedFamilyBillingIndexRouteImport.update({
-    id: '/',
-    path: '/',
-    getParentRoute: () => AuthedFamilyBillingRoute,
-  } as any)
-const AuthedFamilyBillingBillsRoute =
-  AuthedFamilyBillingBillsRouteImport.update({
-    id: '/bills',
-    path: '/bills',
-    getParentRoute: () => AuthedFamilyBillingRoute,
-  } as any)
-const AuthedFamilyBillingBillsBillIdRoute =
-  AuthedFamilyBillingBillsBillIdRouteImport.update({
-    id: '/$billId',
-    path: '/$billId',
-    getParentRoute: () => AuthedFamilyBillingBillsRoute,
-  } as any)
-const AuthedFamilyBillingPaymentsPaymentIdRoute =
-  AuthedFamilyBillingPaymentsPaymentIdRouteImport.update({
+const AuthedBillsPaymentsPaymentIdRoute =
+  AuthedBillsPaymentsPaymentIdRouteImport.update({
     id: '/payments/$paymentId',
     path: '/payments/$paymentId',
-    getParentRoute: () => AuthedFamilyBillingRoute,
+    getParentRoute: () => AuthedBillsRoute,
   } as any)
 const AuthedCoursesCourseIdModulesModuleIdEditRoute =
   AuthedCoursesCourseIdModulesModuleIdEditRouteImport.update({
@@ -278,9 +275,10 @@ export interface FileRoutesByFullPath {
   '/assignment-notes': typeof AuthedAssignmentNotesRoute
   '/assignments': typeof AuthedAssignmentsRouteWithChildren
   '/billing': typeof AuthedBillingRouteWithChildren
+  '/bills': typeof AuthedBillsRouteWithChildren
   '/book-lesson': typeof AuthedBookLessonRoute
   '/dashboard': typeof AuthedDashboardRoute
-  '/family': typeof AuthedFamilyRouteWithChildren
+  '/family': typeof AuthedFamilyRoute
   '/lessons': typeof AuthedLessonsRoute
   '/library': typeof AuthedLibraryRoute
   '/messages': typeof AuthedMessagesRoute
@@ -291,19 +289,18 @@ export interface FileRoutesByFullPath {
   '/courses/$id': typeof CoursesIdRoute
   '/assignments/$materialId': typeof AuthedAssignmentsMaterialIdRoute
   '/billing/monthly': typeof AuthedBillingMonthlyRoute
-  '/family/billing': typeof AuthedFamilyBillingRouteWithChildren
+  '/bills/$billId': typeof AuthedBillsBillIdRoute
+  '/bills/all': typeof AuthedBillsAllRoute
   '/people/$id': typeof AuthedPeopleIdRoute
   '/subscribe/success': typeof AuthedSubscribeSuccessRoute
   '/assignments/': typeof AuthedAssignmentsIndexRoute
   '/billing/': typeof AuthedBillingIndexRoute
+  '/bills/': typeof AuthedBillsIndexRoute
   '/courses/': typeof AuthedCoursesIndexRoute
   '/people/': typeof AuthedPeopleIndexRoute
   '/billing/bills/$billId': typeof AuthedBillingBillsBillIdRoute
   '/billing/payers/$payerId': typeof AuthedBillingPayersPayerIdRoute
-  '/family/billing/bills': typeof AuthedFamilyBillingBillsRouteWithChildren
-  '/family/billing/': typeof AuthedFamilyBillingIndexRoute
-  '/family/billing/bills/$billId': typeof AuthedFamilyBillingBillsBillIdRoute
-  '/family/billing/payments/$paymentId': typeof AuthedFamilyBillingPaymentsPaymentIdRoute
+  '/bills/payments/$paymentId': typeof AuthedBillsPaymentsPaymentIdRoute
   '/courses/$courseId/modules/$moduleId/edit': typeof AuthedCoursesCourseIdModulesModuleIdEditRoute
 }
 export interface FileRoutesByTo {
@@ -320,7 +317,7 @@ export interface FileRoutesByTo {
   '/assignment-notes': typeof AuthedAssignmentNotesRoute
   '/book-lesson': typeof AuthedBookLessonRoute
   '/dashboard': typeof AuthedDashboardRoute
-  '/family': typeof AuthedFamilyRouteWithChildren
+  '/family': typeof AuthedFamilyRoute
   '/lessons': typeof AuthedLessonsRoute
   '/library': typeof AuthedLibraryRoute
   '/messages': typeof AuthedMessagesRoute
@@ -331,18 +328,18 @@ export interface FileRoutesByTo {
   '/courses/$id': typeof CoursesIdRoute
   '/assignments/$materialId': typeof AuthedAssignmentsMaterialIdRoute
   '/billing/monthly': typeof AuthedBillingMonthlyRoute
+  '/bills/$billId': typeof AuthedBillsBillIdRoute
+  '/bills/all': typeof AuthedBillsAllRoute
   '/people/$id': typeof AuthedPeopleIdRoute
   '/subscribe/success': typeof AuthedSubscribeSuccessRoute
   '/assignments': typeof AuthedAssignmentsIndexRoute
   '/billing': typeof AuthedBillingIndexRoute
+  '/bills': typeof AuthedBillsIndexRoute
   '/courses': typeof AuthedCoursesIndexRoute
   '/people': typeof AuthedPeopleIndexRoute
   '/billing/bills/$billId': typeof AuthedBillingBillsBillIdRoute
   '/billing/payers/$payerId': typeof AuthedBillingPayersPayerIdRoute
-  '/family/billing/bills': typeof AuthedFamilyBillingBillsRouteWithChildren
-  '/family/billing': typeof AuthedFamilyBillingIndexRoute
-  '/family/billing/bills/$billId': typeof AuthedFamilyBillingBillsBillIdRoute
-  '/family/billing/payments/$paymentId': typeof AuthedFamilyBillingPaymentsPaymentIdRoute
+  '/bills/payments/$paymentId': typeof AuthedBillsPaymentsPaymentIdRoute
   '/courses/$courseId/modules/$moduleId/edit': typeof AuthedCoursesCourseIdModulesModuleIdEditRoute
 }
 export interface FileRoutesById {
@@ -361,9 +358,10 @@ export interface FileRoutesById {
   '/_authed/assignment-notes': typeof AuthedAssignmentNotesRoute
   '/_authed/assignments': typeof AuthedAssignmentsRouteWithChildren
   '/_authed/billing': typeof AuthedBillingRouteWithChildren
+  '/_authed/bills': typeof AuthedBillsRouteWithChildren
   '/_authed/book-lesson': typeof AuthedBookLessonRoute
   '/_authed/dashboard': typeof AuthedDashboardRoute
-  '/_authed/family': typeof AuthedFamilyRouteWithChildren
+  '/_authed/family': typeof AuthedFamilyRoute
   '/_authed/lessons': typeof AuthedLessonsRoute
   '/_authed/library': typeof AuthedLibraryRoute
   '/_authed/messages': typeof AuthedMessagesRoute
@@ -374,19 +372,18 @@ export interface FileRoutesById {
   '/courses/$id': typeof CoursesIdRoute
   '/_authed/assignments/$materialId': typeof AuthedAssignmentsMaterialIdRoute
   '/_authed/billing/monthly': typeof AuthedBillingMonthlyRoute
-  '/_authed/family/billing': typeof AuthedFamilyBillingRouteWithChildren
+  '/_authed/bills/$billId': typeof AuthedBillsBillIdRoute
+  '/_authed/bills/all': typeof AuthedBillsAllRoute
   '/_authed/people/$id': typeof AuthedPeopleIdRoute
   '/_authed/subscribe/success': typeof AuthedSubscribeSuccessRoute
   '/_authed/assignments/': typeof AuthedAssignmentsIndexRoute
   '/_authed/billing/': typeof AuthedBillingIndexRoute
+  '/_authed/bills/': typeof AuthedBillsIndexRoute
   '/_authed/courses/': typeof AuthedCoursesIndexRoute
   '/_authed/people/': typeof AuthedPeopleIndexRoute
   '/_authed/billing/bills/$billId': typeof AuthedBillingBillsBillIdRoute
   '/_authed/billing/payers/$payerId': typeof AuthedBillingPayersPayerIdRoute
-  '/_authed/family/billing/bills': typeof AuthedFamilyBillingBillsRouteWithChildren
-  '/_authed/family/billing/': typeof AuthedFamilyBillingIndexRoute
-  '/_authed/family/billing/bills/$billId': typeof AuthedFamilyBillingBillsBillIdRoute
-  '/_authed/family/billing/payments/$paymentId': typeof AuthedFamilyBillingPaymentsPaymentIdRoute
+  '/_authed/bills/payments/$paymentId': typeof AuthedBillsPaymentsPaymentIdRoute
   '/_authed/courses/$courseId/modules/$moduleId/edit': typeof AuthedCoursesCourseIdModulesModuleIdEditRoute
 }
 export interface FileRouteTypes {
@@ -405,6 +402,7 @@ export interface FileRouteTypes {
     | '/assignment-notes'
     | '/assignments'
     | '/billing'
+    | '/bills'
     | '/book-lesson'
     | '/dashboard'
     | '/family'
@@ -418,19 +416,18 @@ export interface FileRouteTypes {
     | '/courses/$id'
     | '/assignments/$materialId'
     | '/billing/monthly'
-    | '/family/billing'
+    | '/bills/$billId'
+    | '/bills/all'
     | '/people/$id'
     | '/subscribe/success'
     | '/assignments/'
     | '/billing/'
+    | '/bills/'
     | '/courses/'
     | '/people/'
     | '/billing/bills/$billId'
     | '/billing/payers/$payerId'
-    | '/family/billing/bills'
-    | '/family/billing/'
-    | '/family/billing/bills/$billId'
-    | '/family/billing/payments/$paymentId'
+    | '/bills/payments/$paymentId'
     | '/courses/$courseId/modules/$moduleId/edit'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -458,18 +455,18 @@ export interface FileRouteTypes {
     | '/courses/$id'
     | '/assignments/$materialId'
     | '/billing/monthly'
+    | '/bills/$billId'
+    | '/bills/all'
     | '/people/$id'
     | '/subscribe/success'
     | '/assignments'
     | '/billing'
+    | '/bills'
     | '/courses'
     | '/people'
     | '/billing/bills/$billId'
     | '/billing/payers/$payerId'
-    | '/family/billing/bills'
-    | '/family/billing'
-    | '/family/billing/bills/$billId'
-    | '/family/billing/payments/$paymentId'
+    | '/bills/payments/$paymentId'
     | '/courses/$courseId/modules/$moduleId/edit'
   id:
     | '__root__'
@@ -487,6 +484,7 @@ export interface FileRouteTypes {
     | '/_authed/assignment-notes'
     | '/_authed/assignments'
     | '/_authed/billing'
+    | '/_authed/bills'
     | '/_authed/book-lesson'
     | '/_authed/dashboard'
     | '/_authed/family'
@@ -500,19 +498,18 @@ export interface FileRouteTypes {
     | '/courses/$id'
     | '/_authed/assignments/$materialId'
     | '/_authed/billing/monthly'
-    | '/_authed/family/billing'
+    | '/_authed/bills/$billId'
+    | '/_authed/bills/all'
     | '/_authed/people/$id'
     | '/_authed/subscribe/success'
     | '/_authed/assignments/'
     | '/_authed/billing/'
+    | '/_authed/bills/'
     | '/_authed/courses/'
     | '/_authed/people/'
     | '/_authed/billing/bills/$billId'
     | '/_authed/billing/payers/$payerId'
-    | '/_authed/family/billing/bills'
-    | '/_authed/family/billing/'
-    | '/_authed/family/billing/bills/$billId'
-    | '/_authed/family/billing/payments/$paymentId'
+    | '/_authed/bills/payments/$paymentId'
     | '/_authed/courses/$courseId/modules/$moduleId/edit'
   fileRoutesById: FileRoutesById
 }
@@ -631,6 +628,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedBillingRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/_authed/bills': {
+      id: '/_authed/bills'
+      path: '/bills'
+      fullPath: '/bills'
+      preLoaderRoute: typeof AuthedBillsRouteImport
+      parentRoute: typeof AuthedRoute
+    }
     '/_authed/book-lesson': {
       id: '/_authed/book-lesson'
       path: '/book-lesson'
@@ -736,19 +740,33 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedBillingMonthlyRouteImport
       parentRoute: typeof AuthedBillingRoute
     }
+    '/_authed/bills/': {
+      id: '/_authed/bills/'
+      path: '/'
+      fullPath: '/bills/'
+      preLoaderRoute: typeof AuthedBillsIndexRouteImport
+      parentRoute: typeof AuthedBillsRoute
+    }
+    '/_authed/bills/$billId': {
+      id: '/_authed/bills/$billId'
+      path: '/$billId'
+      fullPath: '/bills/$billId'
+      preLoaderRoute: typeof AuthedBillsBillIdRouteImport
+      parentRoute: typeof AuthedBillsRoute
+    }
+    '/_authed/bills/all': {
+      id: '/_authed/bills/all'
+      path: '/all'
+      fullPath: '/bills/all'
+      preLoaderRoute: typeof AuthedBillsAllRouteImport
+      parentRoute: typeof AuthedBillsRoute
+    }
     '/_authed/courses/': {
       id: '/_authed/courses/'
       path: '/courses'
       fullPath: '/courses/'
       preLoaderRoute: typeof AuthedCoursesIndexRouteImport
       parentRoute: typeof AuthedRoute
-    }
-    '/_authed/family/billing': {
-      id: '/_authed/family/billing'
-      path: '/billing'
-      fullPath: '/family/billing'
-      preLoaderRoute: typeof AuthedFamilyBillingRouteImport
-      parentRoute: typeof AuthedFamilyRoute
     }
     '/_authed/people/': {
       id: '/_authed/people/'
@@ -785,33 +803,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedBillingPayersPayerIdRouteImport
       parentRoute: typeof AuthedBillingRoute
     }
-    '/_authed/family/billing/': {
-      id: '/_authed/family/billing/'
-      path: '/'
-      fullPath: '/family/billing/'
-      preLoaderRoute: typeof AuthedFamilyBillingIndexRouteImport
-      parentRoute: typeof AuthedFamilyBillingRoute
-    }
-    '/_authed/family/billing/bills': {
-      id: '/_authed/family/billing/bills'
-      path: '/bills'
-      fullPath: '/family/billing/bills'
-      preLoaderRoute: typeof AuthedFamilyBillingBillsRouteImport
-      parentRoute: typeof AuthedFamilyBillingRoute
-    }
-    '/_authed/family/billing/bills/$billId': {
-      id: '/_authed/family/billing/bills/$billId'
-      path: '/$billId'
-      fullPath: '/family/billing/bills/$billId'
-      preLoaderRoute: typeof AuthedFamilyBillingBillsBillIdRouteImport
-      parentRoute: typeof AuthedFamilyBillingBillsRoute
-    }
-    '/_authed/family/billing/payments/$paymentId': {
-      id: '/_authed/family/billing/payments/$paymentId'
+    '/_authed/bills/payments/$paymentId': {
+      id: '/_authed/bills/payments/$paymentId'
       path: '/payments/$paymentId'
-      fullPath: '/family/billing/payments/$paymentId'
-      preLoaderRoute: typeof AuthedFamilyBillingPaymentsPaymentIdRouteImport
-      parentRoute: typeof AuthedFamilyBillingRoute
+      fullPath: '/bills/payments/$paymentId'
+      preLoaderRoute: typeof AuthedBillsPaymentsPaymentIdRouteImport
+      parentRoute: typeof AuthedBillsRoute
     }
     '/_authed/courses/$courseId/modules/$moduleId/edit': {
       id: '/_authed/courses/$courseId/modules/$moduleId/edit'
@@ -854,55 +851,32 @@ const AuthedBillingRouteWithChildren = AuthedBillingRoute._addFileChildren(
   AuthedBillingRouteChildren,
 )
 
-interface AuthedFamilyBillingBillsRouteChildren {
-  AuthedFamilyBillingBillsBillIdRoute: typeof AuthedFamilyBillingBillsBillIdRoute
+interface AuthedBillsRouteChildren {
+  AuthedBillsBillIdRoute: typeof AuthedBillsBillIdRoute
+  AuthedBillsAllRoute: typeof AuthedBillsAllRoute
+  AuthedBillsIndexRoute: typeof AuthedBillsIndexRoute
+  AuthedBillsPaymentsPaymentIdRoute: typeof AuthedBillsPaymentsPaymentIdRoute
 }
 
-const AuthedFamilyBillingBillsRouteChildren: AuthedFamilyBillingBillsRouteChildren =
-  {
-    AuthedFamilyBillingBillsBillIdRoute: AuthedFamilyBillingBillsBillIdRoute,
-  }
-
-const AuthedFamilyBillingBillsRouteWithChildren =
-  AuthedFamilyBillingBillsRoute._addFileChildren(
-    AuthedFamilyBillingBillsRouteChildren,
-  )
-
-interface AuthedFamilyBillingRouteChildren {
-  AuthedFamilyBillingBillsRoute: typeof AuthedFamilyBillingBillsRouteWithChildren
-  AuthedFamilyBillingIndexRoute: typeof AuthedFamilyBillingIndexRoute
-  AuthedFamilyBillingPaymentsPaymentIdRoute: typeof AuthedFamilyBillingPaymentsPaymentIdRoute
+const AuthedBillsRouteChildren: AuthedBillsRouteChildren = {
+  AuthedBillsBillIdRoute: AuthedBillsBillIdRoute,
+  AuthedBillsAllRoute: AuthedBillsAllRoute,
+  AuthedBillsIndexRoute: AuthedBillsIndexRoute,
+  AuthedBillsPaymentsPaymentIdRoute: AuthedBillsPaymentsPaymentIdRoute,
 }
 
-const AuthedFamilyBillingRouteChildren: AuthedFamilyBillingRouteChildren = {
-  AuthedFamilyBillingBillsRoute: AuthedFamilyBillingBillsRouteWithChildren,
-  AuthedFamilyBillingIndexRoute: AuthedFamilyBillingIndexRoute,
-  AuthedFamilyBillingPaymentsPaymentIdRoute:
-    AuthedFamilyBillingPaymentsPaymentIdRoute,
-}
-
-const AuthedFamilyBillingRouteWithChildren =
-  AuthedFamilyBillingRoute._addFileChildren(AuthedFamilyBillingRouteChildren)
-
-interface AuthedFamilyRouteChildren {
-  AuthedFamilyBillingRoute: typeof AuthedFamilyBillingRouteWithChildren
-}
-
-const AuthedFamilyRouteChildren: AuthedFamilyRouteChildren = {
-  AuthedFamilyBillingRoute: AuthedFamilyBillingRouteWithChildren,
-}
-
-const AuthedFamilyRouteWithChildren = AuthedFamilyRoute._addFileChildren(
-  AuthedFamilyRouteChildren,
+const AuthedBillsRouteWithChildren = AuthedBillsRoute._addFileChildren(
+  AuthedBillsRouteChildren,
 )
 
 interface AuthedRouteChildren {
   AuthedAssignmentNotesRoute: typeof AuthedAssignmentNotesRoute
   AuthedAssignmentsRoute: typeof AuthedAssignmentsRouteWithChildren
   AuthedBillingRoute: typeof AuthedBillingRouteWithChildren
+  AuthedBillsRoute: typeof AuthedBillsRouteWithChildren
   AuthedBookLessonRoute: typeof AuthedBookLessonRoute
   AuthedDashboardRoute: typeof AuthedDashboardRoute
-  AuthedFamilyRoute: typeof AuthedFamilyRouteWithChildren
+  AuthedFamilyRoute: typeof AuthedFamilyRoute
   AuthedLessonsRoute: typeof AuthedLessonsRoute
   AuthedLibraryRoute: typeof AuthedLibraryRoute
   AuthedMessagesRoute: typeof AuthedMessagesRoute
@@ -921,9 +895,10 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedAssignmentNotesRoute: AuthedAssignmentNotesRoute,
   AuthedAssignmentsRoute: AuthedAssignmentsRouteWithChildren,
   AuthedBillingRoute: AuthedBillingRouteWithChildren,
+  AuthedBillsRoute: AuthedBillsRouteWithChildren,
   AuthedBookLessonRoute: AuthedBookLessonRoute,
   AuthedDashboardRoute: AuthedDashboardRoute,
-  AuthedFamilyRoute: AuthedFamilyRouteWithChildren,
+  AuthedFamilyRoute: AuthedFamilyRoute,
   AuthedLessonsRoute: AuthedLessonsRoute,
   AuthedLibraryRoute: AuthedLibraryRoute,
   AuthedMessagesRoute: AuthedMessagesRoute,

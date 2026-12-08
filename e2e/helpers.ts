@@ -53,6 +53,8 @@ type TestingApi = {
     is_owner?: boolean;
     is_billing_contact?: boolean;
   }): Promise<void>;
+  /** An issued bill the user owes. */
+  seedBill(data: { username: string; total_cents: number }): Promise<void>;
   seedSubscription(data: {
     username: string;
     plan: "monthly";
@@ -300,6 +302,13 @@ export const test = base.extend<{
 
       async seedFamily(data = {}) {
         await get("seed-family", data);
+      },
+
+      async seedBill(data) {
+        await get("seed-bill", {
+          username: data.username,
+          total_cents: data.total_cents.toString(),
+        });
       },
 
       async seedSubscription(data) {

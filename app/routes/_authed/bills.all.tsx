@@ -1,19 +1,19 @@
 import { Effect } from "effect";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "../../../../lib/api.js";
-import { useAuth } from "../../../../lib/hooks/useAuth.js";
-import { Main } from "../../../../components/ui/Container.js";
-import { EmptyState } from "../../../../components/ui/EmptyState.js";
+import { api } from "../../lib/api.js";
+import { useAuth } from "../../lib/hooks/useAuth.js";
+import { Main } from "../../components/ui/Container.js";
+import { EmptyState } from "../../components/ui/EmptyState.js";
 import {
   formatCents,
   dateLabel,
   billStatusBadge,
   statusLabel,
-} from "../../../../components/billing/helpers.js";
-import { Table, TableHead, Tr, Th, Td } from "../../../../components/ui/Table.js";
+} from "../../components/billing/helpers.js";
+import { Table, TableHead, Tr, Th, Td } from "../../components/ui/Table.js";
 
-export const Route = createFileRoute("/_authed/family/billing/bills")({
+export const Route = createFileRoute("/_authed/bills/all")({
   head: () => ({ meta: [{ title: "Bills | DFG Portal" }] }),
   component: BillsPage,
   pendingComponent: () => <Main className="text-muted">Loading...</Main>,
@@ -23,8 +23,8 @@ function BillsPage() {
   const { user } = useAuth();
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ["family", "billing", "bills"],
-    queryFn: () => Effect.runPromise(api.familyBilling.bills()),
+    queryKey: ["my-bills", "bills"],
+    queryFn: () => Effect.runPromise(api.myBills.bills()),
     enabled: !!user && user.role !== "admin",
   });
 
@@ -53,11 +53,8 @@ function BillsPage() {
   return (
     <Main>
       <div className="mb-6">
-        <Link
-          to="/family/billing"
-          className="text-sm text-muted hover:text-accent dark:hover:text-accent"
-        >
-          &larr; Back to billing
+        <Link to="/bills" className="text-sm text-muted hover:text-accent dark:hover:text-accent">
+          &larr; Back to my bills
         </Link>
       </div>
 
@@ -80,7 +77,7 @@ function BillsPage() {
               <Tr key={bill.id} hover>
                 <Td className="font-medium">
                   <Link
-                    to="/family/billing/bills/$billId"
+                    to="/bills/$billId"
                     params={{ billId: bill.id }}
                     className="text-accent hover:underline"
                   >
@@ -98,7 +95,7 @@ function BillsPage() {
                 <Td className="font-medium">{formatCents(bill.total_cents)}</Td>
                 <Td>
                   <a
-                    href={`/api/family/billing/bills/${bill.id}/pdf`}
+                    href={`/api/my-bills/bills/${bill.id}/pdf`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-sm text-accent hover:underline"

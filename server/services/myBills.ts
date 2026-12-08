@@ -114,7 +114,7 @@ const ReceiptAllocationRow = Schema.Struct({
  * which shows the ledgers of the caller and of each family billing contact the
  * caller shares a family with; a row RLS hides is a 404.
  */
-export class FamilyBilling extends Context.Service<FamilyBilling>()("dfg-rocks/familyBilling", {
+export class MyBills extends Context.Service<MyBills>()("dfg-rocks/myBills", {
   make: Effect.gen(function* () {
     const pdf = yield* Pdf;
     const ledger = yield* BillingLedger;

@@ -23,6 +23,8 @@ export const MeResponse = S.Struct({
   /** The signed-in student or parent has not finished onboarding (app/routes/_authed/onboarding.tsx). */
   needsOnboarding: S.Boolean,
   isParent: S.Boolean,
+  /** The user pays for their own lessons or for a family (app_public.payer_relation), so has a "My bills" page. */
+  isPayer: S.Boolean,
   familyStudents: S.Array(User),
   activeStudentId: S.NullishOr(S.String),
   activeStudent: S.NullishOr(
@@ -41,6 +43,7 @@ export const signedOutMe: MeResponse = {
   user: null,
   needsOnboarding: false,
   isParent: false,
+  isPayer: false,
   familyStudents: [],
   activeStudentId: null,
   activeStudent: null,
