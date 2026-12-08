@@ -22,6 +22,11 @@ import { Invitations, SendInvitation } from "../server/services/invitations.js";
 import { TestimonialReminder } from "../server/services/testimonialReminder.js";
 import { HomeAddresses, MilesJob } from "../server/services/homeAddresses.js";
 import { OwnerPool } from "../server/pools.js";
+import {
+  MessageNotices,
+  MessageNotify,
+  UnreadMessagesEmail,
+} from "../server/services/messageNotices.js";
 
 export class WorkerJobs extends Context.Service<WorkerJobs>()("dfg-rocks/worker/WorkerJobs", {
   /** The decoded job list shared by the runner and its integration tests. */
@@ -35,6 +40,7 @@ export class WorkerJobs extends Context.Service<WorkerJobs>()("dfg-rocks/worker/
     const reminders = yield* TestimonialReminder;
     // The application's instance, so E2E jobs call the same OpenRouteService fake the API uses.
     const homeAddresses = yield* HomeAddresses;
+    const messageNotices = yield* MessageNotices;
     const context = yield* Effect.context<OwnerPool>();
     const task = effectTask(context);
     const empty = Schema.Struct({});
@@ -57,6 +63,8 @@ export class WorkerJobs extends Context.Service<WorkerJobs>()("dfg-rocks/worker/
       home_addresses__miles: task(MilesJob, homeAddresses.computeMiles),
       home_addresses__miles_all: task(empty, () => homeAddresses.queueAllMiles()),
       gcal__sync: task(empty, () => calendar.poll()),
+      messages__notify: task(MessageNotify, messageNotices.notify),
+      messages__email_unread: task(UnreadMessagesEmail, messageNotices.emailUnread),
     };
   }),
 }) {
@@ -71,6 +79,7 @@ export class WorkerJobs extends Context.Service<WorkerJobs>()("dfg-rocks/worker/
         RecurringSchedule.layer,
         Invitations.layer,
         TestimonialReminder.layer,
+        MessageNotices.layer,
       ),
     ),
     Layer.provide(Mailer.layerConfig({ defaultFrom: packageJson.fromEmail })),

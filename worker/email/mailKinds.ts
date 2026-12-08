@@ -74,6 +74,26 @@ export const contactSubmission = mailKind("contact_submission.mjml", {
   calendarLink: Schema.String,
 });
 
+/**
+ * The unread messages a user is told about (server/services/messageNotices.ts). `to` names the
+ * child a parent's message was for, and is empty on the recipient's own email. `earlier` counts
+ * the older unread messages the email leaves out.
+ */
+export const unreadMessages = mailKind("unread_messages.mjml", {
+  displayName: Schema.String,
+  rows: Schema.Array(
+    Schema.Struct({
+      from: Schema.String,
+      to: Schema.String,
+      sentAt: Schema.String,
+      body: Schema.String,
+    }),
+  ),
+  earlier: Schema.Finite,
+  messagesLink: Schema.String,
+  unsubscribeLink: Schema.String,
+});
+
 const kinds = [
   verifyEmail,
   passwordReset,
@@ -85,6 +105,7 @@ const kinds = [
   accountInvitation,
   testimonialReminder,
   contactSubmission,
+  unreadMessages,
 ];
 
 /** The payload of a `send_email` job. */

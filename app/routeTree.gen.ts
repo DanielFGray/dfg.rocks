@@ -19,6 +19,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as MagicLoginRouteImport } from './routes/magic-login'
 import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as UnsubscribeRouteImport } from './routes/unsubscribe'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as AuthedAssignmentNotesRouteImport } from './routes/_authed/assignment-notes'
 import { Route as AuthedAssignmentsRouteImport } from './routes/_authed/assignments'
@@ -98,6 +99,11 @@ const PricingRoute = PricingRouteImport.update({
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
   id: '/reset-password',
   path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const UnsubscribeRoute = UnsubscribeRouteImport.update({
+  id: '/unsubscribe',
+  path: '/unsubscribe',
   getParentRoute: () => rootRouteImport,
 } as any)
 const VerifyEmailRoute = VerifyEmailRouteImport.update({
@@ -271,6 +277,7 @@ export interface FileRoutesByFullPath {
   '/magic-login': typeof MagicLoginRoute
   '/pricing': typeof PricingRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/unsubscribe': typeof UnsubscribeRoute
   '/verify-email': typeof VerifyEmailRoute
   '/assignment-notes': typeof AuthedAssignmentNotesRoute
   '/assignments': typeof AuthedAssignmentsRouteWithChildren
@@ -313,6 +320,7 @@ export interface FileRoutesByTo {
   '/magic-login': typeof MagicLoginRoute
   '/pricing': typeof PricingRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/unsubscribe': typeof UnsubscribeRoute
   '/verify-email': typeof VerifyEmailRoute
   '/assignment-notes': typeof AuthedAssignmentNotesRoute
   '/book-lesson': typeof AuthedBookLessonRoute
@@ -354,6 +362,7 @@ export interface FileRoutesById {
   '/magic-login': typeof MagicLoginRoute
   '/pricing': typeof PricingRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/unsubscribe': typeof UnsubscribeRoute
   '/verify-email': typeof VerifyEmailRoute
   '/_authed/assignment-notes': typeof AuthedAssignmentNotesRoute
   '/_authed/assignments': typeof AuthedAssignmentsRouteWithChildren
@@ -398,6 +407,7 @@ export interface FileRouteTypes {
     | '/magic-login'
     | '/pricing'
     | '/reset-password'
+    | '/unsubscribe'
     | '/verify-email'
     | '/assignment-notes'
     | '/assignments'
@@ -440,6 +450,7 @@ export interface FileRouteTypes {
     | '/magic-login'
     | '/pricing'
     | '/reset-password'
+    | '/unsubscribe'
     | '/verify-email'
     | '/assignment-notes'
     | '/book-lesson'
@@ -480,6 +491,7 @@ export interface FileRouteTypes {
     | '/magic-login'
     | '/pricing'
     | '/reset-password'
+    | '/unsubscribe'
     | '/verify-email'
     | '/_authed/assignment-notes'
     | '/_authed/assignments'
@@ -524,6 +536,7 @@ export interface RootRouteChildren {
   MagicLoginRoute: typeof MagicLoginRoute
   PricingRoute: typeof PricingRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  UnsubscribeRoute: typeof UnsubscribeRoute
   VerifyEmailRoute: typeof VerifyEmailRoute
   CoursesIdRoute: typeof CoursesIdRoute
 }
@@ -598,6 +611,13 @@ declare module '@tanstack/react-router' {
       path: '/reset-password'
       fullPath: '/reset-password'
       preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/unsubscribe': {
+      id: '/unsubscribe'
+      path: '/unsubscribe'
+      fullPath: '/unsubscribe'
+      preLoaderRoute: typeof UnsubscribeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/verify-email': {
@@ -928,6 +948,7 @@ const rootRouteChildren: RootRouteChildren = {
   MagicLoginRoute: MagicLoginRoute,
   PricingRoute: PricingRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  UnsubscribeRoute: UnsubscribeRoute,
   VerifyEmailRoute: VerifyEmailRoute,
   CoursesIdRoute: CoursesIdRoute,
 }

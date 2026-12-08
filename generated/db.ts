@@ -120,6 +120,8 @@ export interface AppPrivateUserSecrets {
   last_login_at: Generated<Timestamp>;
   magic_link_token: string | null;
   magic_link_token_expires_at: Timestamp | null;
+  messages_emailed_until: Timestamp | null;
+  notice_token: Generated<string>;
   password_hash: string | null;
   reset_password_token: string | null;
   reset_password_token_generated: Timestamp | null;
@@ -720,6 +722,13 @@ export interface AppPublicMonthlyPayments {
   updated_at: Generated<Timestamp>;
 }
 
+export interface AppPublicNoticeOptOuts {
+  channel: string;
+  created_at: Generated<Timestamp>;
+  kind: string;
+  user_id: Generated<string>;
+}
+
 export interface AppPublicPaymentAllocations {
   /**
    * Amount from this payment applied to this bill.
@@ -1151,6 +1160,7 @@ export interface DB {
   "app_public.modules": AppPublicModules;
   "app_public.monthly_billing_runs": AppPublicMonthlyBillingRuns;
   "app_public.monthly_payments": AppPublicMonthlyPayments;
+  "app_public.notice_opt_outs": AppPublicNoticeOptOuts;
   "app_public.payment_allocations": AppPublicPaymentAllocations;
   "app_public.payments": AppPublicPayments;
   "app_public.practice_logs": AppPublicPracticeLogs;

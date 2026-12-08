@@ -15,6 +15,7 @@ import { CoursesApiGroupLive, CoursesAdminApiGroupLive } from "./api/courses.js"
 import { MaterialsApiGroupLive, MaterialsAdminApiGroupLive } from "./api/materials.js";
 import { PracticeApiGroupLive, PracticeAdminApiGroupLive } from "./api/practice.js";
 import { MessagesApiGroupLive } from "./api/messages.js";
+import { NoticesApiGroupLive, NoticesPublicApiGroupLive } from "./api/notices.js";
 import { LessonsApiGroupLive, LessonsAdminApiGroupLive } from "./api/lessons.js";
 import { AccountsApiGroupLive } from "./api/accounts.js";
 import { TestimonialsApiGroupLive, TestimonialsAdminApiGroupLive } from "./api/testimonials.js";
@@ -63,6 +64,7 @@ import { RateLimit } from "./rateLimit.js";
 import { RecurringSchedule } from "./services/recurringSchedule.js";
 import { Realtime } from "./services/realtime.js";
 import { Messages } from "./services/messages.js";
+import { Notices } from "./services/notices.js";
 import { Practice } from "./services/practice.js";
 import { Materials } from "./services/materials.js";
 import { Courses } from "./services/courses.js";
@@ -171,6 +173,7 @@ const servicesLayer = Layer.mergeAll(
   Materials.layer,
   Practice.layer,
   Messages.layer,
+  Notices.layer,
   Storage.layer,
   StaticScores.layer,
   TestimonialReminder.layer,
@@ -199,6 +202,8 @@ const GroupHandlersLive = Layer.mergeAll(
   PracticeApiGroupLive,
   PracticeAdminApiGroupLive,
   MessagesApiGroupLive,
+  NoticesApiGroupLive,
+  NoticesPublicApiGroupLive,
   LessonsApiGroupLive,
   LessonsAdminApiGroupLive,
   AccountsApiGroupLive,

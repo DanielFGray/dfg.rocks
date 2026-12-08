@@ -1,6 +1,7 @@
 import * as HttpApi from "effect/http-api/HttpApi";
 import { FailureBoundary } from "./api/failureBoundary.js";
 import { healthGroup } from "./api/health.js";
+import { noticesGroup, noticesPublicGroup } from "./api/notices.js";
 import { publicGroup } from "./api/public.js";
 import { authGroup } from "./api/auth.js";
 import { realtimeGroup } from "./api/realtime.js";
@@ -68,6 +69,8 @@ export const Contract = HttpApi.make("dfg")
   .add(myBillsGroup)
   .add(subscriptionsGroup)
   .add(homeAddressesGroup)
+  .add(noticesGroup)
+  .add(noticesPublicGroup)
   .add(homeAddressesStaffGroup)
   .add(mileageSettingsAdminGroup)
   // Added last, so it wraps every other middleware of the endpoints too.
