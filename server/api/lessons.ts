@@ -146,7 +146,7 @@ export const LessonsApiGroupLive = HttpApiBuilder.group(Contract, "lessons", (ha
         }
         // The hold has committed; Stripe is called outside the visitor transaction. A failed call
         // releases the hold, so the slot does not stay blocked for half an hour.
-        const checkoutUrl = yield* Stripe.use((stripe) =>
+        const session = yield* Stripe.use((stripe) =>
           stripe.createDepositCheckout({
             holdId: booking.hold.id,
             payerId: auth.user.id,
@@ -158,7 +158,36 @@ export const LessonsApiGroupLive = HttpApiBuilder.group(Contract, "lessons", (ha
             lessons.releaseHold(booking.hold.id).pipe(withAuthContext(auth.session.id)),
           ),
         );
-        return { _tag: "PayDeposit", checkout_url: checkoutUrl } as const;
+        // Kept on the hold, so a payer who leaves Checkout can return to it or release the slot.
+        yield* lessons
+          .attachCheckout({ holdId: booking.hold.id, sessionId: session.id, url: session.url })
+          .pipe(withAuthContext(auth.session.id));
+        return { _tag: "PayDeposit", checkout_url: session.url } as const;
+      }),
+    )
+    .handle(
+      "myBookingHolds",
+      Effect.fnUntraced(function* () {
+        const auth = yield* CurrentSession;
+        return yield* Lessons.use((lessons) =>
+          lessons.myHolds().pipe(withAuthContext(auth.session.id)),
+        );
+      }),
+    )
+    .handle(
+      "releaseBookingHold",
+      Effect.fnUntraced(function* ({ params }) {
+        const auth = yield* CurrentSession;
+        const lessons = yield* Lessons;
+        const session = yield* lessons
+          .myHoldSession(params.id)
+          .pipe(withAuthContext(auth.session.id));
+        // The session is expired first, so it can no longer be paid once the slot is free. Stripe
+        // refuses a session already paid; the hold then stays, and the webhook confirms it.
+        if (Option.isSome(session)) {
+          yield* Stripe.use((stripe) => stripe.expireCheckout(session.value));
+        }
+        yield* lessons.releaseHold(params.id).pipe(withAuthContext(auth.session.id));
       }),
     ),
 );

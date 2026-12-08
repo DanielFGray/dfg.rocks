@@ -42,6 +42,16 @@ export const BookingResult = S.Union([
 ]);
 export type BookingResult = S.Schema.Type<typeof BookingResult>;
 
+/** A slot the caller booked that waits for its deposit, and the Checkout page that pays it. */
+export const BookingHold = S.Struct({
+  id: S.String,
+  scheduled_at: S.DateFromString,
+  duration_minutes: S.Finite,
+  expires_at: S.DateFromString,
+  checkout_url: S.NullOr(S.String),
+});
+export type BookingHold = S.Schema.Type<typeof BookingHold>;
+
 const BookLessonPayload = S.Struct({
   scheduled_at: S.DateFromString,
   duration_minutes: S.Finite,
@@ -136,7 +146,17 @@ export const lessonsGroup = HttpApiGroup.make("lessons")
     HttpApiEndpoint.post("bookLesson", "/my-lessons/book", {
       payload: BookLessonPayload,
       success: BookingResult,
+    }).middleware(Csrf),
+  )
+  .add(
+    HttpApiEndpoint.get("myBookingHolds", "/my-lessons/holds", {
+      success: S.Array(BookingHold),
     }),
+  )
+  .add(
+    HttpApiEndpoint.post("releaseBookingHold", "/my-lessons/holds/:id/release", {
+      params: params("id"),
+    }).middleware(Csrf),
   )
   .middleware(Session)
   .prefix("/api");

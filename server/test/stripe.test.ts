@@ -43,6 +43,18 @@ const fakeStripe = HttpClient.make((request, url) => {
     "/v1/billing_portal/sessions": portalPage,
   };
   const page = answers[url.pathname];
+  // Stripe refuses to expire a session already paid, with a 400.
+  const expired = /^\/v1\/checkout\/sessions\/([^/]+)\/expire$/.exec(url.pathname);
+  if (expired !== null) {
+    return Effect.succeed(
+      HttpClientResponse.fromWeb(
+        request,
+        stripeFails
+          ? Response.json({ error: { message: "session is complete" } }, { status: 400 })
+          : Response.json({ id: expired[1], status: "expired" }),
+      ),
+    );
+  }
   if (!stripeFails && url.pathname === "/v1/prices") {
     const asked = url.searchParams.getAll("lookup_keys[]");
     const data =
@@ -473,6 +485,37 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
           own: { status: "active", live: true },
           covering: null,
         });
+      }),
+    );
+  });
+
+  describe("Deposit Checkout", () => {
+    it.effect("expires an open session", () =>
+      Effect.gen(function* () {
+        sent.length = 0;
+        const stripe = yield* Stripe;
+        yield* stripe.expireCheckout("cs_test_open");
+        expect(sent.map((request) => request.path)).toEqual([
+          "/v1/checkout/sessions/cs_test_open/expire",
+        ]);
+      }),
+    );
+
+    // The release handler expires the session before it frees the slot, so this failure keeps
+    // the hold of a session already paid, and the webhook then confirms it.
+    it.effect("fails with 502 when Stripe refuses to expire a session", () =>
+      Effect.gen(function* () {
+        stripeFails = true;
+        const stripe = yield* Stripe;
+        const error = yield* stripe.expireCheckout("cs_test_paid").pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              stripeFails = false;
+            }),
+          ),
+          Effect.flip,
+        );
+        expect(error).toMatchObject({ _tag: "BadGateway" });
       }),
     );
   });

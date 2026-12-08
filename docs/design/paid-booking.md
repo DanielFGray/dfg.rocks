@@ -51,6 +51,7 @@ A booking that needs a deposit writes a row in `app_public.booking_holds`, not a
 - `checkout.session.completed` with `payment_status=paid` calls `app_private.confirm_booking_hold`: it removes the hold and writes the scheduled lesson, its held deposit (with the Stripe payment intent) and its bill, in one transaction. A job then writes the calendar event. The lesson is written even when staff booked the same time during the hold, because the payer has paid for it.
 - `checkout.session.expired` removes the hold. A hold past `expires_at` frees its slot at once, whether or not the event has arrived.
 - A payment for a hold that is already gone (a redelivered event) changes nothing.
+- The hold keeps its Checkout Session's id and page. A payer who leaves Checkout sees their live holds on the booking page, with "Finish paying" (the same page) and "Release". Release expires the session at Stripe first, so it can no longer be paid, then removes the hold. Stripe refuses to expire a session already paid; the hold then stays, and the webhook confirms it.
 
 No Stripe, OpenRouteService or Google Calendar call runs inside a visitor transaction. The service creates the Checkout Session after the hold commits, and removes the hold when Stripe refuses the session.
 

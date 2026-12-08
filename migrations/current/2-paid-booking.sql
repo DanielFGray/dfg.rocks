@@ -26,8 +26,14 @@ comment on column app_public.booking_holds.booked_by is
 comment on column app_public.booking_holds.expires_at is
   'When the slot is released. The Checkout Session that collects the deposit expires at the same time, so no payment can arrive for a released hold.';
 
+-- The Checkout Session that collects the deposit, written once it exists, so the payer can return
+-- to it or release the slot (which expires the session first).
+alter table app_public.booking_holds add column if not exists checkout_session_id text unique;
+alter table app_public.booking_holds add column if not exists checkout_url text;
+
 alter table app_public.booking_holds enable row level security;
 grant select, insert, delete on app_public.booking_holds to :DATABASE_VISITOR;
+grant update (checkout_session_id, checkout_url) on app_public.booking_holds to :DATABASE_VISITOR;
 
 drop policy if exists select_own on app_public.booking_holds;
 create policy select_own on app_public.booking_holds for select
@@ -50,7 +56,14 @@ create policy insert_family on app_public.booking_holds for insert
     )
   );
 
--- The booking service removes a hold whose Checkout Session could not be created.
+-- The booking service records the hold's Checkout Session once Stripe has created it.
+drop policy if exists update_own on app_public.booking_holds;
+create policy update_own on app_public.booking_holds for update
+  using (booked_by = app_public.current_user_id())
+  with check (booked_by = app_public.current_user_id());
+
+-- The booking service removes a hold whose Checkout Session could not be created, or that its
+-- payer released.
 drop policy if exists delete_own on app_public.booking_holds;
 create policy delete_own on app_public.booking_holds for delete
   using (booked_by = app_public.current_user_id());

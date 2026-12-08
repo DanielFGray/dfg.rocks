@@ -42,8 +42,10 @@ const visitor = visitorDb<DB>();
 
 export const stripeApiVersion = "2026-10-28.endive";
 
-// Stripe's response carries many more fields; only the hosted page's address is used.
+// Stripe's responses carry many more fields; only these are used.
 const HostedPage = S.Struct({ url: S.String });
+const CheckoutSession = S.Struct({ id: S.String, url: S.String });
+const ExpiredSession = S.Struct({ id: S.String });
 
 // The Price objects of a list call for API version 2026-10-28.endive (docs.stripe.com/api/prices/object).
 // `unit_amount` is null for a tiered price, which this app does not sell, so a null amount is refused
@@ -134,25 +136,32 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
       Option.none<{ readonly prices: ReadonlyArray<ResolvedPrice>; readonly expiresAt: number }>(),
     );
 
-    const postForHostedPage = Effect.fnUntraced(function* (
+    /** A form POST to Stripe, decoded as `answer`; any failure is a BadGateway, logged. */
+    const postForm = <A>(
       key: Redacted.Redacted,
       path: string,
       fields: ReadonlyArray<readonly [string, string]>,
-    ) {
-      return yield* HttpClientRequest.post(`${stripeApi}${path}`).pipe(
+      answer: S.Codec<A, unknown>,
+    ) =>
+      HttpClientRequest.post(`${stripeApi}${path}`).pipe(
         HttpClientRequest.bearerToken(key),
         HttpClientRequest.setHeader("Stripe-Version", stripeApiVersion),
         HttpClientRequest.bodyUrlParams(fields),
         client.execute,
-        Effect.flatMap(HttpClientResponse.schemaBodyJson(HostedPage)),
-        Effect.map((page) => page.url),
+        Effect.flatMap(HttpClientResponse.filterStatusOk),
+        Effect.flatMap(HttpClientResponse.schemaBodyJson(answer)),
         Effect.catch((error) =>
           Effect.logWarning("Stripe request failed", { path, error: error.message }).pipe(
             Effect.andThen(Effect.fail(new BadGateway({ message: "Stripe did not answer" }))),
           ),
         ),
       );
-    });
+
+    const postForHostedPage = (
+      key: Redacted.Redacted,
+      path: string,
+      fields: ReadonlyArray<readonly [string, string]>,
+    ) => postForm(key, path, fields, HostedPage).pipe(Effect.map((page) => page.url));
 
     // One list call for every sold plan: the active prices whose lookup keys are the plan names.
     const fetchPrices = Effect.fnUntraced(function* (key: Redacted.Redacted) {
@@ -423,7 +432,8 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
       }),
 
       /**
-       * A Checkout Session that collects a booking's deposit, and the page to send the browser to.
+       * A Checkout Session that collects a booking's deposit: its id, and the page to send the
+       * browser to.
        * The session carries the hold's id, which the webhook uses to confirm or release the hold,
        * and expires with the hold. Only methods that settle at once are offered (card, Cash App
        * Pay), so a payment is known before the hold ends. Call it outside the visitor transaction.
@@ -436,21 +446,26 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
       }) {
         const key = yield* secretKey;
         const root = yield* rootUrl;
-        return yield* postForHostedPage(key, "/checkout/sessions", [
-          ["mode", "payment"],
-          ["line_items[0][price_data][currency]", "usd"],
-          ["line_items[0][price_data][unit_amount]", String(values.amountCents)],
-          ["line_items[0][price_data][product_data][name]", "Lesson deposit"],
-          ["line_items[0][quantity]", "1"],
-          ["payment_method_types[0]", "card"],
-          ["payment_method_types[1]", "cashapp"],
-          ["client_reference_id", values.payerId],
-          ["metadata[booking_hold_id]", values.holdId],
-          ["payment_intent_data[metadata][booking_hold_id]", values.holdId],
-          ["expires_at", String(Math.floor(values.expiresAt.getTime() / 1000))],
-          ["success_url", `${root}/my-lessons?booked=1`],
-          ["cancel_url", `${root}/book-lesson`],
-        ]);
+        return yield* postForm(
+          key,
+          "/checkout/sessions",
+          [
+            ["mode", "payment"],
+            ["line_items[0][price_data][currency]", "usd"],
+            ["line_items[0][price_data][unit_amount]", String(values.amountCents)],
+            ["line_items[0][price_data][product_data][name]", "Lesson deposit"],
+            ["line_items[0][quantity]", "1"],
+            ["payment_method_types[0]", "card"],
+            ["payment_method_types[1]", "cashapp"],
+            ["client_reference_id", values.payerId],
+            ["metadata[booking_hold_id]", values.holdId],
+            ["payment_intent_data[metadata][booking_hold_id]", values.holdId],
+            ["expires_at", String(Math.floor(values.expiresAt.getTime() / 1000))],
+            ["success_url", `${root}/my-lessons?booked=1`],
+            ["cancel_url", `${root}/book-lesson`],
+          ],
+          CheckoutSession,
+        );
       }),
 
       /**
@@ -504,6 +519,20 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
           ),
         );
         return Option.some(subscription);
+      }),
+
+      /**
+       * Expires an open Checkout Session, so it can no longer be paid. Fails when Stripe refuses,
+       * as it does for a session already paid. Call it outside the visitor transaction.
+       */
+      expireCheckout: Effect.fn("expireCheckout")(function* (sessionId: string) {
+        const key = yield* secretKey;
+        yield* postForm(
+          key,
+          `/checkout/sessions/${encodeURIComponent(sessionId)}/expire`,
+          [],
+          ExpiredSession,
+        );
       }),
 
       /** A Customer Portal session for a customer, and the page to send the browser to. */

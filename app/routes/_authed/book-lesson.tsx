@@ -16,6 +16,7 @@ import { EmptyState } from "../../components/ui/EmptyState.js";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog.js";
 import { Main } from "../../components/ui/Container.js";
 import { Calendar } from "../../components/ui/Calendar.js";
+import { HeldSlots } from "../../components/lessons/HeldSlots.js";
 import { Popover, DialogTrigger } from "react-aria-components";
 import { CalendarDate } from "@internationalized/date";
 
@@ -200,6 +201,8 @@ function BookLessonPage() {
   return (
     <Main data-testid="book-lesson">
       <h1 className="mb-6 text-3xl font-bold tracking-tight">Book a Lesson</h1>
+
+      <HeldSlots />
 
       {availability._tag === "CalendarNotConnected" ? (
         <EmptyState message="Online booking is unavailable right now. Please contact your teacher to book a lesson." />

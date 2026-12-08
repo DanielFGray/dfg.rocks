@@ -183,6 +183,16 @@ const BookingHoldRow = Schema.Struct({
   expires_at: Schema.Date,
 });
 
+const MyHoldRow = Schema.Struct({
+  id: Schema.String,
+  scheduled_at: Schema.Date,
+  duration_minutes: Schema.Finite,
+  expires_at: Schema.Date,
+  checkout_url: Schema.NullOr(Schema.String),
+});
+
+const HoldSessionRow = Schema.Struct({ checkout_session_id: Schema.NullOr(Schema.String) });
+
 /**
  * How long a booking holds its slot while the deposit is paid. Stripe's shortest Checkout Session
  * is 30 minutes from its creation; the session is created just after the hold and expires with it.
@@ -902,7 +912,52 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         return { _tag: "Booked", lesson } as const;
       }),
 
-      /** Removes a hold whose Checkout Session could not be created, so its slot frees at once. */
+      /** The live holds the caller booked, newest first, for the booking page to offer. */
+      myHolds: Effect.fn("myHolds")(function* () {
+        return yield* visitor.all(MyHoldRow, (k) =>
+          k
+            .selectFrom("app_public.booking_holds")
+            .select(["id", "scheduled_at", "duration_minutes", "expires_at", "checkout_url"])
+            // Staff may read every hold; this list is the caller's own bookings.
+            .where("booked_by", "=", sql<string>`app_public.current_user_id()`)
+            .where("expires_at", ">", sql<Date>`now()`)
+            .orderBy("created_at", "desc"),
+        );
+      }),
+
+      /** The Checkout Session of a hold the caller booked; NotFound when there is none. */
+      myHoldSession: Effect.fn("myHoldSession")(function* (holdId: string) {
+        const hold = yield* visitor.maybe(HoldSessionRow, (k) =>
+          k
+            .selectFrom("app_public.booking_holds")
+            .select(["checkout_session_id"])
+            .where("id", "=", holdId)
+            .where("booked_by", "=", sql<string>`app_public.current_user_id()`),
+        );
+        if (Option.isNone(hold)) {
+          return yield* new NotFound({ message: "This held slot has already been released" });
+        }
+        return Option.fromNullishOr(hold.value.checkout_session_id);
+      }),
+
+      /** Records the Checkout Session Stripe created for a hold. */
+      attachCheckout: Effect.fn("attachCheckout")(function* (values: {
+        holdId: string;
+        sessionId: string;
+        url: string;
+      }) {
+        yield* visitor.exec((k) =>
+          k
+            .updateTable("app_public.booking_holds")
+            .set({ checkout_session_id: values.sessionId, checkout_url: values.url })
+            .where("id", "=", values.holdId),
+        );
+      }),
+
+      /**
+       * Removes a hold the caller booked, so its slot frees at once: one whose Checkout Session
+       * could not be created, or one the payer released after expiring its session.
+       */
       releaseHold: Effect.fn("releaseHold")(function* (holdId: string) {
         yield* visitor.exec((k) =>
           k.deleteFrom("app_public.booking_holds").where("id", "=", holdId),
