@@ -84,6 +84,30 @@ test.describe("Book a lesson", () => {
     await expect(page.getByTestId("my-lesson-card")).toHaveCount(1);
   });
 
+  test("a payer whose account credit covers the deposit books with no payment page", async ({
+    page,
+    testing,
+  }) => {
+    await testing.login({ username: "test_credited", role: "student", name: "Cora Credited" });
+    await testing.seedRate({
+      username: "test_credited",
+      location_type: "online",
+      rate_cents: 6000,
+      billing_model: "single_booking",
+    });
+    await testing.seedCredit({ username: "test_credited", amount_cents: 2500 });
+    await testing.connectCalendar();
+
+    await page.goto(`/book-lesson?date=${mondayNextWeek()}`);
+    await page.getByTestId("slot").first().click();
+    await page.getByRole("button", { name: "Book Lesson" }).click();
+
+    await expect(page.getByTestId("my-lessons")).toBeVisible();
+    await expect(page.getByTestId("my-lesson-card")).toHaveCount(1);
+    await page.goto("/bills");
+    await expect(page.getByTestId("available-credit")).toContainText("$5.00");
+  });
+
   test("a payer who leaves Checkout sees the held slot and can release it", async ({
     page,
     testing,

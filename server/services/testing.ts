@@ -393,6 +393,9 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
             yield* owner.exec((k) =>
               k.deleteFrom("app_public.credit_applications").where("credit_id", "in", credits),
             );
+            yield* owner.exec((k) =>
+              k.deleteFrom("app_public.credit_deposit_spends").where("credit_id", "in", credits),
+            );
           }
           if (bills.length > 0) {
             yield* owner.exec((k) =>
@@ -637,6 +640,20 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
             total_cents: values.totalCents,
             status: "issued",
             issued_at: sql<Date>`now()`,
+          }),
+        );
+      }),
+
+      /** Account credit for a payer who pays their own bills. */
+      seedCredit: Effect.fnUntraced(function* (values: { username: string; amountCents: number }) {
+        const user = yield* queries.userIdByUsername(values.username);
+        yield* owner.exec((k) =>
+          k.insertInto("app_public.credits").values({
+            payer_id: user.id,
+            student_id: user.id,
+            amount_cents: values.amountCents,
+            reason: "Seeded credit",
+            created_by: user.id,
           }),
         );
       }),

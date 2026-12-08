@@ -667,15 +667,11 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
             });
           }
 
-          const alreadyAppliedRow = yield* visitor.one(AppliedSumRow, (k) =>
-            k
-              .selectFrom("app_public.credit_applications")
-              .select(sql<number>`COALESCE(SUM(amount_cents), 0)`.as("total_applied"))
-              .where("credit_id", "=", input.creditId),
+          const { remaining } = yield* visitor.one(RemainingRow, (k) =>
+            k.selectNoFrom(
+              sql<number>`app_public.credit_remaining_cents(${input.creditId})`.as("remaining"),
+            ),
           );
-          const alreadyApplied = Number(alreadyAppliedRow.total_applied);
-
-          const remaining = credit.value.amount_cents - alreadyApplied;
           if (input.amountCents > remaining) {
             return yield* new InvalidStateError({
               message: `Credit remaining (${remaining}) is less than requested application (${input.amountCents})`,
@@ -1008,21 +1004,19 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
             0,
           );
 
-        const credits = yield* visitor.all(CreditWithAppliedRow, (k) =>
+        const credits = yield* visitor.all(CreditWithRemainingRow, (k) =>
           k
             .selectFrom("app_public.credits as c")
-            .leftJoin("app_public.credit_applications as ca", "ca.credit_id", "c.id")
-            .select(["c.id", "c.amount_cents", "c.expires_at", "c.source_payment_id"])
-            .select(sql<number>`coalesce(sum(ca.amount_cents), 0)`.as("applied_cents"))
-            .where("c.payer_id", "=", payerId)
-            .groupBy(["c.id", "c.amount_cents", "c.expires_at"]),
+            .select(["c.id", "c.expires_at", "c.source_payment_id"])
+            .select(sql<number>`app_public.credit_remaining_cents(c.id)`.as("remaining_cents"))
+            .where("c.payer_id", "=", payerId),
         );
         const unexpiredCredits = credits.reduce(
           (sum, c) =>
             sum +
             (c.expires_at && new Date(c.expires_at) <= new Date()
               ? 0
-              : Math.max(0, c.amount_cents - Number(c.applied_cents))),
+              : Math.max(0, c.remaining_cents)),
           0,
         );
 
@@ -1625,8 +1619,8 @@ const PaymentNumberRow = Schema.Struct({
   n: Schema.Finite,
 });
 
-const AppliedSumRow = Schema.Struct({
-  total_applied: Schema.Finite,
+const RemainingRow = Schema.Struct({
+  remaining: Schema.Finite,
 });
 
 const TotalSumRow = Schema.Struct({
@@ -1658,12 +1652,12 @@ const RefundSumRow = Schema.Struct({
   total_refunded: Schema.Finite,
 });
 
-const CreditWithAppliedRow = Schema.Struct({
+const CreditWithRemainingRow = Schema.Struct({
   id: Schema.String,
-  amount_cents: Schema.Finite,
   expires_at: Schema.NullOr(Schema.Date),
   source_payment_id: Schema.NullOr(Schema.String),
-  applied_cents: Schema.Finite,
+  /** What bills and deposits have not used (app_public.credit_remaining_cents). */
+  remaining_cents: Schema.Finite,
 });
 
 const PayerRow = Schema.Struct({

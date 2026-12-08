@@ -367,6 +367,14 @@ export interface AppPublicCreditApplications {
   id: Generated<string>;
 }
 
+export interface AppPublicCreditDepositSpends {
+  amount_cents: number;
+  created_at: Generated<Timestamp>;
+  credit_id: string;
+  deposit_id: string;
+  id: Generated<string>;
+}
+
 export interface AppPublicCredits {
   /**
    * Credit amount in cents. Always positive; credits reduce bill totals.
@@ -1125,6 +1133,7 @@ export interface DB {
   "app_public.contact_submissions": AppPublicContactSubmissions;
   "app_public.courses": AppPublicCourses;
   "app_public.credit_applications": AppPublicCreditApplications;
+  "app_public.credit_deposit_spends": AppPublicCreditDepositSpends;
   "app_public.credits": AppPublicCredits;
   "app_public.discounts": AppPublicDiscounts;
   "app_public.enrollments": AppPublicEnrollments;

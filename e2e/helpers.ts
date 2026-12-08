@@ -55,6 +55,8 @@ type TestingApi = {
   }): Promise<void>;
   /** An issued bill the user owes. */
   seedBill(data: { username: string; total_cents: number }): Promise<void>;
+  /** Account credit for a payer who pays their own bills. */
+  seedCredit(data: { username: string; amount_cents: number }): Promise<void>;
   seedSubscription(data: {
     username: string;
     plan: "monthly";
@@ -307,6 +309,10 @@ export const test = base.extend<{
 
       async seedFamily(data = {}) {
         await get("seed-family", data);
+      },
+
+      async seedCredit(data) {
+        await get("seed-credit", { ...data, amount_cents: data.amount_cents.toString() });
       },
 
       async seedBill(data) {

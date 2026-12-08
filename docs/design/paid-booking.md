@@ -40,7 +40,7 @@ How it is stored and computed:
 ## Deposit
 
 - A pay-per-lesson (`single_booking`) booking takes a flat $20 deposit (`bookingDepositCents` in `shared/pricing.ts`), whatever the lesson total. Any part of the deposit that the bill does not use becomes credit.
-- Account credit pays the deposit first. When the credit covers it, the booking is confirmed with no payment page. Otherwise Stripe Checkout charges the difference.
+- Account credit pays the deposit first, when the payer's unexpired credit covers the whole deposit. The booking is then confirmed at once, with no payment page. Otherwise Stripe Checkout charges the whole deposit and the credit stays for bills. A deposit is paid by one source only, so a cancel returns it to one place.
 - The deposit takes only payment methods that settle at once (card, Cash App Pay), because the hold below must end in a known state.
 - A monthly-plan (`monthly_prepaid`) booking takes no deposit and books the lesson at once. When the lesson is longer than the plan's length, the extra minutes, at the prorated rate, go on the completion invoice.
 
@@ -54,6 +54,12 @@ A booking that needs a deposit writes a row in `app_public.booking_holds`, not a
 - `checkout.session.expired` removes the hold. A hold past `expires_at` frees its slot at once, whether or not the event has arrived.
 - A payment for a hold that is already gone (a redelivered event) changes nothing.
 - The hold keeps its Checkout Session's id and page. A payer who leaves Checkout sees their live holds on the booking page, with "Finish paying" (the same page) and "Release". Release expires the session at Stripe first, so it can no longer be paid, then removes the hold. Stripe refuses to expire a session already paid; the hold then stays, and the webhook confirms it.
+
+### Credit pays the deposit
+
+A credit is spent on a bill (`app_public.credit_applications`) or on a deposit (`app_public.credit_deposit_spends`). `app_public.credit_remaining_cents` gives what is left of a credit after both, and every balance and spend check uses it. A credit is consumed when nothing is left.
+
+The booking writes its hold, then calls `app_public.book_hold_with_credit` in the same transaction. The function runs as its owner, because the person who books (a child, say) may not be the payer and cannot read the payer's credits. It locks the payer's credits, and when the unexpired remainder covers the deposit, it confirms the hold through `app_private.confirm_booking_hold` (as a paid Checkout would, with no payment intent) and spends the credits that expire first. A deposit paid from credit then behaves as a card deposit does: a cancel returns it as credit or the teacher keeps it, completion applies it to the bill, and a refund to card is refused because no card paid it.
 
 No Stripe, OpenRouteService or Google Calendar call runs inside a visitor transaction. The service creates the Checkout Session after the hold commits, and removes the hold when Stripe refuses the session.
 

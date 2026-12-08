@@ -146,6 +146,11 @@ const ActorRow = Schema.Struct({
   user_id: Schema.String,
 });
 
+/** The lesson app_public.book_hold_with_credit booked, or null when the credit was too little. */
+const CreditBookingRow = Schema.Struct({
+  lesson_id: Schema.NullOr(Schema.String),
+});
+
 const IdRow = Schema.Struct({
   id: Schema.String,
 });
@@ -1065,12 +1070,6 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
       }),
 
       /**
-       * Books a slot for a student. A pay-per-lesson rate needs a deposit, so the slot is held
-       * (Held) until Stripe confirms the payment and the webhook writes the lesson; any other rate
-       * books the lesson at once (Booked). The slot check locks booking for the transaction, so a
-       * concurrent booking of an overlapping slot waits and then sees this one.
-       */
-      /**
        * The places the student has a rate for, each with what every bookable length adds to the
        * payer's bills (see BookingOption). A place with no rate is not offered.
        */
@@ -1100,6 +1099,13 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         );
       }),
 
+      /**
+       * Books a slot for a student. A pay-per-lesson rate needs a deposit: when the payer's account
+       * credit covers it, the credit pays it and the lesson is booked at once (Booked); otherwise
+       * the slot is held (Held) until Stripe confirms the payment and the webhook writes the
+       * lesson. Any other rate books the lesson at once. The slot check locks booking for the
+       * transaction, so a concurrent booking of an overlapping slot waits and then sees this one.
+       */
       bookLesson: Effect.fn("bookLesson")(function* (values: {
         userId: string;
         scheduledAt: Date;
@@ -1138,7 +1144,19 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
               })
               .returning(["id", "deposit_cents", "expires_at"]),
           );
-          return { _tag: "Held", hold } as const;
+          const paidFromCredit = yield* visitor.one(CreditBookingRow, (k) =>
+            k.selectNoFrom(
+              sql<string | null>`app_public.book_hold_with_credit(${hold.id})`.as("lesson_id"),
+            ),
+          );
+          if (paidFromCredit.lesson_id === null) {
+            return { _tag: "Held", hold } as const;
+          }
+          const { lesson_id } = paidFromCredit;
+          const lesson = yield* visitor.one(MyLessonRow, (k) =>
+            k.selectFrom("app_public.lessons").select(myLessonColumns).where("id", "=", lesson_id),
+          );
+          return { _tag: "Booked", lesson } as const;
         }
 
         const lesson = yield* visitor.one(MyLessonRow, (k) =>

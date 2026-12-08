@@ -75,7 +75,10 @@ function MyBillsPage() {
             <p className="text-xs font-medium tracking-wide text-muted uppercase">
               Available Credit
             </p>
-            <p className="mt-1 text-2xl font-bold text-green-600 dark:text-green-400">
+            <p
+              className="mt-1 text-2xl font-bold text-green-600 dark:text-green-400"
+              data-testid="available-credit"
+            >
               {formatCents(balance.available_credit_cents)}
             </p>
           </div>

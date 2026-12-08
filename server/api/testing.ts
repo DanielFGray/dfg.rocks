@@ -111,6 +111,11 @@ const TestingSeedBillQuery = S.Struct({
   total_cents: S.FiniteFromString,
 });
 
+const TestingSeedCreditQuery = S.Struct({
+  username: S.String,
+  amount_cents: S.FiniteFromString,
+});
+
 const TestingSeedInvitationQuery = S.Struct({
   email: S.String,
   family_slug: S.optional(S.String),
@@ -203,6 +208,11 @@ export const testingGroup = HttpApiGroup.make("testing")
   .add(
     HttpApiEndpoint.get("seedBill", "/testing/seed-bill", {
       query: TestingSeedBillQuery,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("seedCredit", "/testing/seed-credit", {
+      query: TestingSeedCreditQuery,
     }),
   )
   .add(
@@ -492,6 +502,15 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
       Effect.fnUntraced(function* ({ query }) {
         yield* Testing.use((testingService) =>
           testingService.seedBill({ username: query.username, totalCents: query.total_cents }),
+        );
+        return HttpServerResponse.jsonUnsafe({ success: true });
+      }, dieUnexpected),
+    )
+    .handle(
+      "seedCredit",
+      Effect.fnUntraced(function* ({ query }) {
+        yield* Testing.use((testingService) =>
+          testingService.seedCredit({ username: query.username, amountCents: query.amount_cents }),
         );
         return HttpServerResponse.jsonUnsafe({ success: true });
       }, dieUnexpected),
