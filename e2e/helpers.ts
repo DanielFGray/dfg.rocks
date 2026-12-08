@@ -156,6 +156,11 @@ export const test = base.extend<{
   expectRefusedApi: [[], { option: true }],
   browserErrorGuard: [
     async ({ page, expectMissingPages, expectRefusedFeedbackPost, expectRefusedApi }, use) => {
+      // The pages load DM Sans from Google Fonts. A test must not depend on the internet: a failed
+      // font request is a console error the guard below would count. Tests get no web font.
+      await page.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//, (route) =>
+        route.fulfill({ status: 200, contentType: "text/css", body: "" }),
+      );
       const browserErrors: string[] = [];
       const handleConsole = (message: ConsoleMessage) => {
         const type = message.type();
