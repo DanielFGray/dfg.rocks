@@ -23,7 +23,7 @@
         "@tiptap/starter-kit": "^3.34.0",
         "arctic": "^3.7.0",
         "effect": "4.2.0",
-        "gigbag.js": "github:DanielFGray/gigbag#v0.5.0",
+        "gigbag.js": "github:DanielFGray/gigbag#v0.5.1",
         "graphile-migrate": "2.0.0-rc.6",
         "graphile-worker": "^0.18.0",
         "html-to-text": "^10.0.1",
@@ -802,7 +802,7 @@
 
     "get-symbol-description": ["get-symbol-description@1.1.0", "", { "dependencies": { "call-bound": "^1.0.3", "es-errors": "^1.3.0", "get-intrinsic": "^1.2.6" } }, "sha512-w9UMqWwJxHNOvoNzSJ2oPF5wvYcvP7jUvYzhp67yEhTi17ZDBBC1z9pTdGuzjD+EFIqLSYRweZjqfiPzQ06Ebg=="],
 
-    "gigbag.js": ["gigbag.js@github:DanielFGray/gigbag#4dcd5ac", { "dependencies": { "chordsheetjs": "18.0.0", "diff-match-patch": "1.0.5", "perfect-freehand": "1.2.3" }, "peerDependencies": { "@coderline/alphatab": "*", "effect": "^4.2.0", "react": "^19.0.0", "react-dom": "^19.0.0", "vite": ">=6" }, "optionalPeers": ["effect"], "bin": { "gigbag": "./dist/bin.js" } }, "DanielFGray-gigbag-4dcd5ac", "sha512-4KVhgjysEaz63RmMcZUr4NlH+cYQJGnrmi56aNX+1BAXzGZSrBwW6xIgVsyG84yXrzpWxoea75QV1yiUtioh6Q=="],
+    "gigbag.js": ["gigbag.js@github:DanielFGray/gigbag#9306c61", { "dependencies": { "chordsheetjs": "18.0.0", "diff-match-patch": "1.0.5", "perfect-freehand": "1.2.3" }, "peerDependencies": { "@coderline/alphatab": "*", "effect": "^4.2.0", "react": "^19.0.0", "react-dom": "^19.0.0", "vite": ">=6" }, "optionalPeers": ["effect"], "bin": { "gigbag": "./dist/bin.js" } }, "DanielFGray-gigbag-9306c61", "sha512-W3bHmfWfiBECcyliZZU5q+IaRZUe+STuCHjkvqjwbZM9y7IPxRQlQL+B5wViwapxdvaj16aGOWGFOWrGU3E9IA=="],
 
     "glob": ["glob@13.0.7", "", { "dependencies": { "minimatch": "^10.2.2", "minipass": "^7.1.3", "path-scurry": "^2.0.2" } }, "sha512-wfsFgXQ8A3SEI9XGf7Nl3Y9l7ffSrGh7SUCT7vU/2CzYPep9kjxAn1S40F9OPKxAMGCVl7HtNlJhrCJUeUq83g=="],
 
