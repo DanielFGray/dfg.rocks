@@ -26,3 +26,34 @@ A notice tells a user that something happened in the portal: a new message, and 
 - `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058) lets a mailbox provider turn the notice off in one click. The provider posts a form body with no session or CSRF header, so the endpoint reads only the URL's query and has no CSRF middleware. The `unsubscribe` rate limit caps token guesses.
 - Opening `/unsubscribe` changes nothing, because mail scanners fetch links. Its button sends the POST.
 - The token can only turn notices off, so it is stored as it is, not hashed.
+
+## Browser push
+
+Push reaches a phone or a closed browser with no app of our own: the browser vendor runs a push service (Google FCM, Mozilla autopush, Apple, Microsoft WNS), and the server posts to the address the browser gives it (RFC 8030). The body is encrypted to the device (RFC 8291), and the post is signed with the site's VAPID key (RFC 8292). `server/services/push.ts` builds each post with the `web-push` package's `generateRequestDetails` and sends it through Effect's HttpClient, so tests and E2E runs answer from `server/services/pushFake.ts`.
+
+### Two switches
+
+- The account setting (kind `message`, channel `push` in `app_public.notice_opt_outs`) says whether a kind of notice may go by push. It is on by default, like every notice.
+- A browser gets push only while it holds a subscription. The banner after sign-in (`app/components/PushBanner.tsx`) and the "This device" row in Settings turn it on; each browser answers for itself, and "Not now" is kept in that browser's storage. On an iPhone or iPad outside the Home Screen app, both explain Add to Home Screen first: iOS gives push only to a site added there, and `public/manifest.webmanifest` makes the site installable.
+
+### Subscriptions
+
+- `app_private.push_subscriptions` holds one row per browser, keyed by its endpoint. A row belongs to the session that sent it, so signing out, expiry and a password reset delete it and stop push on that browser. A browser sends its subscription again on each load, so on a shared computer the address moves to whoever is signed in now.
+- The server posts only to https addresses on the known push services (`pushServiceHosts`), checked when a subscription is saved and again before each post, and it follows no redirect. So a subscription cannot make the server send a request anywhere else.
+- A `404` or `410` answer means the subscription is gone: the row is deleted. Other failures are logged with the host only (an endpoint is a secret address) and not retried.
+
+### Keys
+
+`app_private.push_keys` holds one VAPID key pair per site URL (`VITE_ROOT_URL`'s origin), made on first use. Each subscription records the site it was made for, and the worker posts only to subscriptions of its own site. The staged copy starts with a copy of the production database: it makes its own key and never pushes to the production subscriptions it carries, yet a browser can subscribe to it, so push can be checked there. A browser whose subscription was made with another key drops it and reads as off. The VAPID contact is the site URL; a plain-http local server gives the site's mail address instead, because push services refuse an http contact.
+
+### Focus
+
+A notice pushes at once unless the user has a focused tab. The service worker cannot skip a push it received: Safari revokes push permission after a few pushes that show no notification, and Chrome subscribes only with `userVisibleOnly`. So each tab reports focus (`reportTabFocus` in `app/lib/push.ts`, `POST /api/push/focus`) and the server decides before it posts. A focused tab sets `app_private.sessions.focused_tab` and a `focused_until` lease of 90 seconds, renewed every minute while it keeps focus. Losing focus clears it only when that tab holds it, so a late report from a tab left behind does not clear the tab the user moved to. A tab that closes without a word stops counting when its lease ends; until then, at most 90 seconds, a message is not pushed, and the email still follows.
+
+### Message push
+
+`messages__notify` queues one `messages__push` job per user told about the message (the same users as the email). The job builds the notice: the sender's name (with "to <child>" for a parent), up to 140 characters of the text, the tag `message-<id>` and the path `/messages`, and calls `Push.send`. `Push.send` checks the setting and focus, then posts to each live subscription of the user, holding no transaction. A failed post is logged, not raised, so a retry never pushes the user's other browsers twice. Lesson changes will call the same `Push.send`.
+
+### Not yet proven
+
+The worker tests decrypt each captured push with the test device's keys. A manual run in Playwright's full Chromium (a persistent profile: Chrome refuses push in incognito, and the headless shell refuses notification permission) got as far as this: the banner's Turn on subscribed the browser, the server stored the subscription, and Google's push service accepted a signed, encrypted push with 201. That browser has no connection to Google's push service, so it showed nothing. A notification has not yet been seen on a real device.

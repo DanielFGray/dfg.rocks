@@ -10,6 +10,7 @@ import {
 } from "../../../shared/notices.js";
 import { Card } from "../ui/Card.js";
 import { Switch } from "../ui/Switch.js";
+import { PushDeviceRow } from "./PushDeviceRow.js";
 
 const noticeSettingsQuery = {
   queryKey: ["notice-settings"],
@@ -62,6 +63,7 @@ export function NoticesSection() {
           ))}
         </div>
       )}
+      <PushDeviceRow />
       {save.isError ? (
         <p role="alert" className="mt-4 text-sm text-red-600 dark:text-red-400">
           {getErrorMessage(save.error, "Could not save the setting.")}

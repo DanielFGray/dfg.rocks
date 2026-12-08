@@ -16,6 +16,7 @@ import { MaterialsApiGroupLive, MaterialsAdminApiGroupLive } from "./api/materia
 import { PracticeApiGroupLive, PracticeAdminApiGroupLive } from "./api/practice.js";
 import { MessagesApiGroupLive } from "./api/messages.js";
 import { NoticesApiGroupLive, NoticesPublicApiGroupLive } from "./api/notices.js";
+import { PushApiGroupLive } from "./api/push.js";
 import { LessonsApiGroupLive, LessonsAdminApiGroupLive } from "./api/lessons.js";
 import { AccountsApiGroupLive } from "./api/accounts.js";
 import { TestimonialsApiGroupLive, TestimonialsAdminApiGroupLive } from "./api/testimonials.js";
@@ -65,6 +66,7 @@ import { RecurringSchedule } from "./services/recurringSchedule.js";
 import { Realtime } from "./services/realtime.js";
 import { Messages } from "./services/messages.js";
 import { Notices } from "./services/notices.js";
+import { Push } from "./services/push.js";
 import { Practice } from "./services/practice.js";
 import { Materials } from "./services/materials.js";
 import { Courses } from "./services/courses.js";
@@ -146,6 +148,15 @@ const drivingRoutesLayer = Layer.unwrap(
   }),
 );
 
+// E2E runs (NODE_ENV=test) post pushes to a fake push service, so no push leaves the test server.
+const pushLayer = Layer.unwrap(
+  Effect.gen(function* () {
+    if ((yield* Config.String("NODE_ENV")) !== "test") return Push.layer;
+    const { PushFake } = yield* Effect.promise(() => import("./services/pushFake.js"));
+    return Push.layer.pipe(Layer.provide(PushFake.layerHttp), Layer.provideMerge(PushFake.layer));
+  }),
+).pipe(Layer.provide(Notices.layer));
+
 const servicesLayer = Layer.mergeAll(
   Realtime.layer,
   googleCalendarLayer,
@@ -174,6 +185,7 @@ const servicesLayer = Layer.mergeAll(
   Practice.layer,
   Messages.layer,
   Notices.layer,
+  pushLayer,
   Storage.layer,
   StaticScores.layer,
   TestimonialReminder.layer,
@@ -204,6 +216,7 @@ const GroupHandlersLive = Layer.mergeAll(
   MessagesApiGroupLive,
   NoticesApiGroupLive,
   NoticesPublicApiGroupLive,
+  PushApiGroupLive,
   LessonsApiGroupLive,
   LessonsAdminApiGroupLive,
   AccountsApiGroupLive,

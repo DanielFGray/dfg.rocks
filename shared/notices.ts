@@ -9,7 +9,7 @@ export const NoticeKind = S.Literals(["message"]);
 export type NoticeKind = typeof NoticeKind.Type;
 
 /** The channels a notice goes by. app_public.notice_opt_outs checks the same list. */
-export const NoticeChannel = S.Literals(["email"]);
+export const NoticeChannel = S.Literals(["email", "push"]);
 export type NoticeChannel = typeof NoticeChannel.Type;
 
 /** Whether one kind of notice reaches the user by one channel. */
@@ -28,4 +28,5 @@ export const noticeKindLabels: Record<NoticeKind, string> = {
 /** What the settings page and the unsubscribe page call each channel. */
 export const noticeChannelLabels: Record<NoticeChannel, string> = {
   email: "Email",
+  push: "Push",
 };

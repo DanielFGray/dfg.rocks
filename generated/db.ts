@@ -48,6 +48,23 @@ export interface AppPrivateAdminSettings {
   value: Json;
 }
 
+export interface AppPrivatePushKeys {
+  created_at: Generated<Timestamp>;
+  private_key: string;
+  public_key: string;
+  site_url: string;
+}
+
+export interface AppPrivatePushSubscriptions {
+  auth: string;
+  created_at: Generated<Timestamp>;
+  endpoint: string;
+  p256dh: string;
+  session_id: string;
+  site_url: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface AppPrivateRealtimeEvents {
   created_at: Generated<Timestamp>;
   event: string;
@@ -67,6 +84,8 @@ export interface AppPrivateSessions {
   cookie_id: Generated<string>;
   created_at: Generated<Timestamp>;
   expires_at: Generated<Timestamp>;
+  focused_tab: string | null;
+  focused_until: Timestamp | null;
   id: Generated<string>;
   /**
    * SHA-256 hash of the bearer secret paired with cookie_id. The raw secret is never stored.
@@ -1124,6 +1143,8 @@ export interface GraphileWorkerPrivateTasks {
 
 export interface DB {
   "app_private.admin_settings": AppPrivateAdminSettings;
+  "app_private.push_keys": AppPrivatePushKeys;
+  "app_private.push_subscriptions": AppPrivatePushSubscriptions;
   "app_private.realtime_events": AppPrivateRealtimeEvents;
   "app_private.sessions": AppPrivateSessions;
   "app_private.stripe_events": AppPrivateStripeEvents;

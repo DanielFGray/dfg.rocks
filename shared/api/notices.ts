@@ -3,7 +3,7 @@ import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 import { Schema as S } from "effect";
 import { Session } from "./guards.js";
 import { SuccessResponse } from "../schemas.js";
-import { NoticeChannel, NoticeKind, NoticeSetting } from "../notices.js";
+import { NoticeKind, NoticeSetting } from "../notices.js";
 
 /** The signed-in user's notice settings: every kind by every channel, on unless turned off. */
 export const noticesGroup = HttpApiGroup.make("notices")
@@ -25,7 +25,8 @@ export const noticesGroup = HttpApiGroup.make("notices")
 export const UnsubscribeQuery = S.Struct({
   user: S.String.pipe(S.check(S.isUUID())),
   kind: NoticeKind,
-  channel: NoticeChannel,
+  // Only an email carries an unsubscribe link.
+  channel: S.Literal("email"),
   token: S.String.pipe(S.check(S.isNonEmpty())),
 });
 export type UnsubscribeQuery = typeof UnsubscribeQuery.Type;

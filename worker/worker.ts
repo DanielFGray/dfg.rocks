@@ -26,6 +26,7 @@ import {
   MessageNotices,
   MessageNotify,
   UnreadMessagesEmail,
+  MessagePush,
 } from "../server/services/messageNotices.js";
 
 export class WorkerJobs extends Context.Service<WorkerJobs>()("dfg-rocks/worker/WorkerJobs", {
@@ -65,6 +66,7 @@ export class WorkerJobs extends Context.Service<WorkerJobs>()("dfg-rocks/worker/
       gcal__sync: task(empty, () => calendar.poll()),
       messages__notify: task(MessageNotify, messageNotices.notify),
       messages__email_unread: task(UnreadMessagesEmail, messageNotices.emailUnread),
+      messages__push: task(MessagePush, messageNotices.pushMessage),
     };
   }),
 }) {

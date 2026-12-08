@@ -6,6 +6,7 @@ import { makeAddJob } from "../addJob.js";
 import type { DB } from "../../generated/db.js";
 import { BUSINESS_TIME_ZONE } from "../../shared/dateRanges.js";
 import { Notices } from "./notices.js";
+import { Push } from "./push.js";
 
 /** The payload of messages__notify, which the insert trigger on app_public.messages queues. */
 export const MessageNotify = S.Struct({ id: S.String });
@@ -13,19 +14,25 @@ export const MessageNotify = S.Struct({ id: S.String });
 /** The payload of messages__email_unread: the user to email. */
 export const UnreadMessagesEmail = S.Struct({ user_id: S.String });
 
+/** The payload of messages__push: the message, and the user to push it to. */
+export const MessagePush = S.Struct({ id: S.String, user_id: S.String });
+
 /** How long after the first unread message its email waits, so a burst of messages sends one. */
 const unreadEmailDelay = Duration.minutes(10);
 
 /** The most messages one email shows, and the most characters of each body. */
 const shownMessages = 20;
 const shownBodyLength = 1000;
+/** The most characters of a message a push shows: a notification shows a few lines. */
+const pushedBodyLength = 140;
 
 /**
  * Tells users about new messages. A message is told to its recipient and, when the recipient is a
  * student, to each parent in the student's families (app_private.message_notified_users), never
- * to its sender. Each of them gets one email per burst: the first unread message starts a
- * per-user job, later ones in the next ten minutes join it, and the email lists every message
- * still unread that no earlier email covered.
+ * to its sender. Each of them gets a push at once (Push.send skips it while they have a focused
+ * tab) and one email per burst: the first unread message starts a per-user job, later ones in the
+ * next ten minutes join it, and the email lists every message still unread that no earlier email
+ * covered.
  */
 export class MessageNotices extends Context.Service<MessageNotices>()("dfg-rocks/messageNotices", {
   make: Effect.gen(function* () {
@@ -33,10 +40,11 @@ export class MessageNotices extends Context.Service<MessageNotices>()("dfg-rocks
     const owner = runnerOn<DB, never>(Effect.succeed(pool));
     const addJob = makeAddJob(pool);
     const notices = yield* Notices;
+    const push = yield* Push;
     const rootUrl = Config.NonEmptyString("VITE_ROOT_URL");
 
     return {
-      /** messages__notify: queues the unread-messages email of each user told about the message. */
+      /** messages__notify: queues the push and the unread-messages email of each user told about the message. */
       notify: Effect.fn("MessageNotices.notify")(function* ({ id }: typeof MessageNotify.Type) {
         const message = yield* owner.maybe(
           S.Struct({ sender_id: S.String, recipient_id: S.String }),
@@ -59,13 +67,46 @@ export class MessageNotices extends Context.Service<MessageNotices>()("dfg-rocks
         yield* Effect.forEach(
           told.filter(({ user_id }) => user_id !== sender_id),
           ({ user_id }) =>
-            addJob(
-              "messages__email_unread",
-              { user_id },
-              { runAt, jobKey: `messages__email_unread:${user_id}`, preserveRunAt: true },
-            ),
+            Effect.all([
+              // One job per user, so a failed push to one user is not retried for the others.
+              addJob("messages__push", { id, user_id }),
+              addJob(
+                "messages__email_unread",
+                { user_id },
+                { runAt, jobKey: `messages__email_unread:${user_id}`, preserveRunAt: true },
+              ),
+            ]),
           { discard: true },
         );
+      }),
+
+      /** messages__push: pushes the message to `user_id`'s browsers. */
+      pushMessage: Effect.fn("MessageNotices.pushMessage")(function* ({
+        id,
+        user_id,
+      }: typeof MessagePush.Type) {
+        const message = yield* owner.maybe(Pushed, (k) =>
+          k
+            .selectFrom("app_public.messages as message")
+            .innerJoin("app_public.users as sender", "sender.id", "message.sender_id")
+            .innerJoin("app_public.users as recipient", "recipient.id", "message.recipient_id")
+            .select([
+              "message.recipient_id",
+              "message.body",
+              displayName("sender").as("sender"),
+              displayName("recipient").as("recipient"),
+            ])
+            .where("message.id", "=", id),
+        );
+        if (Option.isNone(message)) return;
+        const { recipient_id, body, sender, recipient } = message.value;
+        yield* push.send(user_id, "message", {
+          // A parent is told of a message to their child, so the title names the child.
+          title: recipient_id === user_id ? sender : `${sender} to ${recipient}`,
+          body: body.length > pushedBodyLength ? `${body.slice(0, pushedBodyLength)}…` : body,
+          tag: `message-${id}`,
+          path: "/messages",
+        });
       }),
 
       /**
@@ -110,10 +151,8 @@ export class MessageNotices extends Context.Service<MessageNotices>()("dfg-rocks
                 "message.recipient_id",
                 "message.body",
                 "message.created_at",
-                sql<string>`coalesce(nullif(trim(sender.name), ''), sender.username)`.as("sender"),
-                sql<string>`coalesce(nullif(trim(recipient.name), ''), recipient.username)`.as(
-                  "recipient",
-                ),
+                displayName("sender").as("sender"),
+                displayName("recipient").as("recipient"),
               ])
               .where("message.is_read", "=", false)
               .where("message.sender_id", "<>", user_id)
@@ -176,6 +215,17 @@ export class MessageNotices extends Context.Service<MessageNotices>()("dfg-rocks
 }) {
   static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(Notices.layer));
 }
+
+/** A user's name as a message notice shows it: their name, or their username when it is blank. */
+const displayName = (user: "sender" | "recipient") =>
+  sql<string>`coalesce(nullif(trim(${sql.ref(`${user}.name`)}), ''), ${sql.ref(`${user}.username`)})`;
+
+const Pushed = S.Struct({
+  recipient_id: S.String,
+  body: S.String,
+  sender: S.String,
+  recipient: S.String,
+});
 
 const Reader = S.Struct({
   name: S.NullOr(S.String),

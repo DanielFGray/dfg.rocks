@@ -7,6 +7,8 @@ import { OwnerPool } from "../pools.js";
 import { Worker } from "../../worker/worker.js";
 import { GoogleCalendar } from "../services/googleCalendar.js";
 import { HomeAddresses } from "../services/homeAddresses.js";
+import { Notices } from "../services/notices.js";
+import { Push } from "../services/push.js";
 
 it.effect("fails the layer when the worker runner cannot start", () =>
   Effect.gen(function* () {
@@ -14,6 +16,7 @@ it.effect("fails the layer when the worker runner cannot start", () =>
     const worker = Worker.layer.pipe(
       Layer.provide(GoogleCalendar.layer),
       Layer.provide(HomeAddresses.layer),
+      Layer.provide(Push.layer.pipe(Layer.provide(Notices.layer))),
       Layer.provide(rootDatabase),
       Layer.provide(NodeServices.layer),
       Layer.provide(FetchHttpClient.layer),

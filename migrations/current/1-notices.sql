@@ -14,7 +14,7 @@ create table if not exists app_public.notice_opt_outs (
 alter table app_public.notice_opt_outs drop constraint if exists notice_opt_outs_kind_check;
 alter table app_public.notice_opt_outs add constraint notice_opt_outs_kind_check check (kind in ('message'));
 alter table app_public.notice_opt_outs drop constraint if exists notice_opt_outs_channel_check;
-alter table app_public.notice_opt_outs add constraint notice_opt_outs_channel_check check (channel in ('email'));
+alter table app_public.notice_opt_outs add constraint notice_opt_outs_channel_check check (channel in ('email', 'push'));
 
 alter table app_public.notice_opt_outs enable row level security;
 
