@@ -4,6 +4,8 @@ import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { AdminSection } from "../../components/settings/AdminSection.js";
+import { HomeAddressCard } from "../../components/students/HomeAddressCard.js";
+import { useAuth } from "../../lib/hooks/useAuth.js";
 import { EmailSection } from "../../components/settings/EmailSection.js";
 import { DeleteAccountSection } from "../../components/settings/DeleteAccountSection.js";
 import { SubscriptionSettings } from "../../components/subscriptions/SubscriptionSettings.js";
@@ -92,6 +94,7 @@ function SettingsPage() {
     adminTestimonials,
   } = Route.useLoaderData();
   const isAdmin = gcalStatus !== null && workingHours !== null;
+  const { user } = useAuth();
 
   return (
     <main data-testid="settings" className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 md:px-8">
@@ -117,6 +120,8 @@ function SettingsPage() {
           />
         </div>
       )}
+
+      {user?.role === "student" ? <HomeAddressCard studentId={user.id} isStaff={false} /> : null}
 
       <EmailSection emails={emails} onRefresh={() => router.invalidate()} />
 

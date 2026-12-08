@@ -20,6 +20,8 @@ const childEnv: NodeJS.ProcessEnv = {
   // client credentials to be set, and the fake accepts any.
   GOOGLE_CALENDAR_CLIENT_ID: "e2e-fake-client",
   GOOGLE_CALENDAR_CLIENT_SECRET: "e2e-fake-secret",
+  // OpenRouteService is faked too (server/services/openRouteServiceFake.ts); the key only has to be set.
+  OPENROUTESERVICE_API_KEY: "e2e-fake-key",
   HOST: "127.0.0.1",
   PORT: port,
 };

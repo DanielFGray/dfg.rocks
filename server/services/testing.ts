@@ -306,6 +306,10 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
             k.deleteFrom("app_private.admin_settings").where("key", "like", "gcal\\_%"),
           );
         }
+        // Mileage settings belong to no test user, so they would carry into the next test.
+        yield* owner.exec((k) =>
+          k.deleteFrom("app_private.admin_settings").where("key", "=", "mileage_settings"),
+        );
         // Seeded submissions use a test- email; the public form cannot create one.
         yield* owner.exec((k) =>
           k.deleteFrom("app_public.contact_submissions").where("email", "like", "test-%"),

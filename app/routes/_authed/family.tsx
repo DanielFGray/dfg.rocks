@@ -7,6 +7,7 @@ import { api } from "../../lib/api.js";
 import { Card } from "../../components/ui/Card.js";
 import { Button } from "../../components/ui/Button.js";
 import { Input } from "../../components/ui/Input.js";
+import { HomeAddressCard } from "../../components/students/HomeAddressCard.js";
 
 export const Route = createFileRoute("/_authed/family")({
   head: () => ({ meta: [{ title: "Family | DFG Portal" }] }),
@@ -313,6 +314,17 @@ function FamilyPage() {
           </div>
         )}
       </section>
+
+      {isParent
+        ? (data?.members ?? [])
+            .filter((member) => member.role === "student")
+            .map((member) => (
+              <section key={member.id} data-testid={`home-address-${member.id}`}>
+                <p className="mb-2 font-medium">{member.name}</p>
+                <HomeAddressCard studentId={member.id} isStaff={false} />
+              </section>
+            ))
+        : null}
 
       {isOwner ? (
         <section className="mb-8">

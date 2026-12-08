@@ -34,6 +34,11 @@ import { CreditsAdminApiGroupLive } from "./api/credits.js";
 import { BillingRatesAdminApiGroupLive } from "./api/billingRates.js";
 import { MyBillsApiGroupLive } from "./api/myBills.js";
 import { SubscriptionsApiGroupLive } from "./api/subscriptions.js";
+import {
+  HomeAddressesApiGroupLive,
+  HomeAddressesStaffApiGroupLive,
+  MileageSettingsAdminApiGroupLive,
+} from "./api/homeAddresses.js";
 import { HealthApiGroupLive } from "./api/health.js";
 import { PublicApiGroupLive } from "./api/public.js";
 import { databaseLayer } from "./databaseLayer.js";
@@ -48,6 +53,8 @@ import { MyBills } from "./services/myBills.js";
 import { Stripe } from "./services/stripe.js";
 import { StripeWebhook } from "./services/stripeWebhook.js";
 import { GoogleCalendar } from "./services/googleCalendar.js";
+import { HomeAddresses } from "./services/homeAddresses.js";
+import { DrivingRoutes } from "./services/drivingRoutes.js";
 import { LessonPolicy } from "./services/lessonPolicy.js";
 import { Contact } from "./services/contact.js";
 import { OAuth } from "./services/oauth.js";
@@ -125,9 +132,22 @@ const googleCalendarLayer = Layer.unwrap(
   }),
 );
 
+// E2E runs answer OpenRouteService from a fake that places an address by its text, so no address
+// leaves the test server. The fake module loads only then.
+const drivingRoutesLayer = Layer.unwrap(
+  Effect.gen(function* () {
+    if ((yield* Config.String("NODE_ENV")) !== "test") return DrivingRoutes.layer;
+    const { openRouteServiceFakeHttp } = yield* Effect.promise(
+      () => import("./services/openRouteServiceFake.js"),
+    );
+    return DrivingRoutes.layerWithHttp(openRouteServiceFakeHttp);
+  }),
+);
+
 const servicesLayer = Layer.mergeAll(
   Realtime.layer,
   googleCalendarLayer,
+  HomeAddresses.layerNoDeps.pipe(Layer.provide(drivingRoutesLayer)),
   Sessions.layer,
   Lessons.layer,
   RecurringSchedule.layer,
@@ -203,6 +223,9 @@ const GroupHandlersLive = Layer.mergeAll(
   BillingRatesAdminApiGroupLive,
   MyBillsApiGroupLive,
   SubscriptionsApiGroupLive,
+  HomeAddressesApiGroupLive,
+  HomeAddressesStaffApiGroupLive,
+  MileageSettingsAdminApiGroupLive,
 );
 
 const ApiLive = HttpApiBuilder.layer(Contract).pipe(

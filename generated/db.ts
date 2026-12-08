@@ -491,6 +491,25 @@ export interface AppPublicFinancialAuditEvents {
   table_name: string;
 }
 
+export interface AppPublicHomeAddresses {
+  address: string;
+  created_at: Generated<Timestamp>;
+  /**
+   * Miles staff entered by hand. It wins over round_trip_miles until the address changes.
+   */
+  miles_override: number | null;
+  /**
+   * pending: the miles job has not finished; ready: round_trip_miles is set; failed: the address could not be found.
+   */
+  miles_status: Generated<'pending' | 'ready' | 'failed'>;
+  /**
+   * Round-trip driving miles from the home base, set by the miles job. Null until the job finishes.
+   */
+  round_trip_miles: number | null;
+  student_id: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface AppPublicLessonDeposits {
   /**
    * Deposit amount in cents.
@@ -1103,6 +1122,7 @@ export interface DB {
   "app_public.family_invitations": AppPublicFamilyInvitations;
   "app_public.family_memberships": AppPublicFamilyMemberships;
   "app_public.financial_audit_events": AppPublicFinancialAuditEvents;
+  "app_public.home_addresses": AppPublicHomeAddresses;
   "app_public.lesson_deposits": AppPublicLessonDeposits;
   "app_public.lesson_notes": AppPublicLessonNotes;
   "app_public.lessons": AppPublicLessons;
