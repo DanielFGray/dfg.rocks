@@ -53,6 +53,8 @@ type TestingApi = {
     is_owner?: boolean;
     is_billing_contact?: boolean;
   }): Promise<void>;
+  /** An issued bill the user owes. */
+  seedBill(data: { username: string; total_cents: number }): Promise<void>;
   seedSubscription(data: {
     username: string;
     plan: "monthly";
@@ -77,6 +79,17 @@ type TestingApi = {
     duration_minutes?: number;
     location_type?: string;
     status?: string;
+  }): Promise<void>;
+  /** Connects the server's in-memory calendar with no events, so booking shows slots. */
+  connectCalendar(): Promise<void>;
+  /** Sends the webhook a paid Checkout event for this account's newest booking hold. */
+  payBookingDeposit(username: string): Promise<void>;
+  seedRate(data: {
+    username: string;
+    location_type: string;
+    rate_cents: number;
+    duration_minutes?: 30 | 60;
+    billing_model?: "single_booking" | "monthly_prepaid";
   }): Promise<void>;
   seedMessage(data: {
     sender_username: string;
@@ -143,6 +156,11 @@ export const test = base.extend<{
   expectRefusedApi: [[], { option: true }],
   browserErrorGuard: [
     async ({ page, expectMissingPages, expectRefusedFeedbackPost, expectRefusedApi }, use) => {
+      // The pages load DM Sans from Google Fonts. A test must not depend on the internet: a failed
+      // font request is a console error the guard below would count. Tests get no web font.
+      await page.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//, (route) =>
+        route.fulfill({ status: 200, contentType: "text/css", body: "" }),
+      );
       const browserErrors: string[] = [];
       const handleConsole = (message: ConsoleMessage) => {
         const type = message.type();
@@ -234,7 +252,9 @@ export const test = base.extend<{
           ...opts,
           onboarded: opts.onboarded === undefined ? undefined : String(opts.onboarded),
         });
-        const res = await fetch(`${api_url}/api/testing/login?${q}`, { redirect: "manual" });
+        const res = await fetch(`${api_url}/api/testing/login?${q}`, {
+          redirect: "manual",
+        });
         const succeeded = res.ok || (res.status >= 300 && res.status < 400);
         if (!succeeded) {
           throw new Error(`testing/login failed: ${await res.text()}`);
@@ -289,6 +309,13 @@ export const test = base.extend<{
         await get("seed-family", data);
       },
 
+      async seedBill(data) {
+        await get("seed-bill", {
+          username: data.username,
+          total_cents: data.total_cents.toString(),
+        });
+      },
+
       async seedSubscription(data) {
         await get("seed-subscription", {
           username: data.username,
@@ -314,7 +341,9 @@ export const test = base.extend<{
       },
 
       async seedDeleteAccountLink(data) {
-        const res = await get("seed-delete-account", { username: data.username });
+        const res = await get("seed-delete-account", {
+          username: data.username,
+        });
         return redirectUrl(res);
       },
 
@@ -330,6 +359,22 @@ export const test = base.extend<{
       async seedLesson(data) {
         await get("seed-lesson", {
           ...data,
+          duration_minutes: data.duration_minutes?.toString(),
+        });
+      },
+
+      async connectCalendar() {
+        await get("connect-calendar");
+      },
+
+      async payBookingDeposit(username) {
+        await get("pay-booking-deposit", { username });
+      },
+
+      async seedRate(data) {
+        await get("seed-rate", {
+          ...data,
+          rate_cents: data.rate_cents.toString(),
           duration_minutes: data.duration_minutes?.toString(),
         });
       },

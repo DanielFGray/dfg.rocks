@@ -8,8 +8,6 @@ import {
   calculateLineTax,
   getMonthlyOccurrenceDates,
   selectEffectiveRate,
-  calculateDepositAmount,
-  resolveBookingOutcome,
   allocatePayment,
 } from "../services/billingCalculation.js";
 import type {
@@ -330,37 +328,6 @@ describe("selectEffectiveRate", () => {
 
   it("throws for an invalid date string", () => {
     expect(() => selectEffectiveRate(rates, "not-a-date")).toThrow("ISO date");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Single-booking / deposit outcomes
-// ---------------------------------------------------------------------------
-
-describe("calculateDepositAmount", () => {
-  it("returns one third of the rate, rounded up", () => {
-    expect(calculateDepositAmount(9000)).toBe(3000);
-    expect(calculateDepositAmount(10000)).toBe(3334);
-  });
-
-  it("rejects zero or negative rates", () => {
-    expect(() => calculateDepositAmount(0)).toThrow("positive");
-    expect(() => calculateDepositAmount(-1)).toThrow("positive");
-  });
-});
-
-describe("resolveBookingOutcome", () => {
-  it("returns deposit for single_booking", () => {
-    expect(resolveBookingOutcome("single_booking", 9000)).toEqual({
-      billingModel: "single_booking",
-      depositCents: 3000,
-    });
-  });
-
-  it("returns no deposit for monthly_prepaid", () => {
-    expect(resolveBookingOutcome("monthly_prepaid", 9000)).toEqual({
-      billingModel: "monthly_prepaid",
-    });
   });
 });
 

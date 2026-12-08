@@ -32,8 +32,13 @@ import { BillsAdminApiGroupLive } from "./api/bills.js";
 import { PaymentsAdminApiGroupLive } from "./api/payments.js";
 import { CreditsAdminApiGroupLive } from "./api/credits.js";
 import { BillingRatesAdminApiGroupLive } from "./api/billingRates.js";
-import { FamilyBillingApiGroupLive } from "./api/familyBilling.js";
+import { MyBillsApiGroupLive } from "./api/myBills.js";
 import { SubscriptionsApiGroupLive } from "./api/subscriptions.js";
+import {
+  HomeAddressesApiGroupLive,
+  HomeAddressesStaffApiGroupLive,
+  MileageSettingsAdminApiGroupLive,
+} from "./api/homeAddresses.js";
 import { HealthApiGroupLive } from "./api/health.js";
 import { PublicApiGroupLive } from "./api/public.js";
 import { databaseLayer } from "./databaseLayer.js";
@@ -44,10 +49,12 @@ import { Worker } from "../worker/worker.js";
 import type { InProcessApi } from "./inProcessApi.js";
 import { BillingLedger } from "./services/billingLedger.js";
 import { Files } from "./services/files.js";
-import { FamilyBilling } from "./services/familyBilling.js";
+import { MyBills } from "./services/myBills.js";
 import { Stripe } from "./services/stripe.js";
 import { StripeWebhook } from "./services/stripeWebhook.js";
 import { GoogleCalendar } from "./services/googleCalendar.js";
+import { HomeAddresses } from "./services/homeAddresses.js";
+import { DrivingRoutes } from "./services/drivingRoutes.js";
 import { LessonPolicy } from "./services/lessonPolicy.js";
 import { Contact } from "./services/contact.js";
 import { OAuth } from "./services/oauth.js";
@@ -111,15 +118,42 @@ const stripeLayer = Layer.unwrap(
   }),
 );
 
+// E2E runs answer Google Calendar from an in-memory calendar. CalendarFake stays in the context, so
+// the testing API can connect and empty it; outside E2E it is absent.
+const googleCalendarLayer = Layer.unwrap(
+  Effect.gen(function* () {
+    if ((yield* Config.String("NODE_ENV")) !== "test") return GoogleCalendar.layer;
+    const { CalendarFake } = yield* Effect.promise(
+      () => import("./services/googleCalendarFake.js"),
+    );
+    return GoogleCalendar.layerWithHttp(CalendarFake.layerHttp).pipe(
+      Layer.provideMerge(CalendarFake.layer),
+    );
+  }),
+);
+
+// E2E runs answer OpenRouteService from a fake that places an address by its text, so no address
+// leaves the test server. The fake module loads only then.
+const drivingRoutesLayer = Layer.unwrap(
+  Effect.gen(function* () {
+    if ((yield* Config.String("NODE_ENV")) !== "test") return DrivingRoutes.layer;
+    const { openRouteServiceFakeHttp } = yield* Effect.promise(
+      () => import("./services/openRouteServiceFake.js"),
+    );
+    return DrivingRoutes.layerWithHttp(openRouteServiceFakeHttp);
+  }),
+);
+
 const servicesLayer = Layer.mergeAll(
   Realtime.layer,
-  GoogleCalendar.layer,
+  googleCalendarLayer,
+  HomeAddresses.layerNoDeps.pipe(Layer.provide(drivingRoutesLayer)),
   Sessions.layer,
   Lessons.layer,
   RecurringSchedule.layer,
   LessonPolicy.layer,
   Auth.layer,
-  FamilyBilling.layer,
+  MyBills.layer,
   stripeLayer,
   StripeWebhook.layer,
   Pdf.layer,
@@ -187,8 +221,11 @@ const GroupHandlersLive = Layer.mergeAll(
   PaymentsAdminApiGroupLive,
   CreditsAdminApiGroupLive,
   BillingRatesAdminApiGroupLive,
-  FamilyBillingApiGroupLive,
+  MyBillsApiGroupLive,
   SubscriptionsApiGroupLive,
+  HomeAddressesApiGroupLive,
+  HomeAddressesStaffApiGroupLive,
+  MileageSettingsAdminApiGroupLive,
 );
 
 const ApiLive = HttpApiBuilder.layer(Contract).pipe(

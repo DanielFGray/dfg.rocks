@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../lib/api.js";
 import type { Testimonial, WorkingHours } from "../../../shared/schemas.js";
 import { defaultWorkingHours } from "../../../shared/workingHours.js";
+import type { MileageSettings } from "../../../shared/api/homeAddresses.js";
 import { Button } from "../ui/Button.js";
 import { Card } from "../ui/Card.js";
 import { Input } from "../ui/Input.js";
@@ -118,6 +119,8 @@ export function AdminSection({
       )}
 
       <WorkingHoursForm saved={workingHoursData} onRefresh={onRefresh} />
+
+      <MileageSettingsForm />
 
       {/* Cancellation Policy */}
       <h3 className="mt-8 mb-4 text-lg font-semibold">Cancellation Policy</h3>
@@ -464,6 +467,108 @@ function ReminderIntervalForm({
       >
         {saveReminderIntervalMutation.isPending ? "Saving..." : "Save Reminder Interval"}
       </Button>
+    </div>
+  );
+}
+
+/**
+ * The home base, free radius and rate per mile that price a lesson at a student's home. The home
+ * base address is sent to OpenRouteService, as each student's address is.
+ */
+function MileageSettingsForm() {
+  const queryClient = useQueryClient();
+  const settings = useQuery({
+    queryKey: ["admin", "mileage-settings"],
+    queryFn: () => Effect.runPromise(api.mileageSettingsAdmin.mileageSettings()),
+  });
+  const saved = settings.data;
+  return (
+    <>
+      <h3 className="mt-8 mb-4 text-lg font-semibold">Home Visit Mileage</h3>
+      <Card data-testid="mileage-settings">
+        {saved === undefined ? (
+          <p className="text-sm text-muted">Loading...</p>
+        ) : (
+          <MileageFields
+            key={JSON.stringify(saved)}
+            saved={saved}
+            onSaved={() =>
+              queryClient.invalidateQueries({ queryKey: ["admin", "mileage-settings"] })
+            }
+          />
+        )}
+      </Card>
+    </>
+  );
+}
+
+function MileageFields({ saved, onSaved }: { saved: MileageSettings; onSaved: () => void }) {
+  const [homeBase, setHomeBase] = useState(saved.home_base_address);
+  const [freeRadius, setFreeRadius] = useState(String(saved.free_radius_miles));
+  const [rateDollars, setRateDollars] = useState((saved.rate_per_mile_cents / 100).toFixed(2));
+  const save = useMutation({
+    mutationFn: (next: MileageSettings) =>
+      Effect.runPromise(api.mileageSettingsAdmin.saveMileageSettings({ payload: next })),
+    onSuccess: onSaved,
+  });
+
+  const next: MileageSettings = {
+    home_base_address: homeBase.trim(),
+    free_radius_miles: Number(freeRadius),
+    rate_per_mile_cents: Math.round(Number(rateDollars) * 100),
+  };
+  const valid =
+    Number.isFinite(next.free_radius_miles) &&
+    next.free_radius_miles >= 0 &&
+    Number.isFinite(next.rate_per_mile_cents) &&
+    next.rate_per_mile_cents >= 0;
+  const changed = JSON.stringify(next) !== JSON.stringify(saved);
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-sm text-muted">
+        A home visit costs the round-trip miles beyond the free radius, times the rate. Addresses,
+        this one and each student's, are sent to OpenRouteService to work out driving distance.
+        Leave the home base empty to turn mileage off.
+      </p>
+      <Input
+        id="mileage-home-base"
+        name="mileage-home-base"
+        label="Home base address"
+        value={homeBase}
+        onChange={setHomeBase}
+        data-testid="mileage-home-base-input"
+      />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Input
+          id="mileage-free-radius"
+          name="mileage-free-radius"
+          label="Free radius (round-trip miles)"
+          type="number"
+          value={freeRadius}
+          onChange={setFreeRadius}
+          data-testid="mileage-free-radius-input"
+        />
+        <Input
+          id="mileage-rate"
+          name="mileage-rate"
+          label="Rate per mile (USD)"
+          type="number"
+          value={rateDollars}
+          onChange={setRateDollars}
+          data-testid="mileage-rate-input"
+        />
+      </div>
+      <div>
+        <Button
+          variant="primary"
+          disabled={!valid || !changed || save.isPending}
+          onClick={() => save.mutate(next)}
+          data-testid="save-mileage-settings"
+        >
+          {save.isPending ? "Saving..." : "Save mileage settings"}
+        </Button>
+      </div>
     </div>
   );
 }

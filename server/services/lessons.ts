@@ -1,15 +1,11 @@
 import { Clock, Effect, Option, Context, Layer } from "effect";
 import { sql } from "kysely";
 import { Schema } from "effect";
-import {
-  BillingModel,
-  LessonStatus,
-  LocationType,
-} from "../../shared/schemas.js";
+import { BillingModel, LessonStatus, LocationType } from "../../shared/schemas.js";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
 import type { DB } from "../../generated/db.js";
 import { settleSingleBookingCancellation, singleBookingObligation } from "./singleBookingBills.js";
-import { calculateDepositAmount } from "./billingCalculation.js";
+import { bookingDepositCents } from "../../shared/pricing.js";
 import { LessonPolicy } from "./lessonPolicy.js";
 import { Conflict, NotFound } from "@danielfgray/stompbox/http";
 import { Denied } from "../../shared/api/errors.js";
@@ -177,12 +173,21 @@ const RescheduleExistingRow = Schema.Struct({
   status: LessonStatus,
 });
 
-const PreflightRow = Schema.Struct({
-  overlap_count: Schema.Finite,
-  rate_cents: Schema.NullOr(Schema.Finite),
-  lesson_duration_minutes: Schema.NullOr(Schema.Finite),
-  billing_model: Schema.NullOr(BillingModel),
+const BookingRateRow = Schema.Struct({ billing_model: BillingModel });
+
+const SlotFreeRow = Schema.Struct({ free: Schema.Boolean });
+
+const BookingHoldRow = Schema.Struct({
+  id: Schema.String,
+  deposit_cents: Schema.Finite,
+  expires_at: Schema.Date,
 });
+
+/**
+ * How long a booking holds its slot while the deposit is paid. Stripe's shortest Checkout Session
+ * is 30 minutes from its creation; the session is created just after the hold and expires with it.
+ */
+const holdMinutes = 31;
 
 export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
   make: Effect.gen(function* () {
@@ -195,19 +200,17 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         locationType: LocationType;
         gcalEventId: string | null;
       }) {
-        const created = yield* visitor.one(
-          LessonRow,
-          (k) =>
-            k
-              .insertInto("app_public.lessons")
-              .values({
-                student_id: values.studentId,
-                scheduled_at: values.scheduledAt,
-                duration_minutes: values.durationMinutes,
-                location_type: values.locationType,
-                gcal_event_id: values.gcalEventId,
-              })
-              .returning(lessonColumns),
+        const created = yield* visitor.one(LessonRow, (k) =>
+          k
+            .insertInto("app_public.lessons")
+            .values({
+              student_id: values.studentId,
+              scheduled_at: values.scheduledAt,
+              duration_minutes: values.durationMinutes,
+              location_type: values.locationType,
+              gcal_event_id: values.gcalEventId,
+            })
+            .returning(lessonColumns),
         );
         // A lesson the admin schedules is billed like a booked one, but holds no deposit.
         yield* visitor.exec((k) => singleBookingObligation(k, created.id));
@@ -232,14 +235,12 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         if (updates.locationType !== undefined) {
           lessonUpdates.location_type = updates.locationType;
         }
-        const row = yield* visitor.maybe(
-          LessonRow,
-          (k) =>
-            k
-              .updateTable("app_public.lessons")
-              .set(lessonUpdates)
-              .where("id", "=", id)
-              .returning(lessonColumns),
+        const row = yield* visitor.maybe(LessonRow, (k) =>
+          k
+            .updateTable("app_public.lessons")
+            .set(lessonUpdates)
+            .where("id", "=", id)
+            .returning(lessonColumns),
         );
         return yield* Effect.fromOption(row, () => new NotFound({ message: "Lesson not found" }));
       }),
@@ -261,17 +262,16 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
 
       cancelLesson: Effect.fn("cancelLesson")(function* (id: string, reason: string | null) {
         const now = new Date();
-        const existing = yield* visitor.maybe(
-          LessonLockRow,
-          (k) =>
-            k
-              .selectFrom("app_public.lessons")
-              .select(["id", "status"])
-              .where("id", "=", id)
-              .forUpdate(),
+        const existing = yield* visitor.maybe(LessonLockRow, (k) =>
+          k
+            .selectFrom("app_public.lessons")
+            .select(["id", "status"])
+            .where("id", "=", id)
+            .forUpdate(),
         );
-        const lock = yield* Effect.fromOption(existing, () =>
-          new NotFound({ message: "Lesson not found" }),
+        const lock = yield* Effect.fromOption(
+          existing,
+          () => new NotFound({ message: "Lesson not found" }),
         );
         if (lock.status !== "scheduled") {
           return yield* new Conflict({
@@ -287,36 +287,33 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
             .where("status", "=", "held"),
         );
         yield* visitor.exec((k) => settleSingleBookingCancellation(k, lock.id));
-        return yield* visitor.one(
-          LessonRow,
-          (k) =>
-            k
-              .updateTable("app_public.lessons")
-              .set({
-                status: "cancelled",
-                cancellation_reason: reason ?? "admin",
-                cancelled_at: now,
-                cancellation_fee_cents: 0,
-                remainder_due_cents: 0,
-              })
-              .where("id", "=", lock.id)
-              .returning(lessonColumns),
+        return yield* visitor.one(LessonRow, (k) =>
+          k
+            .updateTable("app_public.lessons")
+            .set({
+              status: "cancelled",
+              cancellation_reason: reason ?? "admin",
+              cancelled_at: now,
+              cancellation_fee_cents: 0,
+              remainder_due_cents: 0,
+            })
+            .where("id", "=", lock.id)
+            .returning(lessonColumns),
         );
       }),
 
       completeLesson: Effect.fn("completeLesson")(function* (id: string) {
         const now = new Date();
-        const existing = yield* visitor.maybe(
-          LessonForCompleteRow,
-          (k) =>
-            k
-              .selectFrom("app_public.lessons")
-              .select(["id", "student_id", "location_type", "status"])
-              .where("id", "=", id)
-              .forUpdate(),
+        const existing = yield* visitor.maybe(LessonForCompleteRow, (k) =>
+          k
+            .selectFrom("app_public.lessons")
+            .select(["id", "student_id", "location_type", "status"])
+            .where("id", "=", id)
+            .forUpdate(),
         );
-        const lock = yield* Effect.fromOption(existing, () =>
-          new NotFound({ message: "Lesson not found" }),
+        const lock = yield* Effect.fromOption(
+          existing,
+          () => new NotFound({ message: "Lesson not found" }),
         );
         if (lock.status !== "scheduled") {
           return yield* new Conflict({
@@ -324,30 +321,28 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
             reason: "related_data",
           });
         }
-        const rate = yield* visitor.maybe(
-          RateRow,
-          (k) =>
-            k
-              .selectFrom("app_public.student_rates")
-              .select(["rate_cents", "billing_model"])
-              .where("student_id", "=", lock.student_id)
-              .where("location_type", "=", lock.location_type),
+        const rate = yield* visitor.maybe(RateRow, (k) =>
+          k
+            .selectFrom("app_public.student_rates")
+            .select(["rate_cents", "billing_model"])
+            .where("student_id", "=", lock.student_id)
+            .where("location_type", "=", lock.location_type),
         );
-        const lessonRate = yield* Effect.fromOption(rate, () =>
-          new Conflict({
-            message: "Set a student rate before completing this lesson",
-            reason: "related_data",
-          }),
+        const lessonRate = yield* Effect.fromOption(
+          rate,
+          () =>
+            new Conflict({
+              message: "Set a student rate before completing this lesson",
+              reason: "related_data",
+            }),
         );
-        const deposit = yield* visitor.maybe(
-          DepositRow,
-          (k) =>
-            k
-              .selectFrom("app_public.lesson_deposits")
-              .select(["id", "amount_cents"])
-              .where("lesson_id", "=", lock.id)
-              .where("status", "=", "held")
-              .forUpdate(),
+        const deposit = yield* visitor.maybe(DepositRow, (k) =>
+          k
+            .selectFrom("app_public.lesson_deposits")
+            .select(["id", "amount_cents"])
+            .where("lesson_id", "=", lock.id)
+            .where("status", "=", "held")
+            .forUpdate(),
         );
         const heldDeposit = Option.getOrNull(deposit);
         if (heldDeposit) {
@@ -358,41 +353,33 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
               .where("id", "=", heldDeposit.id),
           );
 
-          const obligation = yield* visitor.maybe(
-            ObligationRow,
-            (k) =>
-              k
-                .selectFrom("app_public.bill_line_items as bli")
-                .innerJoin("app_public.bills as b", "b.id", "bli.bill_id")
-                .select(["b.id as bill_id", "b.payer_id", "b.status", "b.total_cents"])
-                .where("bli.lesson_id", "=", lock.id),
+          const obligation = yield* visitor.maybe(ObligationRow, (k) =>
+            k
+              .selectFrom("app_public.bill_line_items as bli")
+              .innerJoin("app_public.bills as b", "b.id", "bli.bill_id")
+              .select(["b.id as bill_id", "b.payer_id", "b.status", "b.total_cents"])
+              .where("bli.lesson_id", "=", lock.id),
           );
           if (Option.isSome(obligation) && obligation.value.status === "issued") {
-            const actor = yield* visitor.one(
-              ActorRow,
-              (k) =>
-                k
-                  .selectFrom(
-                    k
-                      .selectNoFrom(() => sql<string>`app_public.current_user_id()`.as("uid"))
-                      .as("t"),
-                  )
-                  .select(sql<string>`t.uid`.as("user_id")),
+            const actor = yield* visitor.one(ActorRow, (k) =>
+              k
+                .selectFrom(
+                  k.selectNoFrom(() => sql<string>`app_public.current_user_id()`.as("uid")).as("t"),
+                )
+                .select(sql<string>`t.uid`.as("user_id")),
             );
-            const credit = yield* visitor.one(
-              IdRow,
-              (k) =>
-                k
-                  .insertInto("app_public.credits")
-                  .values({
-                    payer_id: obligation.value.payer_id,
-                    student_id: lock.student_id,
-                    amount_cents: heldDeposit.amount_cents,
-                    reason: `Captured deposit for single booking ${lock.id}`,
-                    created_by: actor.user_id,
-                    expires_at: null,
-                  })
-                  .returning("id"),
+            const credit = yield* visitor.one(IdRow, (k) =>
+              k
+                .insertInto("app_public.credits")
+                .values({
+                  payer_id: obligation.value.payer_id,
+                  student_id: lock.student_id,
+                  amount_cents: heldDeposit.amount_cents,
+                  reason: `Captured deposit for single booking ${lock.id}`,
+                  created_by: actor.user_id,
+                  expires_at: null,
+                })
+                .returning("id"),
             );
             yield* visitor.exec((k) =>
               k.insertInto("app_public.credit_applications").values({
@@ -415,19 +402,17 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
           lessonRate.billing_model === "single_booking"
             ? Math.max(0, lessonRate.rate_cents - (heldDeposit?.amount_cents ?? 0))
             : 0;
-        return yield* visitor.one(
-          LessonRow,
-          (k) =>
-            k
-              .updateTable("app_public.lessons")
-              .set({
-                status: "completed",
-                completed_at: now,
-                cancellation_fee_cents: 0,
-                remainder_due_cents: remainderDue,
-              })
-              .where("id", "=", lock.id)
-              .returning(lessonColumns),
+        return yield* visitor.one(LessonRow, (k) =>
+          k
+            .updateTable("app_public.lessons")
+            .set({
+              status: "completed",
+              completed_at: now,
+              cancellation_fee_cents: 0,
+              remainder_due_cents: remainderDue,
+            })
+            .where("id", "=", lock.id)
+            .returning(lessonColumns),
         );
       }),
 
@@ -473,60 +458,56 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
           draft: boolean;
         },
       ) {
-        return yield* visitor.one(
-          LessonNoteRow,
-          (k) =>
-            k
-              .insertInto("app_public.lesson_notes")
-              .values({
-                lesson_id: lessonId,
+        return yield* visitor.one(LessonNoteRow, (k) =>
+          k
+            .insertInto("app_public.lesson_notes")
+            .values({
+              lesson_id: lessonId,
+              topics_covered: values.topicsCovered,
+              homework: values.homework,
+              progress_observations: values.progressObservations,
+              notes: values.notes,
+              material_ids: values.materialIds,
+              draft: values.draft,
+            })
+            .onConflict((oc) =>
+              oc.column("lesson_id").doUpdateSet({
                 topics_covered: values.topicsCovered,
                 homework: values.homework,
                 progress_observations: values.progressObservations,
                 notes: values.notes,
                 material_ids: values.materialIds,
                 draft: values.draft,
-              })
-              .onConflict((oc) =>
-                oc.column("lesson_id").doUpdateSet({
-                  topics_covered: values.topicsCovered,
-                  homework: values.homework,
-                  progress_observations: values.progressObservations,
-                  notes: values.notes,
-                  material_ids: values.materialIds,
-                  draft: values.draft,
-                }),
-              )
-              .returning(lessonNoteColumns),
+              }),
+            )
+            .returning(lessonNoteColumns),
         );
       }),
 
       getLessonNote: Effect.fn("getLessonNote")(function* (lessonId: string) {
-        const row = yield* visitor.maybe(
-          LessonNoteRow,
-          (k) =>
-            k
-              .selectFrom("app_public.lesson_notes")
-              .select(lessonNoteColumns)
-              .where("lesson_id", "=", lessonId),
+        const row = yield* visitor.maybe(LessonNoteRow, (k) =>
+          k
+            .selectFrom("app_public.lesson_notes")
+            .select(lessonNoteColumns)
+            .where("lesson_id", "=", lessonId),
         );
-        return yield* Effect.fromOption(row, () =>
-          new NotFound({ message: "Lesson note not found" }),
+        return yield* Effect.fromOption(
+          row,
+          () => new NotFound({ message: "Lesson note not found" }),
         );
       }),
 
       publishLessonNote: Effect.fn("publishLessonNote")(function* (lessonId: string) {
-        const row = yield* visitor.maybe(
-          LessonNoteRow,
-          (k) =>
-            k
-              .updateTable("app_public.lesson_notes")
-              .set({ draft: false })
-              .where("lesson_id", "=", lessonId)
-              .returning(lessonNoteColumns),
+        const row = yield* visitor.maybe(LessonNoteRow, (k) =>
+          k
+            .updateTable("app_public.lesson_notes")
+            .set({ draft: false })
+            .where("lesson_id", "=", lessonId)
+            .returning(lessonNoteColumns),
         );
-        return yield* Effect.fromOption(row, () =>
-          new NotFound({ message: "Lesson note not found" }),
+        return yield* Effect.fromOption(
+          row,
+          () => new NotFound({ message: "Lesson note not found" }),
         );
       }),
 
@@ -564,28 +545,22 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
       }),
 
       myLessonById: Effect.fn("myLessonById")(function* (lessonId: string) {
-        const row = yield* visitor.maybe(
-          MyLessonRow,
-          (k) =>
-            k
-              .selectFrom("app_public.lessons")
-              .select(myLessonColumns)
-              .where("id", "=", lessonId),
+        const row = yield* visitor.maybe(MyLessonRow, (k) =>
+          k.selectFrom("app_public.lessons").select(myLessonColumns).where("id", "=", lessonId),
         );
         return yield* Effect.fromOption(row, () => new NotFound({ message: "Lesson not found" }));
       }),
 
       myLessonNotes: Effect.fn("myLessonNotes")(function* (lessonId: string) {
-        const row = yield* visitor.maybe(
-          LessonNoteRow,
-          (k) =>
-            k
-              .selectFrom("app_public.lesson_notes")
-              .select(lessonNoteColumns)
-              .where("lesson_id", "=", lessonId),
+        const row = yield* visitor.maybe(LessonNoteRow, (k) =>
+          k
+            .selectFrom("app_public.lesson_notes")
+            .select(lessonNoteColumns)
+            .where("lesson_id", "=", lessonId),
         );
-        return yield* Effect.fromOption(row, () =>
-          new NotFound({ message: "Lesson note not found" }),
+        return yield* Effect.fromOption(
+          row,
+          () => new NotFound({ message: "Lesson note not found" }),
         );
       }),
 
@@ -615,22 +590,21 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         studentId: string;
         lessonId: string;
       }) {
-        const row = yield* visitor.maybe(
-          PolicyRateJoinRow,
-          (k) =>
-            k
-              .selectFrom("app_public.lessons as l")
-              .innerJoin("app_public.student_rates as sr", (join) =>
-                join
-                  .onRef("sr.student_id", "=", "l.student_id")
-                  .onRef("sr.location_type", "=", "l.location_type"),
-              )
-              .select(["l.scheduled_at", "l.status", "sr.rate_cents", "sr.billing_model"])
-              .where("l.id", "=", values.lessonId)
-              .where("l.student_id", "=", values.studentId),
+        const row = yield* visitor.maybe(PolicyRateJoinRow, (k) =>
+          k
+            .selectFrom("app_public.lessons as l")
+            .innerJoin("app_public.student_rates as sr", (join) =>
+              join
+                .onRef("sr.student_id", "=", "l.student_id")
+                .onRef("sr.location_type", "=", "l.location_type"),
+            )
+            .select(["l.scheduled_at", "l.status", "sr.rate_cents", "sr.billing_model"])
+            .where("l.id", "=", values.lessonId)
+            .where("l.student_id", "=", values.studentId),
         );
-        const lesson = yield* Effect.fromOption(row, () =>
-          new NotFound({ message: "Lesson not found" }),
+        const lesson = yield* Effect.fromOption(
+          row,
+          () => new NotFound({ message: "Lesson not found" }),
         );
         if (lesson.status !== "scheduled") {
           return yield* new Conflict({
@@ -645,14 +619,12 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
             reason: "related_data",
           });
         }
-        const deposit = yield* visitor.maybe(
-          DepositAmountRow,
-          (k) =>
-            k
-              .selectFrom("app_public.lesson_deposits")
-              .select("amount_cents")
-              .where("lesson_id", "=", values.lessonId)
-              .where("status", "=", "held"),
+        const deposit = yield* visitor.maybe(DepositAmountRow, (k) =>
+          k
+            .selectFrom("app_public.lesson_deposits")
+            .select("amount_cents")
+            .where("lesson_id", "=", values.lessonId)
+            .where("status", "=", "held"),
         );
         return yield* lessonPolicy.evaluate({
           billingModel: lesson.billing_model,
@@ -670,23 +642,22 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
       }) {
         const settings = yield* lessonPolicy.getSettings();
         const now = new Date(yield* Clock.currentTimeMillis);
-        const row = yield* visitor.maybe(
-          LessonRateJoinRow,
-          (k) =>
-            k
-              .selectFrom("app_public.lessons as l")
-              .innerJoin("app_public.student_rates as sr", (join) =>
-                join
-                  .onRef("sr.student_id", "=", "l.student_id")
-                  .onRef("sr.location_type", "=", "l.location_type"),
-              )
-              .select(["l.id", "l.scheduled_at", "l.status", "sr.rate_cents", "sr.billing_model"])
-              .where("l.id", "=", values.lessonId)
-              .where("l.student_id", "=", values.studentId)
-              .forUpdate(),
+        const row = yield* visitor.maybe(LessonRateJoinRow, (k) =>
+          k
+            .selectFrom("app_public.lessons as l")
+            .innerJoin("app_public.student_rates as sr", (join) =>
+              join
+                .onRef("sr.student_id", "=", "l.student_id")
+                .onRef("sr.location_type", "=", "l.location_type"),
+            )
+            .select(["l.id", "l.scheduled_at", "l.status", "sr.rate_cents", "sr.billing_model"])
+            .where("l.id", "=", values.lessonId)
+            .where("l.student_id", "=", values.studentId)
+            .forUpdate(),
         );
-        const lesson = yield* Effect.fromOption(row, () =>
-          new NotFound({ message: "Lesson not found" }),
+        const lesson = yield* Effect.fromOption(
+          row,
+          () => new NotFound({ message: "Lesson not found" }),
         );
         if (lesson.status !== "scheduled") {
           return yield* new Conflict({
@@ -700,15 +671,13 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
             reason: "related_data",
           });
         }
-        const deposit = yield* visitor.maybe(
-          DepositRow,
-          (k) =>
-            k
-              .selectFrom("app_public.lesson_deposits")
-              .select(["id", "amount_cents"])
-              .where("lesson_id", "=", lesson.id)
-              .where("status", "=", "held")
-              .forUpdate(),
+        const deposit = yield* visitor.maybe(DepositRow, (k) =>
+          k
+            .selectFrom("app_public.lesson_deposits")
+            .select(["id", "amount_cents"])
+            .where("lesson_id", "=", lesson.id)
+            .where("status", "=", "held")
+            .forUpdate(),
         );
         const heldDeposit = Option.getOrNull(deposit);
         const policy = yield* lessonPolicy.evaluate({
@@ -737,21 +706,18 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
             );
           }
         }
-        return yield* visitor.one(
-          LessonRow,
-          (k) =>
-            k
-              .updateTable("app_public.lessons")
-              .set({
-                status: "cancelled",
-                cancellation_reason: values.reason ?? "student",
-                cancelled_at: now,
-                cancellation_fee_cents:
-                  policy.fee_outcome === "recorded" ? policy.amount_cents : 0,
-                remainder_due_cents: 0,
-              })
-              .where("id", "=", lesson.id)
-              .returning(lessonColumns),
+        return yield* visitor.one(LessonRow, (k) =>
+          k
+            .updateTable("app_public.lessons")
+            .set({
+              status: "cancelled",
+              cancellation_reason: values.reason ?? "student",
+              cancelled_at: now,
+              cancellation_fee_cents: policy.fee_outcome === "recorded" ? policy.amount_cents : 0,
+              remainder_due_cents: 0,
+            })
+            .where("id", "=", lesson.id)
+            .returning(lessonColumns),
         );
       }),
 
@@ -764,17 +730,16 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         if (!Number.isFinite(values.scheduledAt.getTime()) || values.scheduledAt <= now) {
           return yield* new Denied({ message: "The new lesson time must be in the future" });
         }
-        const existing = yield* visitor.maybe(
-          RescheduleExistingRow,
-          (k) =>
-            k
-              .selectFrom("app_public.lessons")
-              .select(["scheduled_at", "duration_minutes", "status"])
-              .where("id", "=", values.lessonId)
-              .where("student_id", "=", values.studentId),
+        const existing = yield* visitor.maybe(RescheduleExistingRow, (k) =>
+          k
+            .selectFrom("app_public.lessons")
+            .select(["scheduled_at", "duration_minutes", "status"])
+            .where("id", "=", values.lessonId)
+            .where("student_id", "=", values.studentId),
         );
-        const found = yield* Effect.fromOption(existing, () =>
-          new NotFound({ message: "Lesson not found" }),
+        const found = yield* Effect.fromOption(
+          existing,
+          () => new NotFound({ message: "Lesson not found" }),
         );
         if (found.status !== "scheduled" || found.scheduled_at <= now) {
           return yield* new Conflict({
@@ -798,20 +763,18 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         const oldStart = found.scheduled_at;
 
         const settings = yield* lessonPolicy.getSettings();
-        const row = yield* visitor.one(
-          LessonRateJoinRow,
-          (k) =>
-            k
-              .selectFrom("app_public.lessons as l")
-              .innerJoin("app_public.student_rates as sr", (join) =>
-                join
-                  .onRef("sr.student_id", "=", "l.student_id")
-                  .onRef("sr.location_type", "=", "l.location_type"),
-              )
-              .select(["l.id", "l.scheduled_at", "l.status", "sr.rate_cents", "sr.billing_model"])
-              .where("l.id", "=", values.lessonId)
-              .where("l.student_id", "=", values.studentId)
-              .forUpdate(),
+        const row = yield* visitor.one(LessonRateJoinRow, (k) =>
+          k
+            .selectFrom("app_public.lessons as l")
+            .innerJoin("app_public.student_rates as sr", (join) =>
+              join
+                .onRef("sr.student_id", "=", "l.student_id")
+                .onRef("sr.location_type", "=", "l.location_type"),
+            )
+            .select(["l.id", "l.scheduled_at", "l.status", "sr.rate_cents", "sr.billing_model"])
+            .where("l.id", "=", values.lessonId)
+            .where("l.student_id", "=", values.studentId)
+            .forUpdate(),
         );
         if (row.status !== "scheduled" || row.scheduled_at.getTime() !== oldStart.getTime()) {
           return yield* new Conflict({
@@ -820,15 +783,13 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
           });
         }
         if (row.billing_model === "single_booking") {
-          const deposit = yield* visitor.maybe(
-            DepositRow,
-            (k) =>
-              k
-                .selectFrom("app_public.lesson_deposits")
-                .select(["id", "amount_cents"])
-                .where("lesson_id", "=", row.id)
-                .where("status", "=", "held")
-                .forUpdate(),
+          const deposit = yield* visitor.maybe(DepositRow, (k) =>
+            k
+              .selectFrom("app_public.lesson_deposits")
+              .select(["id", "amount_cents"])
+              .where("lesson_id", "=", row.id)
+              .where("status", "=", "held")
+              .forUpdate(),
           );
           const heldDeposit = Option.getOrNull(deposit);
           const policy = yield* lessonPolicy.evaluate({
@@ -851,120 +812,101 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
           yield* visitor.exec((k) =>
             k.insertInto("app_public.lesson_deposits").values({
               lesson_id: row.id,
-              amount_cents: calculateDepositAmount(row.rate_cents),
+              amount_cents: bookingDepositCents,
               status: "held",
             }),
           );
         }
-        return yield* visitor.one(
-          LessonRow,
-          (k) =>
-            k
-              .updateTable("app_public.lessons")
-              .set({
-                scheduled_at: values.scheduledAt,
-                cancellation_fee_cents: 0,
-                remainder_due_cents: 0,
-              })
-              .where("id", "=", row.id)
-              .returning(lessonColumns),
+        return yield* visitor.one(LessonRow, (k) =>
+          k
+            .updateTable("app_public.lessons")
+            .set({
+              scheduled_at: values.scheduledAt,
+              cancellation_fee_cents: 0,
+              remainder_due_cents: 0,
+            })
+            .where("id", "=", row.id)
+            .returning(lessonColumns),
         );
       }),
 
+      /**
+       * Books a slot for a student. A pay-per-lesson rate needs a deposit, so the slot is held
+       * (Held) until Stripe confirms the payment and the webhook writes the lesson; any other rate
+       * books the lesson at once (Booked). The slot check locks booking for the transaction, so a
+       * concurrent booking of an overlapping slot waits and then sees this one.
+       */
       bookLesson: Effect.fn("bookLesson")(function* (values: {
         userId: string;
         scheduledAt: Date;
         durationMinutes: number;
-        locationType:
-          | "in_person_teacher_travels"
-          | "in_person_student_travels"
-          | "studio"
-          | "online";
+        locationType: LocationType;
       }) {
-        const slotEnd = new Date(values.scheduledAt.getTime() + values.durationMinutes * 60000);
-
-        const preflight = yield* visitor.one(
-          PreflightRow,
-          (k) =>
-            k
-              .with("ol", (qb) =>
-                qb
-                  .selectFrom("app_public.lessons")
-                  .select((eb) => eb.fn.countAll<number>().as("overlap_count"))
-                  .where("status", "=", "scheduled")
-                  .where("scheduled_at", "<", slotEnd)
-                  .where(
-                    sql`scheduled_at + (duration_minutes || ' minutes')::interval`,
-                    ">",
-                    values.scheduledAt,
-                  ),
-              )
-              .with("rate", (qb) =>
-                qb
-                  .selectFrom("app_public.student_rates")
-                  .select(["rate_cents", "lesson_duration_minutes", "billing_model"])
-                  .where("student_id", "=", values.userId)
-                  .where("location_type", "=", values.locationType),
-              )
-              .selectFrom("ol")
-              .select((eb) => [
-                "ol.overlap_count",
-                eb.selectFrom("rate").select("rate_cents").as("rate_cents"),
-                eb
-                  .selectFrom("rate")
-                  .select("lesson_duration_minutes")
-                  .as("lesson_duration_minutes"),
-                eb.selectFrom("rate").select("billing_model").as("billing_model"),
-              ]),
+        const rate = yield* visitor.maybe(BookingRateRow, (k) =>
+          k
+            .selectFrom("app_public.student_rates")
+            .select(["billing_model"])
+            .where("student_id", "=", values.userId)
+            .where("location_type", "=", values.locationType),
         );
-
-        if (preflight.overlap_count > 0) {
-          return yield* new Denied({ message: "This time slot is no longer available" });
-        }
-
-        if (
-          preflight.rate_cents == null ||
-          preflight.lesson_duration_minutes == null ||
-          preflight.billing_model == null
-        ) {
+        if (Option.isNone(rate)) {
           return yield* new NotFound({
             message: "No rate configured for this location type. Please contact your teacher.",
           });
         }
 
-        const rate = {
-          rate_cents: preflight.rate_cents,
-          lesson_duration_minutes: preflight.lesson_duration_minutes,
-          billing_model: preflight.billing_model,
-        };
+        const slot = yield* visitor.one(SlotFreeRow, (k) =>
+          k.selectNoFrom((eb) =>
+            eb
+              .fn<boolean>("app_public.booking_slot_is_free", [
+                eb.val(values.scheduledAt),
+                eb.val(values.durationMinutes),
+              ])
+              .as("free"),
+          ),
+        );
+        if (!slot.free) {
+          return yield* new Denied({ message: "This time slot is no longer available" });
+        }
 
-        const lesson = yield* visitor.one(
-          MyLessonRow,
-          (k) =>
+        if (rate.value.billing_model === "single_booking") {
+          const now = yield* Clock.currentTimeMillis;
+          const hold = yield* visitor.one(BookingHoldRow, (k) =>
             k
-              .insertInto("app_public.lessons")
+              .insertInto("app_public.booking_holds")
               .values({
                 student_id: values.userId,
                 scheduled_at: values.scheduledAt,
                 duration_minutes: values.durationMinutes,
                 location_type: values.locationType,
-                status: "scheduled",
+                deposit_cents: bookingDepositCents,
+                expires_at: new Date(now + holdMinutes * 60_000),
               })
-              .returning(myLessonColumns),
-        );
-
-        if (rate.billing_model === "single_booking") {
-          yield* visitor.exec((k) =>
-            k.insertInto("app_public.lesson_deposits").values({
-              lesson_id: lesson.id,
-              amount_cents: calculateDepositAmount(rate.rate_cents),
-              status: "held",
-            }),
+              .returning(["id", "deposit_cents", "expires_at"]),
           );
-          yield* visitor.exec((k) => singleBookingObligation(k, lesson.id));
+          return { _tag: "Held", hold } as const;
         }
 
-        return lesson;
+        const lesson = yield* visitor.one(MyLessonRow, (k) =>
+          k
+            .insertInto("app_public.lessons")
+            .values({
+              student_id: values.userId,
+              scheduled_at: values.scheduledAt,
+              duration_minutes: values.durationMinutes,
+              location_type: values.locationType,
+              status: "scheduled",
+            })
+            .returning(myLessonColumns),
+        );
+        return { _tag: "Booked", lesson } as const;
+      }),
+
+      /** Removes a hold whose Checkout Session could not be created, so its slot frees at once. */
+      releaseHold: Effect.fn("releaseHold")(function* (holdId: string) {
+        yield* visitor.exec((k) =>
+          k.deleteFrom("app_public.booking_holds").where("id", "=", holdId),
+        );
       }),
     };
   }),

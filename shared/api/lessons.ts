@@ -35,6 +35,13 @@ export const AvailableSlots = S.Union([
 ]);
 export type AvailableSlots = S.Schema.Type<typeof AvailableSlots>;
 
+/** A booked lesson, or the Stripe Checkout page where the deposit that confirms it is paid. */
+export const BookingResult = S.Union([
+  S.TaggedStruct("Booked", { lesson: Lesson }),
+  S.TaggedStruct("PayDeposit", { checkout_url: S.String }),
+]);
+export type BookingResult = S.Schema.Type<typeof BookingResult>;
+
 const BookLessonPayload = S.Struct({
   scheduled_at: S.DateFromString,
   duration_minutes: S.Finite,
@@ -128,7 +135,7 @@ export const lessonsGroup = HttpApiGroup.make("lessons")
   .add(
     HttpApiEndpoint.post("bookLesson", "/my-lessons/book", {
       payload: BookLessonPayload,
-      success: Lesson,
+      success: BookingResult,
     }),
   )
   .middleware(Session)

@@ -5,15 +5,15 @@ import { Effect, Layer } from "effect";
 import pg from "pg";
 import { databaseLayer } from "../databaseLayer.js";
 import { BillingLedger } from "../services/billingLedger.js";
-import { FamilyBilling } from "../services/familyBilling.js";
+import { MyBills } from "../services/myBills.js";
 import { withAuthContext } from "../visitor.js";
 import { Pdf } from "../services/pdf.js";
 
-const familyBillingTestLayer = Layer.mergeAll(
+const myBillsTestLayer = Layer.mergeAll(
   databaseLayer,
   BillingLedger.layer,
   Pdf.layer,
-  FamilyBilling.layer.pipe(Layer.provide(Layer.mergeAll(Pdf.layer, BillingLedger.layer))),
+  MyBills.layer.pipe(Layer.provide(Layer.mergeAll(Pdf.layer, BillingLedger.layer))),
 );
 
 import { execSync } from "child_process";
@@ -229,7 +229,7 @@ describe("PDF Service", () => {
   }, 30_000);
 
   // Service-backed coverage runs directly on the Effect database layer.
-  it.layer(familyBillingTestLayer)("family billing services", (effectIt) => {
+  it.layer(myBillsTestLayer)("family billing services", (effectIt) => {
     effectIt.effect("renders bill and receipt PDFs", () =>
       Effect.gen(function* () {
         const pdf = yield* Pdf;
@@ -276,7 +276,7 @@ describe("PDF Service", () => {
 
     effectIt.effect("parent reads their own billing overview and lists", () =>
       Effect.gen(function* () {
-        const svc = yield* FamilyBilling;
+        const svc = yield* MyBills;
         const overview = yield* svc.overview().pipe(withAuthContext(parentSessionId));
         expect(overview.balance.gross_outstanding_cents).toBeGreaterThanOrEqual(19000);
         const bills = yield* svc.bills().pipe(withAuthContext(parentSessionId));
@@ -296,7 +296,7 @@ describe("PDF Service", () => {
 
     effectIt.effect("a family member who is not the payer sees the billing contact's bills", () =>
       Effect.gen(function* () {
-        const svc = yield* FamilyBilling;
+        const svc = yield* MyBills;
         const bills = yield* svc.bills().pipe(withAuthContext(studentSessionId));
         expect(bills.map((bill) => bill.id)).toContain(seededBillId);
       }),
@@ -304,7 +304,7 @@ describe("PDF Service", () => {
 
     effectIt.effect("parent can download their bill and payment receipt", () =>
       Effect.gen(function* () {
-        const svc = yield* FamilyBilling;
+        const svc = yield* MyBills;
         const billPdf = yield* svc.billPdf(seededBillId).pipe(withAuthContext(parentSessionId));
         expect(billPdf.slice(0, 4).toString()).toBe("%PDF");
         expect(extractPdfText(billPdf)).toContain("Payer: FB Parent");
@@ -319,7 +319,7 @@ describe("PDF Service", () => {
 
     effectIt.effect("admin can download billing documents", () =>
       Effect.gen(function* () {
-        const svc = yield* FamilyBilling;
+        const svc = yield* MyBills;
         const payments = yield* svc.payments().pipe(withAuthContext(parentSessionId));
         expect(
           (yield* svc.billPdf(seededBillId).pipe(withAuthContext(adminSessionId)))
@@ -336,7 +336,7 @@ describe("PDF Service", () => {
 
     effectIt.effect("teacher and another family cannot access billing documents", () =>
       Effect.gen(function* () {
-        const svc = yield* FamilyBilling;
+        const svc = yield* MyBills;
         const teacherError = yield* Effect.flip(
           svc.billPdf(seededBillId).pipe(withAuthContext(teacherSessionId)),
         );

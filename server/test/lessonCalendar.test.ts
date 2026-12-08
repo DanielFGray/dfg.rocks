@@ -95,12 +95,21 @@ it.layer(services)("lesson calendar queue", (test) => {
             lessonId: fixture.lesson.id,
             scheduledAt: fixture.nextTime,
           }),
-          book: service.bookLesson({
-            userId: fixture.studentId,
-            scheduledAt: fixture.nextTime,
-            durationMinutes: 60,
-            locationType: "online",
-          }),
+          // The fixture's rate is monthly prepaid, so the booking needs no deposit and books at once.
+          book: service
+            .bookLesson({
+              userId: fixture.studentId,
+              scheduledAt: fixture.nextTime,
+              durationMinutes: 60,
+              locationType: "online",
+            })
+            .pipe(
+              Effect.flatMap((booking) =>
+                booking._tag === "Booked"
+                  ? Effect.succeed(booking.lesson)
+                  : Effect.die("a monthly-prepaid booking needs no deposit"),
+              ),
+            ),
         };
         const lesson = yield* mutations[method].pipe(
           withAuthContext(fixture.sessionId),
@@ -120,18 +129,16 @@ it.layer(services)("lesson calendar queue", (test) => {
   test.effect("an insert queues its payload in the row transaction", () =>
     Effect.gen(function* () {
       const fixture = yield* makeFixture;
-      const lesson = yield* owner.one(
-        IdRow,
-        (k) =>
-          k
-            .insertInto("app_public.lessons")
-            .values({
-              student_id: fixture.studentId,
-              scheduled_at: fixture.nextTime,
-              duration_minutes: 60,
-              location_type: "online",
-            })
-            .returning("id"),
+      const lesson = yield* owner.one(IdRow, (k) =>
+        k
+          .insertInto("app_public.lessons")
+          .values({
+            student_id: fixture.studentId,
+            scheduled_at: fixture.nextTime,
+            duration_minutes: 60,
+            location_type: "online",
+          })
+          .returning("id"),
       );
       expect(yield* queuedJobs(lesson.id)).toEqual([{ lessonId: lesson.id, gcalEventId: null }]);
     }).pipe(Effect.scoped),
@@ -192,13 +199,11 @@ it.layer(services)("lesson calendar queue", (test) => {
         );
       expect(failure).toBe("rollback");
       expect(yield* queuedJobs(fixture.lesson.id)).toEqual([]);
-      const row = yield* owner.one(
-        ScheduledAtRow,
-        (k) =>
-          k
-            .selectFrom("app_public.lessons")
-            .select("scheduled_at")
-            .where("id", "=", fixture.lesson.id),
+      const row = yield* owner.one(ScheduledAtRow, (k) =>
+        k
+          .selectFrom("app_public.lessons")
+          .select("scheduled_at")
+          .where("id", "=", fixture.lesson.id),
       );
       expect(row.scheduled_at.getTime()).toBe(fixture.nextTime.getTime() - 86400000);
     }).pipe(Effect.scoped),
@@ -333,13 +338,11 @@ it.layer(services)("lesson calendar queue", (test) => {
         fixture.pool,
       );
       const rows = new Map(
-        (yield* owner.all(
-          LessonStateRow,
-          (k) =>
-            k
-              .selectFrom("app_public.lessons")
-              .select(["id", "scheduled_at", "status"])
-              .where("student_id", "=", fixture.studentId),
+        (yield* owner.all(LessonStateRow, (k) =>
+          k
+            .selectFrom("app_public.lessons")
+            .select(["id", "scheduled_at", "status"])
+            .where("student_id", "=", fixture.studentId),
         )).map((row) => [row.id, row]),
       );
       expect(rows.get(fixture.lesson.id)).toMatchObject({
@@ -370,13 +373,11 @@ it.layer(services)("lesson calendar queue", (test) => {
         failingLessonUpdates(fixture.pool),
       );
       expect(yield* Ref.get(saved)).toEqual([]);
-      const row = yield* owner.one(
-        ScheduledAtRow,
-        (k) =>
-          k
-            .selectFrom("app_public.lessons")
-            .select("scheduled_at")
-            .where("id", "=", fixture.lesson.id),
+      const row = yield* owner.one(ScheduledAtRow, (k) =>
+        k
+          .selectFrom("app_public.lessons")
+          .select("scheduled_at")
+          .where("id", "=", fixture.lesson.id),
       );
       expect(row.scheduled_at.getTime()).toBe(fixture.nextTime.getTime() - 86400000);
       expect(yield* pollSuccessors()).toHaveLength(1);
@@ -439,11 +440,9 @@ const recordingCalendar = Effect.gen(function* () {
 });
 
 const queuedJobs = Effect.fnUntraced(function* (lessonId: string) {
-  const rows = yield* owner.all(
-    Schema.Struct({ payload: Schema.String }),
-    (k) =>
-      k
-        .selectFrom(
+  const rows = yield* owner.all(Schema.Struct({ payload: Schema.String }), (k) =>
+    k
+      .selectFrom(
         sql<{
           key: string;
           task_identifier: string;
@@ -463,17 +462,15 @@ const queuedJobs = Effect.fnUntraced(function* (lessonId: string) {
 
 const createUser = (role: "admin" | "student") =>
   Effect.acquireRelease(
-    owner.one(
-      Schema.Struct({ id: Schema.String }),
-      (k) =>
-        k
-          .insertInto("app_public.users")
-          .values({
-            username: sql<string>`'calendar_' || ${role} || '_' || gen_random_uuid()::text`,
-            name: "Calendar Student",
-            role,
-          })
-          .returning("id"),
+    owner.one(Schema.Struct({ id: Schema.String }), (k) =>
+      k
+        .insertInto("app_public.users")
+        .values({
+          username: sql<string>`'calendar_' || ${role} || '_' || gen_random_uuid()::text`,
+          name: "Calendar Student",
+          role,
+        })
+        .returning("id"),
     ),
     (user) =>
       owner
@@ -494,10 +491,8 @@ const makeFixture = Effect.gen(function* () {
   const pool = yield* OwnerPool;
   const admin = yield* createUser("admin");
   const student = yield* createUser("student");
-  const session = yield* owner.one(
-    Schema.Struct({ id: Schema.String }),
-    (k) =>
-      k.insertInto("app_private.sessions").values({ user_id: admin.id }).returning("id"),
+  const session = yield* owner.one(Schema.Struct({ id: Schema.String }), (k) =>
+    k.insertInto("app_private.sessions").values({ user_id: admin.id }).returning("id"),
   );
   yield* owner.exec((k) =>
     k.insertInto("app_public.student_rates").values({
@@ -526,10 +521,8 @@ const makeFixture = Effect.gen(function* () {
   );
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
-      const lessons = yield* owner.all(
-        Schema.Struct({ id: Schema.String }),
-        (k) =>
-          k.selectFrom("app_public.lessons").select("id").where("student_id", "=", student.id),
+      const lessons = yield* owner.all(Schema.Struct({ id: Schema.String }), (k) =>
+        k.selectFrom("app_public.lessons").select("id").where("student_id", "=", student.id),
       );
       yield* owner.exec((k) =>
         k.deleteFrom("app_public.lessons").where("student_id", "=", student.id),
@@ -589,11 +582,9 @@ const runPoll = (
 
 /** The queued `gcal__sync` successor jobs. */
 const pollSuccessors = Effect.fnUntraced(function* () {
-  return yield* owner.all(
-    Schema.Struct({ run_at: Schema.Date }),
-    (k) =>
-      k
-        .selectFrom(
+  return yield* owner.all(Schema.Struct({ run_at: Schema.Date }), (k) =>
+    k
+      .selectFrom(
         sql<{
           run_at: Date;
         }>`(select j.run_at from graphile_worker._private_jobs j join graphile_worker._private_tasks t on t.id = j.task_id where t.identifier = 'gcal__sync')`.as(

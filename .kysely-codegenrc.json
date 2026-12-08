@@ -6,7 +6,8 @@
   "overrides": {
     "columns": {
       "app_public.practice_logs.status": "ColumnType<'practiced' | 'completed', 'practiced' | 'completed', 'practiced' | 'completed'>",
-      "app_public.contact_submissions.contact_methods": "Generated<Array<'email' | 'call' | 'text'>>"
+      "app_public.contact_submissions.contact_methods": "Generated<Array<'email' | 'call' | 'text'>>",
+      "app_public.home_addresses.miles_status": "Generated<'pending' | 'ready' | 'failed'>"
     }
   },
   "dateParser": "string"

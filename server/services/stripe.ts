@@ -233,11 +233,10 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
     // not name is a broken invariant, so the request dies instead of answering a guess.
     const relationAndEligibility = Effect.fn("relationAndEligibility")(function* () {
       const row = yield* visitor.one(RelationRow, (k) =>
-        k
-          .selectNoFrom(() => [
-            sql<string>`app_public.payer_relation()`.as("payer"),
-            sql<string>`app_public.checkout_eligibility()`.as("checkout"),
-          ]),
+        k.selectNoFrom(() => [
+          sql<string>`app_public.payer_relation()`.as("payer"),
+          sql<string>`app_public.checkout_eligibility()`.as("checkout"),
+        ]),
       );
       const payer = yield* S.decodeUnknownEffect(PayerRelation)(row.payer).pipe(Effect.orDie);
       const checkout = yield* S.decodeUnknownEffect(CheckoutEligibility)(row.checkout).pipe(
@@ -420,6 +419,37 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
           ["success_url", `${root}/subscribe/success`],
           ["cancel_url", `${root}/pricing`],
           ...customerFields,
+        ]);
+      }),
+
+      /**
+       * A Checkout Session that collects a booking's deposit, and the page to send the browser to.
+       * The session carries the hold's id, which the webhook uses to confirm or release the hold,
+       * and expires with the hold. Only methods that settle at once are offered (card, Cash App
+       * Pay), so a payment is known before the hold ends. Call it outside the visitor transaction.
+       */
+      createDepositCheckout: Effect.fn("createDepositCheckout")(function* (values: {
+        holdId: string;
+        payerId: string;
+        amountCents: number;
+        expiresAt: Date;
+      }) {
+        const key = yield* secretKey;
+        const root = yield* rootUrl;
+        return yield* postForHostedPage(key, "/checkout/sessions", [
+          ["mode", "payment"],
+          ["line_items[0][price_data][currency]", "usd"],
+          ["line_items[0][price_data][unit_amount]", String(values.amountCents)],
+          ["line_items[0][price_data][product_data][name]", "Lesson deposit"],
+          ["line_items[0][quantity]", "1"],
+          ["payment_method_types[0]", "card"],
+          ["payment_method_types[1]", "cashapp"],
+          ["client_reference_id", values.payerId],
+          ["metadata[booking_hold_id]", values.holdId],
+          ["payment_intent_data[metadata][booking_hold_id]", values.holdId],
+          ["expires_at", String(Math.floor(values.expiresAt.getTime() / 1000))],
+          ["success_url", `${root}/my-lessons?booked=1`],
+          ["cancel_url", `${root}/book-lesson`],
         ]);
       }),
 

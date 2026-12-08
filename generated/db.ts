@@ -305,6 +305,24 @@ export interface AppPublicBills {
   voided_at: Timestamp | null;
 }
 
+export interface AppPublicBookingHolds {
+  /**
+   * The account that booked and pays: the student, or a parent booking for a child.
+   */
+  booked_by: Generated<string>;
+  created_at: Generated<Timestamp>;
+  deposit_cents: number;
+  duration_minutes: number;
+  /**
+   * When the slot is released. The Checkout Session that collects the deposit expires at the same time, so no payment can arrive for a released hold.
+   */
+  expires_at: Timestamp;
+  id: Generated<string>;
+  location_type: AppPublicLocationType;
+  scheduled_at: Timestamp;
+  student_id: string;
+}
+
 export interface AppPublicContactSubmissions {
   /**
    * The ways the visitor agreed to be contacted: email, call, text. Empty for rows saved before the form asked.
@@ -473,6 +491,25 @@ export interface AppPublicFinancialAuditEvents {
   table_name: string;
 }
 
+export interface AppPublicHomeAddresses {
+  address: string;
+  created_at: Generated<Timestamp>;
+  /**
+   * Miles staff entered by hand. It wins over round_trip_miles until the address changes.
+   */
+  miles_override: number | null;
+  /**
+   * pending: the miles job has not finished; ready: round_trip_miles is set; failed: the address could not be found.
+   */
+  miles_status: Generated<'pending' | 'ready' | 'failed'>;
+  /**
+   * Round-trip driving miles from the home base, set by the miles job. Null until the job finishes.
+   */
+  round_trip_miles: number | null;
+  student_id: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface AppPublicLessonDeposits {
   /**
    * Deposit amount in cents.
@@ -485,6 +522,7 @@ export interface AppPublicLessonDeposits {
    * Lifecycle: held -> refunded | captured.
    */
   status: Generated<AppPublicDepositStatus>;
+  stripe_payment_intent_id: string | null;
   updated_at: Generated<Timestamp>;
 }
 
@@ -1073,6 +1111,7 @@ export interface DB {
   "app_public.bill_line_items": AppPublicBillLineItems;
   "app_public.bill_notifications": AppPublicBillNotifications;
   "app_public.bills": AppPublicBills;
+  "app_public.booking_holds": AppPublicBookingHolds;
   "app_public.contact_submissions": AppPublicContactSubmissions;
   "app_public.courses": AppPublicCourses;
   "app_public.credit_applications": AppPublicCreditApplications;
@@ -1083,6 +1122,7 @@ export interface DB {
   "app_public.family_invitations": AppPublicFamilyInvitations;
   "app_public.family_memberships": AppPublicFamilyMemberships;
   "app_public.financial_audit_events": AppPublicFinancialAuditEvents;
+  "app_public.home_addresses": AppPublicHomeAddresses;
   "app_public.lesson_deposits": AppPublicLessonDeposits;
   "app_public.lesson_notes": AppPublicLessonNotes;
   "app_public.lessons": AppPublicLessons;

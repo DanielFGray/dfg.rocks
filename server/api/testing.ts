@@ -12,7 +12,9 @@ import { Config, Effect, Layer, Schema as S } from "effect";
 import { ContactMethod } from "../../shared/contactOptions.js";
 import { SubscriptionPlan } from "../../shared/api/subscriptions.js";
 import { Testing } from "../services/testing.js";
+import { StripeWebhook } from "../services/stripeWebhook.js";
 import {
+  BillingModel,
   BooleanFromString,
   ContentVisibility,
   FamilyInviteRole,
@@ -104,6 +106,11 @@ const TestingSeedSubscriptionQuery = S.Struct({
   cancel_at_period_end: S.optional(BooleanFromString),
 });
 
+const TestingSeedBillQuery = S.Struct({
+  username: S.String,
+  total_cents: S.FiniteFromString,
+});
+
 const TestingSeedInvitationQuery = S.Struct({
   email: S.String,
   family_slug: S.optional(S.String),
@@ -131,6 +138,14 @@ const TestingSeedLessonQuery = S.Struct({
   duration_minutes: S.optional(S.FiniteFromString),
   location_type: S.optional(LocationType),
   status: S.optional(LessonStatus),
+});
+
+const TestingSeedRateQuery = S.Struct({
+  username: S.String,
+  location_type: LocationType,
+  rate_cents: S.FiniteFromString,
+  duration_minutes: S.optional(S.Literals(["30", "60"])),
+  billing_model: S.optional(BillingModel),
 });
 
 export const testingGroup = HttpApiGroup.make("testing")
@@ -186,6 +201,11 @@ export const testingGroup = HttpApiGroup.make("testing")
     }),
   )
   .add(
+    HttpApiEndpoint.get("seedBill", "/testing/seed-bill", {
+      query: TestingSeedBillQuery,
+    }),
+  )
+  .add(
     HttpApiEndpoint.get("seedInvitation", "/testing/seed-invitation", {
       query: TestingSeedInvitationQuery,
     }),
@@ -213,6 +233,17 @@ export const testingGroup = HttpApiGroup.make("testing")
   .add(
     HttpApiEndpoint.get("seedLesson", "/testing/seed-lesson", {
       query: TestingSeedLessonQuery,
+    }),
+  )
+  .add(HttpApiEndpoint.get("connectCalendar", "/testing/connect-calendar", {}))
+  .add(
+    HttpApiEndpoint.get("payBookingDeposit", "/testing/pay-booking-deposit", {
+      query: S.Struct({ username: S.String }),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("seedRate", "/testing/seed-rate", {
+      query: TestingSeedRateQuery,
     }),
   )
   .prefix("/api");
@@ -433,6 +464,48 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
             durationMinutes: query.duration_minutes ?? 60,
             locationType: query.location_type ?? "online",
             status: query.status ?? "scheduled",
+          }),
+        );
+        return HttpServerResponse.jsonUnsafe({ success: true });
+      }, dieUnexpected),
+    )
+    .handle(
+      "connectCalendar",
+      Effect.fnUntraced(function* () {
+        yield* Testing.use((testingService) => testingService.connectCalendar());
+        return HttpServerResponse.jsonUnsafe({ success: true });
+      }, dieUnexpected),
+    )
+    .handle(
+      "payBookingDeposit",
+      Effect.fnUntraced(function* ({ query }) {
+        // Through the real webhook, as Stripe would deliver the paid Checkout Session.
+        const event = yield* Testing.use((testingService) =>
+          testingService.paidDepositEvent(query.username),
+        );
+        yield* StripeWebhook.use((webhook) => webhook.receive(event.body, event.signature));
+        return HttpServerResponse.jsonUnsafe({ success: true });
+      }, dieUnexpected),
+    )
+    .handle(
+      "seedBill",
+      Effect.fnUntraced(function* ({ query }) {
+        yield* Testing.use((testingService) =>
+          testingService.seedBill({ username: query.username, totalCents: query.total_cents }),
+        );
+        return HttpServerResponse.jsonUnsafe({ success: true });
+      }, dieUnexpected),
+    )
+    .handle(
+      "seedRate",
+      Effect.fnUntraced(function* ({ query }) {
+        yield* Testing.use((testingService) =>
+          testingService.seedRate({
+            username: query.username,
+            locationType: query.location_type,
+            rateCents: query.rate_cents,
+            durationMinutes: query.duration_minutes === "30" ? 30 : 60,
+            billingModel: query.billing_model ?? "single_booking",
           }),
         );
         return HttpServerResponse.jsonUnsafe({ success: true });

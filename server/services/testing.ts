@@ -1,8 +1,14 @@
 import crypto from "crypto";
 import fs from "fs/promises";
-import { Clock, Effect, Option, Context, Layer, Schema } from "effect";
+import { Clock, Config, Effect, Option, Context, Layer, Redacted, Schema } from "effect";
 import { sql } from "kysely";
-import type { ContentVisibility, LessonStatus, LocationType } from "../../shared/schemas.js";
+import type {
+  BillingModel,
+  ContentVisibility,
+  LessonStatus,
+  LocationType,
+} from "../../shared/schemas.js";
+import { CalendarFake } from "./googleCalendarFake.js";
 import type { ContactMethod } from "../../shared/contactOptions.js";
 import type { SubscriptionPlan } from "../../shared/api/subscriptions.js";
 import { extractNotationTracksFromBytes, resolveAssignedTrackIndex } from "./notationService.js";
@@ -15,6 +21,12 @@ import type { DB } from "../../generated/db.js";
 /** This file's owner queries; the seeding API runs outside any request transaction. */
 
 const IdColumns = Schema.Struct({ id: Schema.String });
+
+/** The settings a connected calendar holds, with a token the fake accepts. */
+const fakeCalendarSettings = [
+  ["gcal_refresh_token", "fake-refresh-token"],
+  ["gcal_calendar_id", "primary"],
+] as const;
 
 export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
   make: Effect.gen(function* () {
@@ -193,7 +205,111 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         return row.id;
       }),
 
+      /**
+       * Connects the in-memory calendar (CalendarFake), so booking pages show slots. Only an E2E
+       * server has the fake; anywhere else this would overwrite a real calendar connection.
+       */
+      connectCalendar: Effect.fnUntraced(function* () {
+        const fake = yield* Effect.serviceOption(CalendarFake);
+        if (Option.isNone(fake)) {
+          return yield* Effect.die("connect-calendar needs the calendar fake (NODE_ENV=test)");
+        }
+        yield* fake.value.reset;
+        yield* owner.exec((k) =>
+          k
+            .insertInto("app_private.admin_settings")
+            .values(
+              fakeCalendarSettings.map(([key, value]) => ({
+                key,
+                value: JSON.stringify(value),
+              })),
+            )
+            .onConflict((oc) =>
+              oc.column("key").doUpdateSet((eb) => ({ value: eb.ref("excluded.value") })),
+            ),
+        );
+      }),
+
+      /**
+       * The signed Stripe event that a paid deposit sends for the account's newest booking hold,
+       * for the caller to pass to the webhook. Signed with STRIPE_WEBHOOK_SECRET as Stripe signs.
+       */
+      paidDepositEvent: Effect.fnUntraced(function* (username: string) {
+        const payer = yield* queries.userIdByUsername(username);
+        const hold = yield* owner.one(IdColumns, (k) =>
+          k
+            .selectFrom("app_public.booking_holds")
+            .select("id")
+            .where("booked_by", "=", payer.id)
+            .orderBy("created_at", "desc")
+            .limit(1),
+        );
+        const secret = yield* Config.Redacted("STRIPE_WEBHOOK_SECRET");
+        const body = JSON.stringify({
+          id: `evt_test_${crypto.randomUUID()}`,
+          type: "checkout.session.completed",
+          data: {
+            object: {
+              id: `cs_test_${hold.id}`,
+              payment_status: "paid",
+              payment_intent: `pi_test_${hold.id}`,
+              metadata: { booking_hold_id: hold.id },
+            },
+          },
+        });
+        const timestamp = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+        const signature = crypto
+          .createHmac("sha256", Redacted.value(secret))
+          .update(`${timestamp}.${body}`)
+          .digest("hex");
+        return {
+          body: new TextEncoder().encode(body),
+          signature: `t=${timestamp},v1=${signature}`,
+        };
+      }),
+
+      seedRate: Effect.fnUntraced(function* (values: {
+        username: string;
+        locationType: LocationType;
+        rateCents: number;
+        durationMinutes: 30 | 60;
+        billingModel: BillingModel;
+      }) {
+        const student = yield* queries.userIdByUsername(values.username);
+        yield* owner.exec((k) =>
+          k
+            .insertInto("app_public.student_rates")
+            .values({
+              student_id: student.id,
+              rate_cents: values.rateCents,
+              lesson_duration_minutes: values.durationMinutes,
+              location_type: values.locationType,
+              billing_model: values.billingModel,
+            })
+            .onConflict((conflict) =>
+              conflict.columns(["student_id", "location_type"]).doUpdateSet((eb) => ({
+                rate_cents: eb.ref("excluded.rate_cents"),
+                lesson_duration_minutes: eb.ref("excluded.lesson_duration_minutes"),
+                billing_model: eb.ref("excluded.billing_model"),
+              })),
+            ),
+        );
+      }),
+
       clear: Effect.fnUntraced(function* () {
+        // An E2E server starts each test with no calendar connected and no events. Elsewhere the
+        // calendar connection is real and stays.
+        const calendarFake = yield* Effect.serviceOption(CalendarFake);
+        if (Option.isSome(calendarFake)) {
+          yield* calendarFake.value.reset;
+          yield* owner.exec((k) =>
+            k.deleteFrom("app_private.admin_settings").where("key", "like", "gcal\\_%"),
+          );
+        }
+        // Mileage settings belong to no test user, so they would carry into the next test.
+        yield* owner.exec((k) =>
+          k.deleteFrom("app_private.admin_settings").where("key", "=", "mileage_settings"),
+        );
         // Seeded submissions use a test- email; the public form cannot create one.
         yield* owner.exec((k) =>
           k.deleteFrom("app_public.contact_submissions").where("email", "like", "test-%"),
@@ -260,6 +376,48 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
           );
         }
 
+        // Ledger rows restrict deleting the users they name, so test payers' money goes first.
+        if (testUserIds.length > 0) {
+          const idsOf = (
+            table: "app_public.bills" | "app_public.credits" | "app_public.payments",
+          ) =>
+            owner
+              .all(IdColumns, (k) =>
+                k.selectFrom(table).select("id").where("payer_id", "in", testUserIds),
+              )
+              .pipe(Effect.map((rows) => rows.map((row) => row.id)));
+          const bills = yield* idsOf("app_public.bills");
+          const credits = yield* idsOf("app_public.credits");
+          const payments = yield* idsOf("app_public.payments");
+          if (credits.length > 0) {
+            yield* owner.exec((k) =>
+              k.deleteFrom("app_public.credit_applications").where("credit_id", "in", credits),
+            );
+          }
+          if (bills.length > 0) {
+            yield* owner.exec((k) =>
+              k.deleteFrom("app_public.credit_applications").where("bill_id", "in", bills),
+            );
+            yield* owner.exec((k) =>
+              k.deleteFrom("app_public.bill_adjustments").where("bill_id", "in", bills),
+            );
+            yield* owner.exec((k) =>
+              k.deleteFrom("app_public.payment_allocations").where("bill_id", "in", bills),
+            );
+          }
+          if (payments.length > 0) {
+            yield* owner.exec((k) =>
+              k.deleteFrom("app_public.refunds").where("payment_id", "in", payments),
+            );
+          }
+          for (const table of [
+            "app_public.credits",
+            "app_public.payments",
+            "app_public.bills",
+          ] as const) {
+            yield* owner.exec((k) => k.deleteFrom(table).where("payer_id", "in", testUserIds));
+          }
+        }
         yield* owner.exec((k) =>
           k.deleteFrom("app_public.users").where("username", "like", "test_%"),
         );
@@ -461,6 +619,24 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
             current_period_end: new Date(now + values.periodEndInDays * 24 * 60 * 60 * 1000),
             cancel_at_period_end: values.cancelAtPeriodEnd,
             stripe_event_created: new Date(now),
+          }),
+        );
+      }),
+
+      /** A bill owed by this user, as the owner role writes it. */
+      seedBill: Effect.fnUntraced(function* (values: { username: string; totalCents: number }) {
+        const user = yield* queries.userIdByUsername(values.username);
+        const today = new Date().toISOString().slice(0, 10);
+        yield* owner.exec((k) =>
+          k.insertInto("app_public.bills").values({
+            payer_id: user.id,
+            bill_number: sql<number>`app_public.next_bill_number()`,
+            billing_period_start: today,
+            billing_period_end: today,
+            subtotal_cents: values.totalCents,
+            total_cents: values.totalCents,
+            status: "issued",
+            issued_at: sql<Date>`now()`,
           }),
         );
       }),

@@ -277,7 +277,10 @@ describe("access policy for signed-in accounts", () => {
     expect(executable.rows.map((r) => r.fn)).toEqual([
       "app_public.accept_invitation_to_family(uuid,text)",
       "app_public.add_my_child(text,jsonb)",
+      "app_public.booked_times(timestamp with time zone,timestamp with time zone)",
+      "app_public.booking_slot_is_free(timestamp with time zone,integer)",
       "app_public.can_book_for_family_student(uuid)",
+      "app_public.can_edit_home_address(uuid)",
       "app_public.can_read_course(uuid,uuid)",
       "app_public.change_password(text,text)",
       "app_public.checkout_eligibility()",
@@ -310,6 +313,7 @@ describe("access policy for signed-in accounts", () => {
       "app_public.request_account_deletion()",
       "app_public.resend_account_invitation(uuid)",
       "app_public.resend_email_verification_code(uuid)",
+      "app_public.set_home_address_miles(uuid,double precision)",
       "app_public.set_initial_password(text)",
       "app_public.set_user_role(uuid,app_public.user_role)",
       "app_public.settle_single_booking_cancellation(uuid,integer)",

@@ -535,3 +535,177 @@ describe("Stripe webhook", () => {
     expect(await subscriptionRow(subscriptionId)).toBeUndefined();
   });
 });
+
+describe("Stripe webhook: booking deposits", () => {
+  let studentId = "";
+  // Each test books its own hour, a year out, so no two tests' holds or lessons overlap.
+  let nextHour = 0;
+  const slotStart = () => {
+    nextHour += 1;
+    return new Date(Date.UTC(new Date().getUTCFullYear() + 1, 0, 1, nextHour));
+  };
+
+  beforeAll(async () => {
+    const username = `deposit_student_${runId}`;
+    const created = await ownerPool.query(
+      `select id from app_private.really_create_user($1::citext, $1, null, true, $2::citext, $3)`,
+      [username, `${username}@test.com`, `${username}123`],
+    );
+    studentId = created.rows[0].id;
+    await ownerPool.query(`update app_public.users set role = 'student' where id = $1`, [
+      studentId,
+    ]);
+    await ownerPool.query(
+      `insert into app_public.student_rates
+         (student_id, rate_cents, lesson_duration_minutes, location_type, billing_model)
+       values ($1, 6000, 60, 'online', 'single_booking')`,
+      [studentId],
+    );
+  });
+
+  async function hold(start: Date, expiresInMinutes = 31): Promise<string> {
+    const result = await ownerPool.query(
+      `insert into app_public.booking_holds
+         (student_id, booked_by, scheduled_at, duration_minutes, location_type, deposit_cents, expires_at)
+       values ($1, $1, $2, 60, 'online', 2000, now() + make_interval(mins => $3))
+       returning id`,
+      [studentId, start, expiresInMinutes],
+    );
+    return result.rows[0].id;
+  }
+
+  function checkoutEvent(
+    type: "checkout.session.completed" | "checkout.session.expired",
+    holdId: string | null,
+    eventId = `evt_${randomUUID()}`,
+  ): string {
+    return JSON.stringify({
+      id: eventId,
+      type,
+      created: nowSeconds(),
+      data: {
+        object: {
+          id: `cs_${randomUUID()}`,
+          payment_status: type === "checkout.session.completed" ? "paid" : "unpaid",
+          payment_intent: type === "checkout.session.completed" ? `pi_${holdId}` : null,
+          metadata: holdId === null ? {} : { booking_hold_id: holdId },
+        },
+      },
+    });
+  }
+
+  async function lessonsAt(start: Date) {
+    const result = await ownerPool.query(
+      `select l.status, d.amount_cents, d.status as deposit_status, d.stripe_payment_intent_id
+         from app_public.lessons l
+         left join app_public.lesson_deposits d on d.lesson_id = l.id
+        where l.student_id = $1 and l.scheduled_at = $2`,
+      [studentId, start],
+    );
+    return result.rows;
+  }
+
+  async function holdExists(holdId: string) {
+    const result = await ownerPool.query(`select 1 from app_public.booking_holds where id = $1`, [
+      holdId,
+    ]);
+    return result.rows.length > 0;
+  }
+
+  async function slotIsFree(start: Date) {
+    const result = await ownerPool.query(`select app_public.booking_slot_is_free($1, 60) as free`, [
+      start,
+    ]);
+    return result.rows[0].free as boolean;
+  }
+
+  it("turns a paid hold into a lesson with its deposit, once", async () => {
+    const start = slotStart();
+    const holdId = await hold(start);
+    const event = checkoutEvent("checkout.session.completed", holdId);
+
+    expect((await handleApiRequest(signedRequest(event))).status).toBe(200);
+    // A redelivery, and a second event for the same session, change nothing.
+    expect((await handleApiRequest(signedRequest(event))).status).toBe(200);
+    expect(
+      (await handleApiRequest(signedRequest(checkoutEvent("checkout.session.completed", holdId))))
+        .status,
+    ).toBe(200);
+
+    expect(await lessonsAt(start)).toEqual([
+      {
+        status: "scheduled",
+        amount_cents: 2000,
+        deposit_status: "held",
+        stripe_payment_intent_id: `pi_${holdId}`,
+      },
+    ]);
+    expect(await holdExists(holdId)).toBe(false);
+    expect(await slotIsFree(start)).toBe(false);
+  });
+
+  it("releases the hold when its Checkout Session expires", async () => {
+    const start = slotStart();
+    const holdId = await hold(start);
+    expect(await slotIsFree(start)).toBe(false);
+
+    const response = await handleApiRequest(
+      signedRequest(checkoutEvent("checkout.session.expired", holdId)),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await holdExists(holdId)).toBe(false);
+    expect(await slotIsFree(start)).toBe(true);
+    expect(await lessonsAt(start)).toEqual([]);
+  });
+
+  it("records a Checkout event with no booking hold and changes nothing", async () => {
+    const eventId = `evt_${randomUUID()}`;
+
+    const response = await handleApiRequest(
+      signedRequest(checkoutEvent("checkout.session.completed", null, eventId)),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await recordedEvent(eventId)).toEqual({ type: "checkout.session.completed" });
+  });
+
+  it("makes a second booking of one slot wait for the first, then see its hold", async () => {
+    const start = slotStart();
+    const first = await ownerPool.connect();
+    const second = await ownerPool.connect();
+    try {
+      await first.query("begin");
+      await second.query("begin");
+      const firstCheck = await first.query(
+        `select app_public.booking_slot_is_free($1, 60) as free`,
+        [start],
+      );
+      expect(firstCheck.rows[0].free).toBe(true);
+      // The second check blocks on the first transaction's lock until it commits.
+      const secondCheck = second.query(`select app_public.booking_slot_is_free($1, 60) as free`, [
+        start,
+      ]);
+      await first.query(
+        `insert into app_public.booking_holds
+           (student_id, booked_by, scheduled_at, duration_minutes, location_type, deposit_cents, expires_at)
+         values ($1, $1, $2, 60, 'online', 2000, now() + interval '31 minutes')`,
+        [studentId, start],
+      );
+      await first.query("commit");
+      expect((await secondCheck).rows[0].free).toBe(false);
+      await second.query("rollback");
+    } finally {
+      first.release();
+      second.release();
+    }
+  });
+
+  it("frees a slot whose hold has expired, though the row remains", async () => {
+    const start = slotStart();
+    const holdId = await hold(start, -1);
+
+    expect(await holdExists(holdId)).toBe(true);
+    expect(await slotIsFree(start)).toBe(true);
+  });
+});

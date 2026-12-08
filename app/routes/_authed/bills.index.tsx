@@ -1,31 +1,31 @@
 import { Effect } from "effect";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "../../../lib/api.js";
-import { useAuth } from "../../../lib/hooks/useAuth.js";
-import { Main } from "../../../components/ui/Container.js";
-import { Card } from "../../../components/ui/Card.js";
-import { EmptyState } from "../../../components/ui/EmptyState.js";
+import { api } from "../../lib/api.js";
+import { useAuth } from "../../lib/hooks/useAuth.js";
+import { Main } from "../../components/ui/Container.js";
+import { Card } from "../../components/ui/Card.js";
+import { EmptyState } from "../../components/ui/EmptyState.js";
 import {
   formatCents,
   dateLabel,
   billStatusBadge,
   statusLabel,
-} from "../../../components/billing/helpers.js";
-import { Table, TableHead, Tr, Th, Td } from "../../../components/ui/Table.js";
+} from "../../components/billing/helpers.js";
+import { Table, TableHead, Tr, Th, Td } from "../../components/ui/Table.js";
 
-export const Route = createFileRoute("/_authed/family/billing/")({
-  head: () => ({ meta: [{ title: "Billing | DFG Portal" }] }),
-  component: FamilyBillingOverviewPage,
+export const Route = createFileRoute("/_authed/bills/")({
+  head: () => ({ meta: [{ title: "My bills | DFG Portal" }] }),
+  component: MyBillsPage,
   pendingComponent: () => <Main className="text-muted">Loading...</Main>,
 });
 
-function FamilyBillingOverviewPage() {
+function MyBillsPage() {
   const { user } = useAuth();
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ["family", "billing", "overview"],
-    queryFn: () => Effect.runPromise(api.familyBilling.overview()),
+    queryKey: ["my-bills", "overview"],
+    queryFn: () => Effect.runPromise(api.myBills.overview()),
     enabled: !!user && user.role !== "admin",
   });
 
@@ -56,7 +56,7 @@ function FamilyBillingOverviewPage() {
   return (
     <Main>
       <div className="mb-8">
-        <h1 className="text-2xl font-bold text-primary">Billing</h1>
+        <h1 className="text-2xl font-bold text-primary">My bills</h1>
       </div>
 
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -156,7 +156,7 @@ function FamilyBillingOverviewPage() {
                   <Td className="text-muted">{dateLabel(p.received_at)}</Td>
                   <Td>
                     <Link
-                      to="/family/billing/payments/$paymentId"
+                      to="/bills/payments/$paymentId"
                       params={{ paymentId: p.id }}
                       className="text-sm text-accent hover:underline"
                     >
@@ -169,7 +169,7 @@ function FamilyBillingOverviewPage() {
           </Table>
         )}
         <div className="mt-4">
-          <Link to="/family/billing/bills" className="text-sm text-accent hover:underline">
+          <Link to="/bills/all" className="text-sm text-accent hover:underline">
             View all bills &rarr;
           </Link>
         </div>
@@ -223,7 +223,7 @@ function BillTable({ bills }: { bills: readonly any[] }) {
           <Tr key={bill.id} hover>
             <Td className="font-medium">
               <Link
-                to="/family/billing/bills/$billId"
+                to="/bills/$billId"
                 params={{ billId: bill.id }}
                 className="text-accent hover:underline"
               >
@@ -240,7 +240,7 @@ function BillTable({ bills }: { bills: readonly any[] }) {
             <Td className="font-medium">{formatCents(bill.total_cents)}</Td>
             <Td>
               <a
-                href={`/api/family/billing/bills/${bill.id}/pdf`}
+                href={`/api/my-bills/bills/${bill.id}/pdf`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-sm text-accent hover:underline"

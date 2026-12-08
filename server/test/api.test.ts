@@ -1465,7 +1465,21 @@ describe("DFG Portal API", () => {
         },
       });
       expect(bookingResponse.status).toBe(200);
-      const booking = yield* resJson(bookingResponse);
+      // A pay-per-lesson booking holds the slot and sends the payer to Checkout for the deposit.
+      expect((yield* resJson(bookingResponse))._tag).toBe("PayDeposit");
+      const hold = yield* Effect.tryPromise(() =>
+        testDb.query(
+          `select id from app_public.booking_holds
+            where student_id = $1 and scheduled_at = '2027-01-12T22:30:00.000Z'`,
+          [studentId],
+        ),
+      );
+      // The Stripe webhook confirms the paid hold; the lesson, its deposit and its bill follow.
+      const confirmed = yield* Effect.tryPromise(() =>
+        testDb.query(`select app_private.confirm_booking_hold($1, 'pi_api_test') as lesson_id`, [
+          hold.rows[0].id,
+        ]),
+      );
       const obligation = yield* Effect.tryPromise(() =>
         testDb.query(
           `select b.payer_id, b.status, b.total_cents, bli.line_type, d.amount_cents, d.status as deposit_status
@@ -1473,7 +1487,7 @@ describe("DFG Portal API", () => {
              join app_public.bills b on b.id = bli.bill_id
              join app_public.lesson_deposits d on d.lesson_id = bli.lesson_id
             where bli.lesson_id = $1`,
-          [booking.id],
+          [confirmed.rows[0].lesson_id],
         ),
       );
       expect(obligation.rows).toEqual([
@@ -1482,7 +1496,7 @@ describe("DFG Portal API", () => {
           status: "issued",
           total_cents: 12000,
           line_type: "single_booking",
-          amount_cents: 4000,
+          amount_cents: 2000,
           deposit_status: "held",
         },
       ]);
@@ -1938,16 +1952,16 @@ describe("DFG Portal API", () => {
         const paymentId: string = payment.rows[0].id;
 
         const lists = [
-          "/api/family/billing",
-          "/api/family/billing/bills",
-          "/api/family/billing/payments",
-          "/api/family/billing/credits",
+          "/api/my-bills",
+          "/api/my-bills/bills",
+          "/api/my-bills/payments",
+          "/api/my-bills/credits",
         ];
         const records = [
-          `/api/family/billing/bills/${billId}`,
-          `/api/family/billing/bills/${billId}/pdf`,
-          `/api/family/billing/payments/${paymentId}`,
-          `/api/family/billing/payments/${paymentId}/receipt`,
+          `/api/my-bills/bills/${billId}`,
+          `/api/my-bills/bills/${billId}/pdf`,
+          `/api/my-bills/payments/${paymentId}`,
+          `/api/my-bills/payments/${paymentId}/receipt`,
         ];
         const statuses = (paths: ReadonlyArray<string>, cookie?: string) =>
           Effect.forEach(paths, (path) =>
@@ -1960,14 +1974,14 @@ describe("DFG Portal API", () => {
         expect(yield* statuses(records, otherPayer.cookie)).toEqual(
           records.map((path) => [path, 404]),
         );
-        const otherBills = yield* reqEffect("GET", "/api/family/billing/bills", {
+        const otherBills = yield* reqEffect("GET", "/api/my-bills/bills", {
           cookie: otherPayer.cookie,
         }).pipe(Effect.flatMap(resJson));
         expect(otherBills).toEqual([]);
 
         // The payer reads every one of the same URLs, so the refusals above come from access rules.
         expect(yield* statuses(all, payer.cookie)).toEqual(all.map((path) => [path, 200]));
-        const payerBills = yield* reqEffect("GET", "/api/family/billing/bills", {
+        const payerBills = yield* reqEffect("GET", "/api/my-bills/bills", {
           cookie: payer.cookie,
         }).pipe(Effect.flatMap(resJson));
         expect(payerBills.map((row: { id: string }) => row.id)).toEqual([billId]);

@@ -37,6 +37,25 @@ const SubscriptionEvent = S.Struct({
   data: S.Struct({ object: StripeSubscription }),
 });
 
+// The Checkout events the webhook applies to bookings: a paid session confirms its hold, and an
+// expired one releases it. Sessions without a booking_hold_id (subscriptions) are only recorded.
+const CheckoutEventType = S.Literals(["checkout.session.completed", "checkout.session.expired"]);
+
+const CheckoutEvent = S.Struct({
+  id: S.String,
+  type: CheckoutEventType,
+  data: S.Struct({
+    object: S.Struct({
+      id: S.String,
+      // Only a booking deposit's session needs these; a subscription's session is only recorded.
+      payment_status: S.optional(S.String),
+      payment_intent: S.optional(S.NullOr(S.String)),
+      metadata: S.optional(S.NullOr(S.Record(S.String, S.String))),
+    }),
+  }),
+});
+type CheckoutEvent = typeof CheckoutEvent.Type;
+
 // Every event has an id and a type. The type decides whether the full event is decoded.
 const Envelope = S.Struct({ id: S.String, type: S.String });
 
@@ -147,26 +166,24 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
       }
       const item = object.items.data[0];
       // One row built from the subscription's values, selected only while the payer's user exists.
-      const written = yield* owner.all(
-        SubscriptionWrittenRow,
-        (k) => {
-          const source = k
-            .selectNoFrom((eb) => [
-          eb.val(payerId).as("payer_id"),
-          eb.val(object.customer).as("stripe_customer_id"),
-          eb.val(object.id).as("stripe_subscription_id"),
-          eb.val(object.status).as("status"),
-          eb.val(item.price.id).as("price_id"),
-          eb.val(item.price.metadata.plan ?? null).as("plan"),
-          eb.val(new Date(item.current_period_end * 1000)).as("current_period_end"),
-          eb.val(object.cancel_at_period_end).as("cancel_at_period_end"),
-          eb.val(new Date(event.created * 1000)).as("stripe_event_created"),
-        ])
-        .where((eb) =>
-          eb.exists(eb.selectFrom("app_public.users").select("id").where("id", "=", payerId)),
-        );
+      const written = yield* owner.all(SubscriptionWrittenRow, (k) => {
+        const source = k
+          .selectNoFrom((eb) => [
+            eb.val(payerId).as("payer_id"),
+            eb.val(object.customer).as("stripe_customer_id"),
+            eb.val(object.id).as("stripe_subscription_id"),
+            eb.val(object.status).as("status"),
+            eb.val(item.price.id).as("price_id"),
+            eb.val(item.price.metadata.plan ?? null).as("plan"),
+            eb.val(new Date(item.current_period_end * 1000)).as("current_period_end"),
+            eb.val(object.cancel_at_period_end).as("cancel_at_period_end"),
+            eb.val(new Date(event.created * 1000)).as("stripe_event_created"),
+          ])
+          .where((eb) =>
+            eb.exists(eb.selectFrom("app_public.users").select("id").where("id", "=", payerId)),
+          );
         return k
-            .insertInto("app_public.subscriptions")
+          .insertInto("app_public.subscriptions")
           .columns([
             "payer_id",
             "stripe_customer_id",
@@ -200,15 +217,13 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
               ),
           )
           .returning("id");
-        },
-      );
+      });
       if (written.length > 0) {
         return;
       }
       // No row was written: either the payer has no user, or the stored row is newer than this event.
-      const payer = yield* owner.all(
-        SubscriptionPayerRow,
-        (k) => k.selectFrom("app_public.users").select("id").where("id", "=", payerId),
+      const payer = yield* owner.all(SubscriptionPayerRow, (k) =>
+        k.selectFrom("app_public.users").select("id").where("id", "=", payerId),
       );
       if (payer.length === 0) {
         return yield* Effect.logWarning("Stripe subscription payer has no user; not written", {
@@ -221,6 +236,44 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
         event: event.id,
         subscription: object.id,
       });
+    });
+
+    /**
+     * A paid deposit turns its hold into a lesson; an expired session releases the hold. Both are
+     * idempotent: a hold that is already gone changes nothing.
+     */
+    const applyBookingCheckout = Effect.fnUntraced(function* (event: CheckoutEvent) {
+      const session = event.data.object;
+      const holdId = session.metadata?.booking_hold_id;
+      if (holdId === undefined) return;
+      if (event.type === "checkout.session.expired") {
+        yield* owner.exec((k) => k.deleteFrom("app_public.booking_holds").where("id", "=", holdId));
+        return;
+      }
+      if (session.payment_status !== "paid" || session.payment_intent == null) {
+        return yield* Effect.logWarning("Stripe deposit session completed unpaid; hold kept", {
+          event: event.id,
+          session: session.id,
+        });
+      }
+      const paymentIntent = session.payment_intent;
+      const confirmed = yield* owner.one(ConfirmedHoldRow, (k) =>
+        k.selectNoFrom((eb) =>
+          eb
+            .fn<string | null>("app_private.confirm_booking_hold", [
+              eb.val(holdId),
+              eb.val(paymentIntent),
+            ])
+            .as("lesson_id"),
+        ),
+      );
+      if (confirmed.lesson_id === null) {
+        yield* Effect.logWarning("Stripe deposit paid for a hold that is gone", {
+          event: event.id,
+          hold: holdId,
+          payment_intent: paymentIntent,
+        });
+      }
     });
 
     return {
@@ -250,16 +303,18 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
               ),
             )
           : Option.none();
+        const checkout = S.is(CheckoutEventType)(envelope.type)
+          ? Option.some(
+              yield* S.decodeEffect(S.fromJsonString(CheckoutEvent))(text).pipe(
+                Effect.mapError(() => malformed("Stripe checkout event does not match")),
+              ),
+            )
+          : Option.none();
 
         const alreadyRecorded = yield* inOwnerTransaction(
           Effect.map(
-            owner.all(
-              SubscriptionEventIdRow,
-              (k) =>
-                k
-                  .selectFrom("app_private.stripe_events")
-                  .select("id")
-                  .where("id", "=", envelope.id),
+            owner.all(SubscriptionEventIdRow, (k) =>
+              k.selectFrom("app_private.stripe_events").select("id").where("id", "=", envelope.id),
             ),
             (rows) => rows.length > 0,
           ),
@@ -282,14 +337,12 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
           Effect.gen(function* () {
             // The insert is the authority for concurrent deliveries of one id: only one of them
             // gets a row back.
-            const recorded = yield* owner.all(
-              SubscriptionWrittenRow,
-              (k) =>
-                k
-                  .insertInto("app_private.stripe_events")
-                  .values({ id: envelope.id, type: envelope.type })
-                  .onConflict((oc) => oc.column("id").doNothing())
-                  .returning("id"),
+            const recorded = yield* owner.all(SubscriptionWrittenRow, (k) =>
+              k
+                .insertInto("app_private.stripe_events")
+                .values({ id: envelope.id, type: envelope.type })
+                .onConflict((oc) => oc.column("id").doNothing())
+                .returning("id"),
             );
             if (recorded.length === 0) {
               yield* Effect.logInfo("Stripe event already applied", { event: envelope.id });
@@ -297,6 +350,9 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
             }
             if (Option.isSome(write)) {
               yield* applySubscription(write.value);
+            }
+            if (Option.isSome(checkout)) {
+              yield* applyBookingCheckout(checkout.value);
             }
           }),
         );
@@ -308,6 +364,8 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
 }
 
 const SubscriptionWrittenRow = Schema.Struct({ id: Schema.String });
+
+const ConfirmedHoldRow = Schema.Struct({ lesson_id: Schema.NullOr(Schema.String) });
 
 const SubscriptionPayerRow = Schema.Struct({ id: Schema.String });
 

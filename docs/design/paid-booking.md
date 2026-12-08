@@ -1,0 +1,87 @@
+# Paid booking and invoices
+
+A person books a lesson from the teacher's open times, pays a $20 deposit through Stripe, and gets the lesson on the calendar. When the lesson is complete, the payer gets an invoice they can pay online. The design is a self-hosted alternative to a scheduling service such as Calendly.
+
+## Who books
+
+Anyone with an account books at `/book-lesson`. A visitor with no account signs in with Google on the booking page, which creates a free user (role empty; see the free-members design in the task store). The booking page asks who the lesson is for: the signed-in person, or a child, whom a parent can add inline with the existing family code. The lesson belongs to the student. The payer pays.
+
+A confirmed paid booking admits a free user as a student through `app_private.admit_user`, the same admit step that setting a lesson rate uses.
+
+## Price
+
+- A rate is a student's price for one place (`app_public.student_rates`, one row per student and location type) and its base length.
+- The person chooses 30, 45, 60 or 90 minutes. The lesson price is the rate's price per minute times the chosen length.
+- A person with no rate for a place gets the studio default rate for that place from admin settings. The first booking copies it into their own pay-per-lesson rate, which staff can change later.
+- The booking page offers only the places that have a rate for the student (their own or the studio default).
+
+## Mileage
+
+A home visit (`in_person_teacher_travels`) adds mileage:
+
+    mileage = max(0, round-trip miles − free radius miles) × rate per mile
+
+- The home base address, the free radius and the rate per mile are admin settings (`app_private.admin_settings`). The home base is a fact of one deployment and never appears in the repository.
+- A student's home address is entered by the family or by staff. The app sends the address text, with no name or email, to OpenRouteService once when it is saved, and stores the driving miles from the home base. Staff can correct the stored miles.
+- A booking copies the mileage onto the lesson. A later address change does not change booked lessons or their bills.
+- Mileage applies to every billing model: a monthly-plan student pays it on the completion invoice.
+
+How it is stored and computed:
+
+- The three settings are one `mileage_settings` object in `app_private.admin_settings` (`home_base_address`, `free_radius_miles`, `rate_per_mile_cents`), edited on the admin settings page. An empty home base turns mileage off: addresses stay `pending`.
+- `app_public.home_addresses` holds one row per student: the address, `round_trip_miles` (set by the job), `miles_override` (staff) and `miles_status` (`pending`, `ready`, `failed`). Row-level security admits the student, a parent in the student's family, and staff. The visitor can write only `address`; staff set the override through `app_public.set_home_address_miles`. A changed address clears the computed miles and the override.
+- A row trigger queues `home_addresses__miles` when an address is inserted or changed. Saving a new home base address queues `home_addresses__miles_all`, which queues one `home_addresses__miles` job per stored address.
+- The job geocodes the home base and the address (`/geocode/search`), asks for the driving route (`/v2/directions/driving-car`), and stores twice the one-way miles, to a tenth of a mile. An address OpenRouteService cannot find becomes `failed`. A transport error or an unexpected status fails the job, and graphile-worker retries it.
+- The API key is `OPENROUTESERVICE_API_KEY`, read on each call. Without it the job fails with a "not configured" error and the address stays `pending`.
+- `shared/mileage.ts` holds the charge: `mileageCents` works in whole tenths of a mile and rounds the cents half up; `effectiveMiles` picks the override over the computed miles. A booking uses these.
+
+## Deposit
+
+- A pay-per-lesson (`single_booking`) booking takes a flat $20 deposit (`bookingDepositCents` in `shared/pricing.ts`), whatever the lesson total. Any part of the deposit that the bill does not use becomes credit.
+- Account credit pays the deposit first. When the credit covers it, the booking is confirmed with no payment page. Otherwise Stripe Checkout charges the difference.
+- The deposit takes only payment methods that settle at once (card, Cash App Pay), because the hold below must end in a known state.
+- A monthly-plan (`monthly_prepaid`) booking takes no deposit and books the lesson at once. When the lesson is longer than the plan's length, the extra minutes, at the prorated rate, go on the completion invoice.
+
+### The hold
+
+A booking that needs a deposit writes a row in `app_public.booking_holds`, not a lesson. No lesson list, bill or calendar event shows an unpaid booking. The hold keeps its slot for 31 minutes; the service then creates a Checkout Session that expires at the same time (Stripe's shortest is 30 minutes from creation) and carries the hold id in its metadata.
+
+- `app_public.booking_slot_is_free` checks a slot against scheduled lessons and live holds of every student. It takes a transaction-scoped advisory lock first, so two bookings of one slot run one after the other and the second sees the first. A database constraint cannot do this job: staff may book overlapping lessons, and older data may hold overlaps.
+- Available slots subtract `app_public.booked_times` (scheduled lessons and live holds) as well as calendar events, because a hold has no event and a new lesson's event is written by a job after commit.
+- `checkout.session.completed` with `payment_status=paid` calls `app_private.confirm_booking_hold`: it removes the hold and writes the scheduled lesson, its held deposit (with the Stripe payment intent) and its bill, in one transaction. A job then writes the calendar event. The lesson is written even when staff booked the same time during the hold, because the payer has paid for it.
+- `checkout.session.expired` removes the hold. A hold past `expires_at` frees its slot at once, whether or not the event has arrived.
+- A payment for a hold that is already gone (a redelivered event) changes nothing.
+
+No Stripe, OpenRouteService or Google Calendar call runs inside a visitor transaction. The service creates the Checkout Session after the hold commits, and removes the hold when Stripe refuses the session.
+
+## Cancel and reschedule
+
+| Who and when | Deposit | Rest of lesson |
+| --- | --- | --- |
+| Student, 24 h or more before | Becomes account credit | Nothing owed |
+| Student, less than 24 h before | Teacher keeps it | Forgiven |
+| Student reschedules, 24 h or more before | Moves to the new time | — |
+| Student reschedules, less than 24 h before | Late-cancel rule; the new time takes a new deposit | — |
+| Staff cancel | Staff choose each time: refund to card, or credit | Nothing owed |
+
+A refund to card uses the Stripe Refunds API on the deposit's payment.
+
+## Bill and invoice
+
+A single-booking lesson's bill is created when staff mark the lesson complete, not at booking:
+
+- pay-per-lesson: lesson price + mileage − deposit;
+- monthly plan: extra minutes + mileage, when either is above zero.
+
+Creating the bill queues an invoice email to the payer. Its link signs the payer in once and opens their bill on the "My bills" page, which serves every payer (parent or adult student).
+
+## Paying a bill
+
+- A Pay button opens Stripe Checkout in payment mode for an amount the payer chooses, from half the open balance up to the whole balance. Card, Cash App Pay and US bank account are offered. A bank payment settles days later, through `checkout.session.async_payment_succeeded` or `checkout.session.async_payment_failed`.
+- The webhook records each settled payment once, in the ledger, through `BillingLedger.recordPayment`.
+- The studio absorbs the Stripe fee. Card surcharges are banned on debit cards and banned or limited in some US states, and the Checkout page cannot tell a debit card from a credit card before it charges.
+- The bill page also shows the studio's Venmo, Zelle and PayPal handles (admin settings) and asks the payer to put the bill number in the note. Staff record those payments by hand.
+
+## Reminders
+
+A worker job emails a reminder every 7 days for each issued bill with an open balance, until it is paid or voided. Each email is a row in `app_public.bill_notifications`.

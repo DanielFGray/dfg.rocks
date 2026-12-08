@@ -70,6 +70,13 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
 
       const isParent = userResult?.role === "parent";
 
+      const payerRelation = profile
+        ? yield* visitor.one(PayerRelationRow, (k) =>
+            k.selectNoFrom(() => [sql<string>`app_public.payer_relation()`.as("relation")]),
+          )
+        : null;
+      const isPayer = payerRelation?.relation === "self" || payerRelation?.relation === "billing_contact";
+
       const familyStudents =
         isParent && profile
           ? yield* visitor.all(
@@ -133,6 +140,7 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
           onSome: (p) => needsOnboarding(p),
         }),
         isParent,
+        isPayer,
         familyStudents: familyStudents.map((s) => ({
           id: s.id,
           username: s.username,
@@ -323,6 +331,8 @@ const FamilyStudentRow = S.Struct({
   is_verified: S.Boolean,
   email: S.NullOr(S.String),
 });
+
+const PayerRelationRow = S.Struct({ relation: S.String });
 
 const ActiveStudentIdRow = S.Struct({
   active_student_id: S.NullOr(S.String),
