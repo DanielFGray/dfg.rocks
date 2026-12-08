@@ -313,9 +313,10 @@ export const BillingModel = S.Literals(["single_booking", "monthly_prepaid"]);
 
 export type BillingModel = S.Schema.Type<typeof BillingModel>;
 
+/** What a student's cancel does to the deposit: it becomes account credit, or the teacher keeps it. */
 export const DepositPolicyOutcome = S.Union([
   S.Literal("none"),
-  S.Literal("refunded"),
+  S.Literal("credited"),
   S.Literal("captured"),
 ]);
 

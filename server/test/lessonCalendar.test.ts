@@ -84,7 +84,9 @@ it.layer(services)("lesson calendar queue", (test) => {
           }),
           update: service.updateLesson(fixture.lesson.id, { scheduledAt: fixture.nextTime }),
           delete: service.deleteLesson(fixture.lesson.id),
-          cancel: service.cancelLesson(fixture.lesson.id, null),
+          cancel: service
+            .cancelLesson(fixture.lesson.id, { reason: null, deposit: null })
+            .pipe(Effect.map((cancelled) => cancelled.lesson)),
           "cancel-own": service.cancelMyLesson({
             studentId: fixture.studentId,
             lessonId: fixture.lesson.id,

@@ -22,7 +22,7 @@ describe("lesson cancellation policy", () => {
       billing_model: "single_booking",
       hours_until_lesson: 24,
       is_late: false,
-      deposit_outcome: "refunded",
+      deposit_outcome: "credited",
       fee_outcome: "none",
       amount_cents: 3000,
     });

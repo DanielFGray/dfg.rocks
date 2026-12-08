@@ -1584,6 +1584,322 @@ describe("DFG Portal API", () => {
     }),
   );
 
+  describe("cancel and reschedule move the deposit (docs/design/paid-booking.md)", () => {
+    const hour = 3_600_000;
+    // Each test books its own times, far apart, because a slot is free of every student's lessons.
+    const at = (daysAhead: number, hoursAhead = 0) =>
+      new Date(Math.floor(Date.now() / hour) * hour + daysAhead * 24 * hour + hoursAhead * hour);
+
+    /**
+     * A pay-per-lesson student with a paid deposit: the hold is confirmed the way the Stripe
+     * webhook confirms it, so the lesson, the deposit and the bill exist as they do after payment.
+     */
+    const paidLesson = (name: string, scheduledAt: Date) =>
+      Effect.gen(function* () {
+        const username = `test_${name}`;
+        const created = yield* Effect.tryPromise(() =>
+          testDb.query(
+            `select id from app_private.really_create_user($1::citext, $2, null, true, $3::citext, $4)`,
+            [username, username, `${username}@test.com`, "password123"],
+          ),
+        );
+        const student: string = created.rows[0].id;
+        const rate = yield* reqEffect("POST", "/api/admin/student-rates", {
+          cookie: adminCookie,
+          body: {
+            student_id: student,
+            rate_cents: 9000,
+            lesson_duration_minutes: 60,
+            location_type: "studio",
+            billing_model: "single_booking",
+          },
+        });
+        expect(rate.status).toBe(200);
+        const login = yield* reqEffect("POST", "/api/login", {
+          body: { id: username, password: "password123" },
+        });
+        const cookie = getCookie(login)!;
+        const paymentIntent = `pi_${name}`;
+        const hold = yield* Effect.tryPromise(() =>
+          testDb.query(
+            `insert into app_public.booking_holds
+               (student_id, booked_by, scheduled_at, duration_minutes, location_type, deposit_cents, expires_at)
+             values ($1, $1, $2, 60, 'studio', 2000, now() + interval '31 minutes')
+             returning id`,
+            [student, scheduledAt],
+          ),
+        );
+        const confirmed = yield* Effect.tryPromise(() =>
+          testDb.query(`select app_private.confirm_booking_hold($1, $2) as lesson_id`, [
+            hold.rows[0].id,
+            paymentIntent,
+          ]),
+        );
+        return { student, cookie, paymentIntent, lessonId: confirmed.rows[0].lesson_id as string };
+      });
+
+    const rows = (text: string, values: unknown[]) =>
+      Effect.tryPromise(() => testDb.query(text, values)).pipe(Effect.map((result) => result.rows));
+
+    /** The lesson, its deposit and its bill, and the credit the payer holds. */
+    const state = (lessonId: string, student: string) =>
+      Effect.gen(function* () {
+        const [lesson] = yield* rows(
+          `select l.status, l.scheduled_at,
+                  d.status as deposit_status, d.refund_method, d.stripe_refund_id,
+                  (select count(*)::int from app_public.lesson_deposits where lesson_id = l.id) as deposits,
+                  (select b.status from app_public.bill_line_items bli
+                     join app_public.bills b on b.id = bli.bill_id
+                    where bli.lesson_id = l.id) as bill_status
+             from app_public.lessons l
+             join app_public.lesson_deposits d on d.lesson_id = l.id
+            where l.id = $1`,
+          [lessonId],
+        );
+        const credits = yield* rows(
+          `select amount_cents from app_public.credits where payer_id = $1 order by created_at`,
+          [student],
+        );
+        return { lesson, credits: credits.map((credit) => credit.amount_cents as number) };
+      });
+
+    it.effect(
+      "a student who cancels 24 h or more ahead gets the deposit back as account credit",
+      Effect.fnUntraced(function* () {
+        const paid = yield* paidLesson("cancel_early", at(5, 10));
+        const cancel = yield* reqEffect("POST", `/api/my-lessons/${paid.lessonId}/cancel`, {
+          cookie: paid.cookie,
+          body: {},
+        });
+        expect(cancel.status).toBe(200);
+        const after = yield* state(paid.lessonId, paid.student);
+        expect(after.lesson).toMatchObject({
+          status: "cancelled",
+          deposit_status: "refunded",
+          refund_method: "credit",
+          stripe_refund_id: null,
+          bill_status: "cancelled",
+        });
+        expect(after.credits).toEqual([2000]);
+      }),
+    );
+
+    it.effect(
+      "a student who cancels less than 24 h ahead leaves the deposit with the teacher and owes nothing more",
+      Effect.fnUntraced(function* () {
+        const paid = yield* paidLesson("cancel_late", at(0, 4));
+        const cancel = yield* reqEffect("POST", `/api/my-lessons/${paid.lessonId}/cancel`, {
+          cookie: paid.cookie,
+          body: {},
+        });
+        expect(cancel.status).toBe(200);
+        const after = yield* state(paid.lessonId, paid.student);
+        expect(after.lesson).toMatchObject({
+          status: "cancelled",
+          deposit_status: "captured",
+          refund_method: null,
+          bill_status: "cancelled",
+        });
+        expect(after.credits).toEqual([]);
+      }),
+    );
+
+    it.effect(
+      "a student who reschedules 24 h or more ahead keeps the same deposit, with no new payment",
+      Effect.fnUntraced(function* () {
+        const paid = yield* paidLesson("move_early", at(6, 10));
+        const before = yield* rows(
+          `select id from app_public.lesson_deposits where lesson_id = $1`,
+          [paid.lessonId],
+        );
+        const target = at(7, 14);
+        const move = yield* reqEffect("POST", `/api/my-lessons/${paid.lessonId}/reschedule`, {
+          cookie: paid.cookie,
+          body: { scheduled_at: target.toISOString() },
+        });
+        expect(move.status).toBe(200);
+        const after = yield* state(paid.lessonId, paid.student);
+        expect(after.lesson).toMatchObject({
+          status: "scheduled",
+          deposit_status: "held",
+          deposits: 1,
+          bill_status: "issued",
+        });
+        expect(after.lesson.scheduled_at.toISOString()).toBe(target.toISOString());
+        expect(
+          yield* rows(`select id from app_public.lesson_deposits where lesson_id = $1`, [
+            paid.lessonId,
+          ]),
+        ).toEqual(before);
+        expect(after.credits).toEqual([]);
+      }),
+    );
+
+    it.effect(
+      "a student cannot reschedule less than 24 h ahead: the late-cancel rule applies and no deposit is taken",
+      Effect.fnUntraced(function* () {
+        const paid = yield* paidLesson("move_late", at(0, 5));
+        const move = yield* reqEffect("POST", `/api/my-lessons/${paid.lessonId}/reschedule`, {
+          cookie: paid.cookie,
+          body: { scheduled_at: at(8, 10).toISOString() },
+        });
+        expect(move.status).toBe(409);
+        const after = yield* state(paid.lessonId, paid.student);
+        expect(after.lesson).toMatchObject({ status: "scheduled", deposit_status: "held" });
+        // Cancelling instead applies the late-cancel rule: the teacher keeps the deposit.
+        const cancel = yield* reqEffect("POST", `/api/my-lessons/${paid.lessonId}/cancel`, {
+          cookie: paid.cookie,
+          body: {},
+        });
+        expect(cancel.status).toBe(200);
+        expect((yield* state(paid.lessonId, paid.student)).lesson.deposit_status).toBe("captured");
+      }),
+    );
+
+    it.effect(
+      "staff must choose how a cancelled lesson's deposit returns, and a card refund asks Stripe",
+      Effect.fnUntraced(function* () {
+        const paid = yield* paidLesson("staff_card", at(9, 10));
+        const noChoice = yield* reqEffect("POST", `/api/admin/lessons/${paid.lessonId}/cancel`, {
+          cookie: adminCookie,
+          body: {},
+        });
+        expect(noChoice.status).toBe(400);
+        expect((yield* state(paid.lessonId, paid.student)).lesson.status).toBe("scheduled");
+
+        const offer = yield* reqEffect("GET", `/api/admin/lessons/${paid.lessonId}/deposit`, {
+          cookie: adminCookie,
+        });
+        expect(yield* resJson(offer)).toEqual({
+          deposit: { amount_cents: 2000, paid_by_card: true },
+        });
+
+        const cancel = yield* reqEffect("POST", `/api/admin/lessons/${paid.lessonId}/cancel`, {
+          cookie: adminCookie,
+          body: { deposit: "card" },
+        });
+        expect(cancel.status).toBe(200);
+        const after = yield* state(paid.lessonId, paid.student);
+        // The stored id is what the faked Stripe answered for this payment intent.
+        expect(after.lesson).toMatchObject({
+          status: "cancelled",
+          deposit_status: "refunded",
+          refund_method: "card",
+          stripe_refund_id: `re_fake_${paid.paymentIntent}`,
+          bill_status: "cancelled",
+        });
+        expect(after.credits).toEqual([]);
+      }),
+    );
+
+    it.effect(
+      "staff can return the deposit as account credit instead",
+      Effect.fnUntraced(function* () {
+        const paid = yield* paidLesson("staff_credit", at(10, 10));
+        const cancel = yield* reqEffect("POST", `/api/admin/lessons/${paid.lessonId}/cancel`, {
+          cookie: adminCookie,
+          body: { deposit: "credit" },
+        });
+        expect(cancel.status).toBe(200);
+        const after = yield* state(paid.lessonId, paid.student);
+        expect(after.lesson).toMatchObject({
+          status: "cancelled",
+          deposit_status: "refunded",
+          refund_method: "credit",
+          stripe_refund_id: null,
+          bill_status: "cancelled",
+        });
+        expect(after.credits).toEqual([2000]);
+      }),
+    );
+
+    it.effect(
+      "cancelling again finishes a card refund that Stripe never confirmed",
+      Effect.fnUntraced(function* () {
+        const paid = yield* paidLesson("staff_retry", at(11, 10));
+        // The state a cancel leaves when Stripe fails after the commit.
+        yield* rows(
+          `update app_public.lesson_deposits
+              set status = 'refunded', refund_method = 'card' where lesson_id = $1
+           returning id`,
+          [paid.lessonId],
+        );
+        yield* rows(
+          `update app_public.lessons set status = 'cancelled' where id = $1 returning id`,
+          [paid.lessonId],
+        );
+        const retry = yield* reqEffect("POST", `/api/admin/lessons/${paid.lessonId}/cancel`, {
+          cookie: adminCookie,
+          body: { deposit: "card" },
+        });
+        expect(retry.status).toBe(200);
+        expect((yield* state(paid.lessonId, paid.student)).lesson.stripe_refund_id).toBe(
+          `re_fake_${paid.paymentIntent}`,
+        );
+        const again = yield* reqEffect("POST", `/api/admin/lessons/${paid.lessonId}/cancel`, {
+          cookie: adminCookie,
+          body: { deposit: "card" },
+        });
+        expect(again.status).toBe(409);
+      }),
+    );
+
+    it.effect(
+      "staff cannot delete a lesson that holds a deposit",
+      Effect.fnUntraced(function* () {
+        const paid = yield* paidLesson("staff_delete", at(12, 10));
+        const remove = yield* reqEffect("DELETE", `/api/admin/lessons/${paid.lessonId}`, {
+          cookie: adminCookie,
+        });
+        expect(remove.status).toBe(409);
+        expect((yield* state(paid.lessonId, paid.student)).lesson.deposit_status).toBe("held");
+      }),
+    );
+
+    it.effect(
+      "a reschedule and a staff booking refuse a time under a live hold, and a lesson may move within its own time",
+      Effect.fnUntraced(function* () {
+        const paid = yield* paidLesson("slots", at(13, 10));
+        const other = yield* paidLesson("slots_holder", at(13, 15));
+        yield* rows(
+          `insert into app_public.booking_holds
+             (student_id, booked_by, scheduled_at, duration_minutes, location_type, deposit_cents, expires_at)
+           values ($1, $1, $2, 60, 'studio', 2000, now() + interval '31 minutes') returning id`,
+          [other.student, at(14, 10)],
+        );
+
+        const ontoHold = yield* reqEffect("POST", `/api/my-lessons/${paid.lessonId}/reschedule`, {
+          cookie: paid.cookie,
+          body: { scheduled_at: at(14, 10).toISOString() },
+        });
+        expect(ontoHold.status).toBe(409);
+
+        const staffOntoHold = yield* reqEffect("POST", "/api/admin/lessons", {
+          cookie: adminCookie,
+          body: {
+            student_id: paid.student,
+            scheduled_at: at(14, 10).toISOString(),
+            duration_minutes: 60,
+            location_type: "studio",
+          },
+        });
+        expect(staffOntoHold.status).toBe(400);
+
+        const ontoLesson = yield* reqEffect("POST", `/api/my-lessons/${paid.lessonId}/reschedule`, {
+          cookie: paid.cookie,
+          body: { scheduled_at: at(13, 15).toISOString() },
+        });
+        expect(ontoLesson.status).toBe(409);
+
+        const shifted = yield* reqEffect("POST", `/api/my-lessons/${paid.lessonId}/reschedule`, {
+          cookie: paid.cookie,
+          body: { scheduled_at: new Date(at(13, 10).getTime() + 30 * 60_000).toISOString() },
+        });
+        expect(shifted.status).toBe(200);
+      }),
+    );
+  });
+
   it.effect(
     "a removal that leaves a student without a parent billing contact answers 409 with the SQL message",
     Effect.fnUntraced(function* () {

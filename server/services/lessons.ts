@@ -177,6 +177,73 @@ const BookingRateRow = Schema.Struct({ billing_model: BillingModel });
 
 const SlotFreeRow = Schema.Struct({ free: Schema.Boolean });
 
+/** A deposit that `app_public.settle_lesson_deposit` just settled. */
+const SettledDepositRow = Schema.Struct({
+  deposit_id: Schema.String,
+  amount_cents: Schema.Finite,
+  stripe_payment_intent_id: Schema.NullOr(Schema.String),
+});
+
+/** A deposit that staff refunds to the card: Stripe still has to be asked for the money. */
+export type CardRefund = {
+  readonly depositId: string;
+  readonly paymentIntentId: string;
+  readonly amountCents: number;
+};
+
+/** How staff return a held deposit when they cancel a lesson. */
+export type StaffDepositOutcome = "card" | "credit";
+
+const HeldDepositRow = Schema.Struct({
+  id: Schema.String,
+  amount_cents: Schema.Finite,
+  stripe_payment_intent_id: Schema.NullOr(Schema.String),
+});
+
+const PendingRefundRow = Schema.Struct({
+  id: Schema.String,
+  amount_cents: Schema.Finite,
+  stripe_payment_intent_id: Schema.NullOr(Schema.String),
+});
+
+const ScheduleRow = Schema.Struct({
+  scheduled_at: Schema.Date,
+  duration_minutes: Schema.Finite,
+});
+
+/**
+ * Whether a slot is free of scheduled lessons and live holds, under the booking lock. The lesson
+ * being moved (if any) does not count against its own new time.
+ */
+const slotIsFree = (start: Date, minutes: number, exceptLessonId: string | null) =>
+  visitor
+    .one(SlotFreeRow, (k) =>
+      k.selectNoFrom((eb) =>
+        eb
+          .fn<boolean>("app_public.slot_is_free_except", [
+            eb.val(start),
+            eb.val(minutes),
+            eb.val(exceptLessonId),
+          ])
+          .as("free"),
+      ),
+    )
+    .pipe(Effect.map((row) => row.free));
+
+/** Settles the lesson's held deposit as `outcome`; none when the lesson holds no deposit. */
+const settleDeposit = (lessonId: string, outcome: "credit" | "card" | "kept") =>
+  visitor.maybe(SettledDepositRow, (k) =>
+    k
+      .selectFrom(
+        sql<{
+          deposit_id: string;
+          amount_cents: number;
+          stripe_payment_intent_id: string | null;
+        }>`app_public.settle_lesson_deposit(${lessonId}, ${outcome})`.as("settled"),
+      )
+      .selectAll(),
+  );
+
 const BookingHoldRow = Schema.Struct({
   id: Schema.String,
   deposit_cents: Schema.Finite,
@@ -200,6 +267,9 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         locationType: LocationType;
         gcalEventId: string | null;
       }) {
+        if (!(yield* slotIsFree(values.scheduledAt, values.durationMinutes, null))) {
+          return yield* new Denied({ message: "That time is taken by a lesson or a held booking" });
+        }
         const created = yield* visitor.one(LessonRow, (k) =>
           k
             .insertInto("app_public.lessons")
@@ -235,6 +305,26 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         if (updates.locationType !== undefined) {
           lessonUpdates.location_type = updates.locationType;
         }
+        if (updates.scheduledAt !== undefined || updates.durationMinutes !== undefined) {
+          const current = yield* visitor.maybe(ScheduleRow, (k) =>
+            k
+              .selectFrom("app_public.lessons")
+              .select(["scheduled_at", "duration_minutes"])
+              .where("id", "=", id),
+          );
+          if (Option.isSome(current)) {
+            const free = yield* slotIsFree(
+              updates.scheduledAt ?? current.value.scheduled_at,
+              updates.durationMinutes ?? current.value.duration_minutes,
+              id,
+            );
+            if (!free) {
+              return yield* new Denied({
+                message: "That time is taken by a lesson or a held booking",
+              });
+            }
+          }
+        }
         const row = yield* visitor.maybe(LessonRow, (k) =>
           k
             .updateTable("app_public.lessons")
@@ -246,6 +336,20 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
       }),
 
       deleteLesson: Effect.fn("deleteLesson")(function* (id: string) {
+        // Deleting a lesson deletes its deposit row, so a held deposit would vanish with its money.
+        const held = yield* visitor.maybe(IdRow, (k) =>
+          k
+            .selectFrom("app_public.lesson_deposits")
+            .select("id")
+            .where("lesson_id", "=", id)
+            .where("status", "=", "held"),
+        );
+        if (Option.isSome(held)) {
+          return yield* new Conflict({
+            message: "Cancel the lesson to return its deposit before you delete it",
+            reason: "related_data",
+          });
+        }
         // Deleting a lesson keeps its bill line (lesson_id becomes null), so
         // cancel the open bill while the line still names the lesson.
         yield* visitor.exec((k) => settleSingleBookingCancellation(k, id));
@@ -260,7 +364,36 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         return yield* Effect.fromOption(row, () => new NotFound({ message: "Lesson not found" }));
       }),
 
-      cancelLesson: Effect.fn("cancelLesson")(function* (id: string, reason: string | null) {
+      /**
+       * The deposit a staff cancel has to return, if any: what the cancel dialog offers a choice
+       * for. A held deposit is settled by `cancelLesson`; `refundOwed` is a card refund that an
+       * earlier cancel committed but Stripe never confirmed.
+       */
+      lessonDeposit: Effect.fn("lessonDeposit")(function* (lessonId: string) {
+        const held = yield* visitor.maybe(HeldDepositRow, (k) =>
+          k
+            .selectFrom("app_public.lesson_deposits")
+            .select(["id", "amount_cents", "stripe_payment_intent_id"])
+            .where("lesson_id", "=", lessonId)
+            .where("status", "=", "held"),
+        );
+        return Option.map(held, (deposit) => ({
+          amount_cents: deposit.amount_cents,
+          paid_by_card: deposit.stripe_payment_intent_id !== null,
+        }));
+      }),
+
+      /**
+       * Cancels a lesson for staff and settles its held deposit as `deposit`: refund to the card or
+       * account credit. A lesson with a held deposit needs the choice. A card refund is committed
+       * here as "refunded, Stripe not yet asked" and returned as `refund`: the caller asks Stripe
+       * after this transaction commits, then stores the answer with `recordCardRefund`. Cancelling
+       * a lesson again while its card refund is still owed returns that refund to retry.
+       */
+      cancelLesson: Effect.fn("cancelLesson")(function* (
+        id: string,
+        options: { reason: string | null; deposit: StaffDepositOutcome | null },
+      ) {
         const now = new Date();
         const existing = yield* visitor.maybe(LessonLockRow, (k) =>
           k
@@ -273,32 +406,99 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
           existing,
           () => new NotFound({ message: "Lesson not found" }),
         );
+        if (lock.status === "cancelled") {
+          const owed = yield* visitor.maybe(PendingRefundRow, (k) =>
+            k
+              .selectFrom("app_public.lesson_deposits")
+              .select(["id", "amount_cents", "stripe_payment_intent_id"])
+              .where("lesson_id", "=", lock.id)
+              .where("status", "=", "refunded")
+              .where("refund_method", "=", "card")
+              .where("stripe_refund_id", "is", null),
+          );
+          if (Option.isSome(owed) && owed.value.stripe_payment_intent_id !== null) {
+            const lesson = yield* visitor.one(LessonRow, (k) =>
+              k.selectFrom("app_public.lessons").select(lessonColumns).where("id", "=", lock.id),
+            );
+            return {
+              lesson,
+              refund: {
+                depositId: owed.value.id,
+                paymentIntentId: owed.value.stripe_payment_intent_id,
+                amountCents: owed.value.amount_cents,
+              } satisfies CardRefund,
+            };
+          }
+        }
         if (lock.status !== "scheduled") {
           return yield* new Conflict({
             message: "Only scheduled lessons can be cancelled",
             reason: "related_data",
           });
         }
-        yield* visitor.exec((k) =>
+        const held = yield* visitor.maybe(HeldDepositRow, (k) =>
           k
-            .updateTable("app_public.lesson_deposits")
-            .set({ status: "refunded" })
+            .selectFrom("app_public.lesson_deposits")
+            .select(["id", "amount_cents", "stripe_payment_intent_id"])
             .where("lesson_id", "=", lock.id)
             .where("status", "=", "held"),
         );
+        if (Option.isSome(held) && options.deposit === null) {
+          return yield* new Denied({
+            message: "Choose whether to refund the deposit to the card or give account credit",
+          });
+        }
+        if (
+          Option.isSome(held) &&
+          options.deposit === "card" &&
+          held.value.stripe_payment_intent_id === null
+        ) {
+          return yield* new Conflict({
+            message: "This deposit was not paid through Stripe, so give account credit instead",
+            reason: "related_data",
+          });
+        }
+        const settled = Option.isSome(held)
+          ? yield* settleDeposit(lock.id, options.deposit === "card" ? "card" : "credit")
+          : Option.none();
         yield* visitor.exec((k) => settleSingleBookingCancellation(k, lock.id));
-        return yield* visitor.one(LessonRow, (k) =>
+        const lesson = yield* visitor.one(LessonRow, (k) =>
           k
             .updateTable("app_public.lessons")
             .set({
               status: "cancelled",
-              cancellation_reason: reason ?? "admin",
+              cancellation_reason: options.reason ?? "admin",
               cancelled_at: now,
               cancellation_fee_cents: 0,
               remainder_due_cents: 0,
             })
             .where("id", "=", lock.id)
             .returning(lessonColumns),
+        );
+        const refund =
+          Option.isSome(settled) &&
+          options.deposit === "card" &&
+          settled.value.stripe_payment_intent_id !== null
+            ? ({
+                depositId: settled.value.deposit_id,
+                paymentIntentId: settled.value.stripe_payment_intent_id,
+                amountCents: settled.value.amount_cents,
+              } satisfies CardRefund)
+            : null;
+        return { lesson, refund };
+      }),
+
+      /** Stores the Stripe refund that returned a deposit to the card. */
+      recordCardRefund: Effect.fn("recordCardRefund")(function* (
+        depositId: string,
+        stripeRefundId: string,
+      ) {
+        yield* visitor.exec((k) =>
+          k
+            .updateTable("app_public.lesson_deposits")
+            .set({ stripe_refund_id: stripeRefundId })
+            .where("id", "=", depositId)
+            .where("refund_method", "=", "card"),
         );
       }),
 
@@ -653,7 +853,9 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
             .select(["l.id", "l.scheduled_at", "l.status", "sr.rate_cents", "sr.billing_model"])
             .where("l.id", "=", values.lessonId)
             .where("l.student_id", "=", values.studentId)
-            .forUpdate(),
+            // Locks the lesson only: a student cannot update a rate row, and FOR UPDATE on it
+            // would hide the whole row from them under row security.
+            .forUpdate("l"),
         );
         const lesson = yield* Effect.fromOption(
           row,
@@ -688,23 +890,16 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
           settings,
           now,
         });
-        if (heldDeposit && policy.deposit_outcome !== "none") {
-          const depositOutcome = policy.deposit_outcome;
-          yield* visitor.exec((k) =>
-            k
-              .updateTable("app_public.lesson_deposits")
-              .set({ status: depositOutcome })
-              .where("id", "=", heldDeposit.id),
-          );
-          if (lesson.billing_model === "single_booking") {
-            yield* visitor.exec((k) =>
-              settleSingleBookingCancellation(
-                k,
-                lesson.id,
-                depositOutcome === "captured" ? heldDeposit.amount_cents : 0,
-              ),
+        if (lesson.billing_model === "single_booking") {
+          // A student's deposit becomes credit 24 h or more ahead; later, the teacher keeps it.
+          // Either way the rest of the lesson is not owed, so its bill is cancelled.
+          if (heldDeposit) {
+            yield* settleDeposit(
+              lesson.id,
+              policy.deposit_outcome === "captured" ? "kept" : "credit",
             );
           }
+          yield* visitor.exec((k) => settleSingleBookingCancellation(k, lesson.id));
         }
         return yield* visitor.one(LessonRow, (k) =>
           k
@@ -747,19 +942,6 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
             reason: "related_data",
           });
         }
-        if (
-          yield* lessonPolicy.hasScheduledOverlap({
-            lessonId: values.lessonId,
-            scheduledAt: values.scheduledAt,
-            durationMinutes: found.duration_minutes,
-          })
-        ) {
-          return yield* new Conflict({
-            message: "The new lesson time overlaps another lesson",
-            reason: "related_data",
-          });
-        }
-
         const oldStart = found.scheduled_at;
 
         const settings = yield* lessonPolicy.getSettings();
@@ -774,7 +956,9 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
             .select(["l.id", "l.scheduled_at", "l.status", "sr.rate_cents", "sr.billing_model"])
             .where("l.id", "=", values.lessonId)
             .where("l.student_id", "=", values.studentId)
-            .forUpdate(),
+            // Locks the lesson only: a student cannot update a rate row, and FOR UPDATE on it
+            // would hide the whole row from them under row security.
+            .forUpdate("l"),
         );
         if (row.status !== "scheduled" || row.scheduled_at.getTime() !== oldStart.getTime()) {
           return yield* new Conflict({
@@ -800,22 +984,23 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
             settings,
             now,
           });
-          if (heldDeposit && policy.deposit_outcome !== "none") {
-            const depositOutcome = policy.deposit_outcome;
-            yield* visitor.exec((k) =>
-              k
-                .updateTable("app_public.lesson_deposits")
-                .set({ status: depositOutcome })
-                .where("id", "=", heldDeposit.id),
-            );
+          // Inside the cancellation window a reschedule is a late cancel: the teacher keeps the
+          // deposit and the new time takes a new one. A new deposit is a payment, which a
+          // reschedule does not collect, so the student cancels and books the new time instead.
+          if (policy.deposit_outcome === "captured") {
+            return yield* new Conflict({
+              message:
+                "This lesson is inside the cancellation window, so it cannot be moved. Cancel it (the teacher keeps the deposit) and book a new time.",
+              reason: "related_data",
+            });
           }
-          yield* visitor.exec((k) =>
-            k.insertInto("app_public.lesson_deposits").values({
-              lesson_id: row.id,
-              amount_cents: bookingDepositCents,
-              status: "held",
-            }),
-          );
+          // Otherwise the held deposit stays with this lesson, which keeps its id: it moves with it.
+        }
+        if (!(yield* slotIsFree(values.scheduledAt, found.duration_minutes, row.id))) {
+          return yield* new Conflict({
+            message: "The new lesson time overlaps another lesson or a held booking",
+            reason: "related_data",
+          });
         }
         return yield* visitor.one(LessonRow, (k) =>
           k

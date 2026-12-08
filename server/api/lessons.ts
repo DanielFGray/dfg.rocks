@@ -220,12 +220,34 @@ export const LessonsAdminApiGroupLive = HttpApiBuilder.group(Contract, "lessonsA
       "cancelLesson",
       Effect.fnUntraced(function* ({ params, payload }) {
         const auth = yield* CurrentSession;
-        const lesson = yield* Lessons.use((lessonService) =>
-          lessonService
-            .cancelLesson(params.id, payload.reason ?? null)
-            .pipe(withAuthContext(auth.session.id)),
+        const lessons = yield* Lessons;
+        const cancelled = yield* lessons
+          .cancelLesson(params.id, {
+            reason: payload.reason ?? null,
+            deposit: payload.deposit ?? null,
+          })
+          .pipe(withAuthContext(auth.session.id));
+        if (cancelled.refund !== null) {
+          // The cancel has committed with the deposit marked refunded; Stripe is called outside the
+          // visitor transaction. If Stripe fails, the lesson stays cancelled and cancelling it
+          // again retries the refund (Stripe's idempotency key makes a retry safe).
+          const refund = cancelled.refund;
+          const refundId = yield* Stripe.use((stripe) => stripe.refundDeposit(refund));
+          yield* lessons
+            .recordCardRefund(refund.depositId, refundId)
+            .pipe(withAuthContext(auth.session.id));
+        }
+        return serializeLesson(cancelled.lesson);
+      }),
+    )
+    .handle(
+      "lessonDeposit",
+      Effect.fnUntraced(function* ({ params }) {
+        const auth = yield* CurrentSession;
+        const deposit = yield* Lessons.use((lessonService) =>
+          lessonService.lessonDeposit(params.id).pipe(withAuthContext(auth.session.id)),
         );
-        return serializeLesson(lesson);
+        return { deposit: Option.getOrNull(deposit) };
       }),
     )
     .handle(

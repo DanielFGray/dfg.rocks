@@ -519,10 +519,18 @@ export interface AppPublicLessonDeposits {
   id: Generated<string>;
   lesson_id: string;
   /**
+   * Where a refunded deposit went: credit (account credit for the payer) or card (a Stripe refund). Null for a deposit that is held or captured.
+   */
+  refund_method: string | null;
+  /**
    * Lifecycle: held -> refunded | captured.
    */
   status: Generated<AppPublicDepositStatus>;
   stripe_payment_intent_id: string | null;
+  /**
+   * The Stripe refund that returned a card refund. Null until Stripe answers, so a refunded deposit with refund_method card and no refund id still owes the card its money.
+   */
+  stripe_refund_id: string | null;
   updated_at: Generated<Timestamp>;
 }
 

@@ -13,19 +13,12 @@ export const singleBookingObligation = (db: Kysely<DB>, lessonId: string) =>
   );
 
 /**
- * Cancels a lesson's open single-booking bill. A captured deposit becomes a
- * credit for the payer.
+ * Cancels a lesson's open single-booking bill, so nothing more is owed for it. What happens to the
+ * deposit is `app_public.settle_lesson_deposit`'s job.
  */
-export const settleSingleBookingCancellation = (
-  db: Kysely<DB>,
-  lessonId: string,
-  capturedDepositCents = 0,
-) =>
+export const settleSingleBookingCancellation = (db: Kysely<DB>, lessonId: string) =>
   db.selectNoFrom((eb) =>
     eb
-      .fn<unknown>("app_public.settle_single_booking_cancellation", [
-        eb.val(lessonId),
-        eb.val(capturedDepositCents),
-      ])
+      .fn<unknown>("app_public.settle_single_booking_cancellation", [eb.val(lessonId)])
       .as("settled"),
   );

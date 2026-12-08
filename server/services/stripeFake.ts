@@ -8,7 +8,8 @@ import { planPrices } from "../../shared/pricing.js";
  * Stands in for Stripe in E2E runs, which start with NODE_ENV=test. It answers the calls the app
  * makes with the shapes Stripe returns, and sends no request off the test server. Checkout answers
  * with the success URL it was given, and the portal with its return URL marked `portal=opened`, so a
- * browser test can see which page the app asked for and that the app followed it.
+ * browser test can see which page the app asked for and that the app followed it. A refund answers
+ * with an id made from its payment intent, so a test can tell that the app asked Stripe for it.
  */
 
 // The sold plans' prices, from shared/pricing.ts, under the ids the testing API's subscriptions use.
@@ -48,6 +49,14 @@ export const stripeFakeHttp = Layer.succeed(
       const opened = new URL(returnUrl);
       opened.searchParams.set("portal", "opened");
       return Effect.succeed(json(200, { url: opened.toString() }));
+    }
+    if (request.method === "POST" && url.pathname === "/v1/refunds") {
+      const paymentIntent = formFields(request).get("payment_intent");
+      return Effect.succeed(
+        paymentIntent === null
+          ? json(400, { error: { message: "payment_intent is required" } })
+          : json(200, { id: `re_fake_${paymentIntent}`, status: "succeeded" }),
+      );
     }
     if (request.method === "GET" && url.pathname === "/v1/prices") {
       const lookupKeys = url.searchParams.getAll("lookup_keys[]");

@@ -4,7 +4,7 @@ import * as S from "effect/Schema";
 import { useState } from "react";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { requireAdmin } from "../../lib/adminRoute.js";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { api } from "../../lib/api.js";
@@ -19,6 +19,10 @@ import type { NoteEditorState, NoteFormValues } from "../../components/lessons/N
 import { EditLessonModal } from "../../components/lessons/EditLessonModal.js";
 import { NewLessonModal } from "../../components/lessons/NewLessonModal.js";
 import { LessonCard } from "../../components/lessons/LessonCard.js";
+import {
+  CancelDepositChoice,
+  type DepositChoice,
+} from "../../components/lessons/CancelDepositChoice.js";
 import { runServerEffect } from "../../lib/serverEffect.js";
 import { People } from "../../../server/services/people.js";
 import { Lessons } from "../../../server/services/lessons.js";
@@ -94,6 +98,7 @@ function LessonsPage() {
 
   const [formOpen, setFormOpen] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<Lesson | null>(null);
+  const [depositChoice, setDepositChoice] = useState<DepositChoice | null>(null);
   const [editTarget, setEditTarget] = useState<Lesson | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Lesson | null>(null);
   const [noteState, setNoteState] = useState<NoteEditorState>(null);
@@ -131,9 +136,23 @@ function LessonsPage() {
     },
   });
 
+  // The held deposit the cancel returns, which staff refund to the card or give back as credit.
+  const depositQuery = useQuery({
+    queryKey: ["admin", "lesson-deposit", cancelTarget?.id],
+    queryFn: () =>
+      Effect.runPromise(api.lessonsAdmin.lessonDeposit({ params: { id: cancelTarget?.id ?? "" } })),
+    enabled: cancelTarget !== null,
+  });
+  const heldDeposit = depositQuery.data?.deposit ?? null;
+
   const cancelLessonMutation = useMutation({
-    mutationFn: (id: string) =>
-      Effect.runPromise(api.lessonsAdmin.cancelLesson({ params: { id }, payload: {} })),
+    mutationFn: ({ id, deposit }: { id: string; deposit: DepositChoice | null }) =>
+      Effect.runPromise(
+        api.lessonsAdmin.cancelLesson({
+          params: { id },
+          payload: deposit === null ? {} : { deposit },
+        }),
+      ),
     onSettled: () => {
       void router.invalidate();
     },
@@ -302,13 +321,30 @@ function LessonsPage() {
         }
         confirmLabel="Cancel Lesson"
         variant="danger"
+        confirmDisabled={depositQuery.isPending || (heldDeposit !== null && depositChoice === null)}
         onConfirm={async () => {
           if (!cancelTarget) return;
-          await cancelLessonMutation.mutateAsync(cancelTarget.id);
+          await cancelLessonMutation.mutateAsync({
+            id: cancelTarget.id,
+            deposit: heldDeposit === null ? null : depositChoice,
+          });
           setCancelTarget(null);
+          setDepositChoice(null);
         }}
-        onCancel={() => setCancelTarget(null)}
-      />
+        onCancel={() => {
+          setCancelTarget(null);
+          setDepositChoice(null);
+        }}
+      >
+        {heldDeposit === null ? null : (
+          <CancelDepositChoice
+            amountCents={heldDeposit.amount_cents}
+            paidByCard={heldDeposit.paid_by_card}
+            value={depositChoice}
+            onChange={setDepositChoice}
+          />
+        )}
+      </ConfirmDialog>
 
       {/* ---- Edit Lesson Modal ---- */}
       {editTarget ? (

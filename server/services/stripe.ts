@@ -45,6 +45,9 @@ export const stripeApiVersion = "2026-10-28.endive";
 // Stripe's response carries many more fields; only the hosted page's address is used.
 const HostedPage = S.Struct({ url: S.String });
 
+// The Refund object (docs.stripe.com/api/refunds/object): only its id is stored.
+const StripeRefund = S.Struct({ id: S.String });
+
 // The Price objects of a list call for API version 2026-10-28.endive (docs.stripe.com/api/prices/object).
 // `unit_amount` is null for a tiered price, which this app does not sell, so a null amount is refused
 // rather than shown. `lookup_key` is null for a price nobody named.
@@ -134,24 +137,37 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
       Option.none<{ readonly prices: ReadonlyArray<ResolvedPrice>; readonly expiresAt: number }>(),
     );
 
-    const postForHostedPage = Effect.fnUntraced(function* (
+    // A form-encoded POST whose answer is decoded with `schema`. `headers` adds request headers,
+    // such as an idempotency key. Any failure is a 502: the caller cannot tell what Stripe did.
+    const postForm = Effect.fnUntraced(function* <A, I>(
       key: Redacted.Redacted,
       path: string,
       fields: ReadonlyArray<readonly [string, string]>,
+      schema: S.Codec<A, I>,
+      headers: Readonly<Record<string, string>> = {},
     ) {
       return yield* HttpClientRequest.post(`${stripeApi}${path}`).pipe(
         HttpClientRequest.bearerToken(key),
         HttpClientRequest.setHeader("Stripe-Version", stripeApiVersion),
+        HttpClientRequest.setHeaders(headers),
         HttpClientRequest.bodyUrlParams(fields),
         client.execute,
-        Effect.flatMap(HttpClientResponse.schemaBodyJson(HostedPage)),
-        Effect.map((page) => page.url),
+        Effect.flatMap(HttpClientResponse.schemaBodyJson(schema)),
         Effect.catch((error) =>
           Effect.logWarning("Stripe request failed", { path, error: error.message }).pipe(
             Effect.andThen(Effect.fail(new BadGateway({ message: "Stripe did not answer" }))),
           ),
         ),
       );
+    });
+
+    const postForHostedPage = Effect.fnUntraced(function* (
+      key: Redacted.Redacted,
+      path: string,
+      fields: ReadonlyArray<readonly [string, string]>,
+    ) {
+      const page = yield* postForm(key, path, fields, HostedPage);
+      return page.url;
     });
 
     // One list call for every sold plan: the active prices whose lookup keys are the plan names.
@@ -451,6 +467,31 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
           ["success_url", `${root}/my-lessons?booked=1`],
           ["cancel_url", `${root}/book-lesson`],
         ]);
+      }),
+
+      /**
+       * Refunds a deposit to the card that paid it, and returns the Stripe refund's id. The
+       * idempotency key is the deposit's id, so a retry after a lost answer asks for the same refund
+       * and never a second one. Call it outside the visitor transaction.
+       */
+      refundDeposit: Effect.fn("refundDeposit")(function* (values: {
+        depositId: string;
+        paymentIntentId: string;
+        amountCents: number;
+      }) {
+        const key = yield* secretKey;
+        const refund = yield* postForm(
+          key,
+          "/refunds",
+          [
+            ["payment_intent", values.paymentIntentId],
+            ["amount", String(values.amountCents)],
+            ["metadata[lesson_deposit_id]", values.depositId],
+          ],
+          StripeRefund,
+          { "Idempotency-Key": `lesson-deposit-refund-${values.depositId}` },
+        );
+        return refund.id;
       }),
 
       /**
