@@ -2553,4 +2553,33 @@ describe("DFG Portal API", () => {
       expect(yield* resJson(byOther)).toEqual([]);
     }),
   );
+
+  it.effect("a focus report records on a live session and answers success after sign-out", () =>
+    Effect.gen(function* () {
+      yield* Effect.tryPromise(() =>
+        testDb.query(
+          `select app_private.really_create_user('focus_reporter', 'Focus Reporter', null, true, 'focus_reporter@test.com', 'focus_reporter123')`,
+        ),
+      );
+      const login = yield* reqEffect("POST", "/api/login", {
+        body: { id: "focus_reporter", password: "focus_reporter123" },
+      });
+      expect(login.status).toBe(200);
+      const cookie = getCookie(login)!;
+      const tab = crypto.randomUUID();
+      const report = (focused: boolean, cookie?: string) =>
+        reqEffect("POST", "/api/push/focus", { body: { tab, focused }, cookie });
+
+      expect((yield* report(true, cookie)).status).toBe(200);
+      const focused = yield* Effect.tryPromise(() =>
+        testDb.query(`select 1 from app_private.sessions where focused_tab = $1`, [tab]),
+      );
+      expect(focused.rowCount).toBe(1);
+
+      // A closing tab's last report can arrive after its session ended.
+      yield* reqEffect("POST", "/api/logout", { cookie });
+      expect((yield* report(false, cookie)).status).toBe(200);
+      expect((yield* report(false)).status).toBe(200);
+    }),
+  );
 });

@@ -33,20 +33,22 @@ export const pushGroup = HttpApiGroup.make("push")
   .add(
     HttpApiEndpoint.get("pushKey", "/push/key", {
       success: S.Struct({ publicKey: S.String }),
-    }),
+    }).middleware(Session),
   )
   .add(
     HttpApiEndpoint.put("savePushSubscription", "/push/subscription", {
       payload: PushSubscriptionJson,
       success: SuccessResponse,
-    }),
+    }).middleware(Session),
   )
   .add(
     HttpApiEndpoint.post("deletePushSubscription", "/push/subscription/delete", {
       payload: S.Struct({ endpoint: S.String }),
       success: SuccessResponse,
-    }),
+    }).middleware(Session),
   )
+  // Takes no Session guard: focus is kept on the session, so a report that arrives after sign-out
+  // (a closing tab's last report, another tab of the ended session) has nothing to record.
   .add(
     HttpApiEndpoint.post("reportFocus", "/push/focus", {
       payload: TabFocus,
@@ -54,5 +56,4 @@ export const pushGroup = HttpApiGroup.make("push")
     }),
   )
   .middleware(Csrf)
-  .middleware(Session)
   .prefix("/api");

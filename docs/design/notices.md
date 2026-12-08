@@ -48,7 +48,7 @@ Push reaches a phone or a closed browser with no app of our own: the browser ven
 
 ### Focus
 
-A notice pushes at once unless the user has a focused tab. The service worker cannot skip a push it received: Safari revokes push permission after a few pushes that show no notification, and Chrome subscribes only with `userVisibleOnly`. So each tab reports focus (`reportTabFocus` in `app/lib/push.ts`, `POST /api/push/focus`) and the server decides before it posts. A focused tab sets `app_private.sessions.focused_tab` and a `focused_until` lease of 90 seconds, renewed every minute while it keeps focus. Losing focus clears it only when that tab holds it, so a late report from a tab left behind does not clear the tab the user moved to. A tab that closes without a word stops counting when its lease ends; until then, at most 90 seconds, a message is not pushed, and the email still follows.
+A notice pushes at once unless the user has a focused tab. The service worker cannot skip a push it received: Safari revokes push permission after a few pushes that show no notification, and Chrome subscribes only with `userVisibleOnly`. So each tab reports focus (`reportTabFocus` in `app/lib/push.ts`, `POST /api/push/focus`) and the server decides before it posts. A focused tab sets `app_private.sessions.focused_tab` and a `focused_until` lease of 90 seconds, renewed every minute while it keeps focus. Losing focus clears it only when that tab holds it, so a late report from a tab left behind does not clear the tab the user moved to. A tab that closes without a word stops counting when its lease ends; until then, at most 90 seconds, a message is not pushed, and the email still follows. The focus endpoint takes no session guard: focus lives on the session, so a report without a live session (a tab's last report after sign-out) records nothing and still succeeds.
 
 ### Message push
 
@@ -56,4 +56,10 @@ A notice pushes at once unless the user has a focused tab. The service worker ca
 
 ### Not yet proven
 
-The worker tests decrypt each captured push with the test device's keys. A manual run in Playwright's full Chromium (a persistent profile: Chrome refuses push in incognito, and the headless shell refuses notification permission) got as far as this: the banner's Turn on subscribed the browser, the server stored the subscription, and Google's push service accepted a signed, encrypted push with 201. That browser has no connection to Google's push service, so it showed nothing. A notification has not yet been seen on a real device.
+The worker tests decrypt each captured push with the test device's keys. A manual run in Playwright's full Chromium, with a persistent profile (Chrome refuses push in incognito, and the headless shell refuses notification permission), proved these steps:
+
+- The banner's Turn on subscribes the browser, and the server stores the subscription.
+- A message sent through the API runs `messages__push`, and Google's push service accepts the server's request.
+- The service worker shows a push that DevTools delivers to it (`ServiceWorker.deliverPushMessage`), and shows a default notice for a payload that is not JSON.
+
+The push that Google accepted did not reach that browser within 30 seconds; the cause is unknown. A notification has not yet been seen on a real device.

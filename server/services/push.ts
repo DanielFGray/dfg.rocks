@@ -256,8 +256,8 @@ type Target = typeof Target.Type;
 /**
  * The push services of the browsers the site supports, from each vendor's notes on which hosts a
  * sender must reach: Apple (*.push.apple.com), Google (fcm.googleapis.com), Mozilla
- * (push.services.mozilla.com) and Microsoft (*.notify.windows.com). Chromium builds other than
- * Google Chrome subscribe at Google's jmt17.google.com, which accepts the same requests. The server
+ * (push.services.mozilla.com) and Microsoft (*.notify.windows.com). An open-source Chromium build
+ * was seen to subscribe at Google's jmt17.google.com, which accepted the same requests. The server
  * posts only to these, so a subscription cannot make it send a request anywhere else.
  */
 const pushServiceHosts = [
