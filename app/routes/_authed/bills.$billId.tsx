@@ -1,12 +1,12 @@
 import { Effect } from "effect";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "../../../../lib/api.js";
-import { useAuth } from "../../../../lib/hooks/useAuth.js";
-import { Main } from "../../../../components/ui/Container.js";
-import { Card } from "../../../../components/ui/Card.js";
-import { Button } from "../../../../components/ui/Button.js";
-import { Tabs, TabList, Tab, TabPanel } from "../../../../components/ui/Tabs.js";
+import { api } from "../../lib/api.js";
+import { useAuth } from "../../lib/hooks/useAuth.js";
+import { Main } from "../../components/ui/Container.js";
+import { Card } from "../../components/ui/Card.js";
+import { Button } from "../../components/ui/Button.js";
+import { Tabs, TabList, Tab, TabPanel } from "../../components/ui/Tabs.js";
 import { useState } from "react";
 import {
   formatCents,
@@ -14,11 +14,11 @@ import {
   dateTimeLabel,
   billStatusBadge,
   statusLabel,
-} from "../../../../components/billing/helpers.js";
-import { Table, TableHead, TableFoot, Tr, Th, Td } from "../../../../components/ui/Table.js";
+} from "../../components/billing/helpers.js";
+import { Table, TableHead, TableFoot, Tr, Th, Td } from "../../components/ui/Table.js";
 
-export const Route = createFileRoute("/_authed/family/billing/bills/$billId")({
-  head: () => ({ meta: [{ title: "Bill Detail | DFG Portal" }] }),
+export const Route = createFileRoute("/_authed/bills/$billId")({
+  head: () => ({ meta: [{ title: "Bill | DFG Portal" }] }),
   component: BillDetailPage,
   pendingComponent: () => <Main className="text-muted">Loading...</Main>,
 });
@@ -29,8 +29,8 @@ function BillDetailPage() {
   const [tab, setTab] = useState<string | number>("lineItems");
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ["family", "billing", "bill", billId],
-    queryFn: () => Effect.runPromise(api.familyBilling.billDetail({ params: { id: billId } })),
+    queryKey: ["my-bills", "bill", billId],
+    queryFn: () => Effect.runPromise(api.myBills.billDetail({ params: { id: billId } })),
     enabled: !!user && user.role !== "admin",
   });
 
@@ -62,10 +62,10 @@ function BillDetailPage() {
     <Main>
       <div className="mb-6">
         <Link
-          to="/family/billing"
+          to="/bills"
           className="text-sm text-muted hover:text-accent dark:hover:text-accent"
         >
-          &larr; Back to billing
+          &larr; Back to my bills
         </Link>
       </div>
 
@@ -77,7 +77,7 @@ function BillDetailPage() {
           <div className="flex flex-wrap items-center gap-3">
             <span className={billStatusBadge(bill.status)}>{statusLabel(bill.status)}</span>
             <a
-              href={`/api/family/billing/bills/${billId}/pdf`}
+              href={`/api/my-bills/bills/${billId}/pdf`}
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -88,6 +88,11 @@ function BillDetailPage() {
           </div>
         </div>
       </div>
+
+      {/*
+        Payment goes here: the Pay button, and the studio's Venmo, Zelle and PayPal handles with the
+        bill number to put in the note (docs/design/paid-booking.md, "Paying a bill").
+      */}
 
       <div className="mb-6 grid gap-4 sm:grid-cols-4">
         <Card>

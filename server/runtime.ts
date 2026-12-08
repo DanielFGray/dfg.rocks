@@ -59,7 +59,7 @@ import { BillsAdminApiGroupLive } from "./api/bills.js";
 import { PaymentsAdminApiGroupLive } from "./api/payments.js";
 import { CreditsAdminApiGroupLive } from "./api/credits.js";
 import { BillingRatesAdminApiGroupLive } from "./api/billingRates.js";
-import { FamilyBillingApiGroupLive } from "./api/familyBilling.js";
+import { MyBillsApiGroupLive } from "./api/myBills.js";
 import { SubscriptionsApiGroupLive } from "./api/subscriptions.js";
 import { HealthApiGroupLive } from "./api/health.js";
 import { PublicApiGroupLive } from "./api/public.js";
@@ -71,7 +71,7 @@ import { Worker } from "../worker/worker.js";
 import type { InProcessApi } from "./inProcessApi.js";
 import { BillingLedger } from "./services/billingLedger.js";
 import { Files } from "./services/files.js";
-import { FamilyBilling } from "./services/familyBilling.js";
+import { MyBills } from "./services/myBills.js";
 import { Stripe } from "./services/stripe.js";
 import { StripeWebhook } from "./services/stripeWebhook.js";
 import { GoogleCalendar } from "./services/googleCalendar.js";
@@ -163,7 +163,7 @@ const servicesLayer = Layer.mergeAll(
   RecurringSchedule.layer,
   LessonPolicy.layer,
   Auth.layer,
-  FamilyBilling.layer,
+  MyBills.layer,
   stripeLayer,
   StripeWebhook.layer,
   Pdf.layer,
@@ -232,7 +232,7 @@ const GroupHandlersLive = Layer.mergeAll(
   PaymentsAdminApiGroupLive,
   CreditsAdminApiGroupLive,
   BillingRatesAdminApiGroupLive,
-  FamilyBillingApiGroupLive,
+  MyBillsApiGroupLive,
   SubscriptionsApiGroupLive,
 );
 

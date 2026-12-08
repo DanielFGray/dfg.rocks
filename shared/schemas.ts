@@ -640,7 +640,7 @@ export const Payment = S.Struct({
 export type Payment = S.Schema.Type<typeof Payment>;
 
 // Family-facing billing views deliberately exclude internal notes and actor IDs.
-export const FamilyBill = S.Struct({
+export const MyBill = S.Struct({
   id: S.String,
   payer_id: S.String,
   bill_number: S.Finite,
@@ -659,9 +659,9 @@ export const FamilyBill = S.Struct({
   cancelled_at: S.NullOr(S.DateFromString),
   voided_at: S.NullOr(S.DateFromString),
 });
-export type FamilyBill = S.Schema.Type<typeof FamilyBill>;
+export type MyBill = S.Schema.Type<typeof MyBill>;
 
-export const FamilyPayment = S.Struct({
+export const MyPayment = S.Struct({
   id: S.String,
   payer_id: S.String,
   payment_number: S.Finite,
@@ -672,7 +672,7 @@ export const FamilyPayment = S.Struct({
   created_at: S.DateFromString,
   updated_at: S.DateFromString,
 });
-export type FamilyPayment = S.Schema.Type<typeof FamilyPayment>;
+export type MyPayment = S.Schema.Type<typeof MyPayment>;
 
 export const Credit = S.Struct({
   id: S.String,
@@ -700,7 +700,7 @@ export const AdminCredit = S.Struct({
 });
 export type AdminCredit = S.Schema.Type<typeof AdminCredit>;
 
-export const FamilyBillDetailResponse = S.Struct({
+export const MyBillDetailResponse = S.Struct({
   id: S.String,
   payer_id: S.String,
   bill_number: S.Finite,
@@ -749,10 +749,10 @@ export const FamilyBillDetailResponse = S.Struct({
     }),
   ),
 });
-export type FamilyBillDetailResponse = S.Schema.Type<typeof FamilyBillDetailResponse>;
+export type MyBillDetailResponse = S.Schema.Type<typeof MyBillDetailResponse>;
 
-export const FamilyPaymentDetail = S.Struct({
-  ...FamilyPayment.fields,
+export const MyPaymentDetail = S.Struct({
+  ...MyPayment.fields,
   allocations: S.Array(
     S.Struct({
       id: S.String,
@@ -763,7 +763,7 @@ export const FamilyPaymentDetail = S.Struct({
     }),
   ),
 });
-export type FamilyPaymentDetail = S.Schema.Type<typeof FamilyPaymentDetail>;
+export type MyPaymentDetail = S.Schema.Type<typeof MyPaymentDetail>;
 
 export const BillDetailResponse = S.Struct({
   id: S.String,
@@ -843,7 +843,7 @@ export const PaymentDetail = S.Struct({
 
 export type PaymentDetail = S.Schema.Type<typeof PaymentDetail>;
 
-export const FamilyBillingBalance = S.Struct({
+export const MyBillsBalance = S.Struct({
   outstanding_cents: S.Finite,
   credit_balance_cents: S.Finite,
   available_credit_cents: S.Finite,
@@ -852,18 +852,18 @@ export const FamilyBillingBalance = S.Struct({
   net_due_cents: S.Finite,
 });
 
-export type FamilyBillingBalance = S.Schema.Type<typeof FamilyBillingBalance>;
+export type MyBillsBalance = S.Schema.Type<typeof MyBillsBalance>;
 
 // Covers every payer ledger that RLS shows the current user.
-export const FamilyBillingOverview = S.Struct({
-  balance: FamilyBillingBalance,
-  open_bills: S.Array(FamilyBill),
-  overdue_bills: S.Array(FamilyBill),
-  recent_payments: S.Array(FamilyPayment),
+export const MyBillsOverview = S.Struct({
+  balance: MyBillsBalance,
+  open_bills: S.Array(MyBill),
+  overdue_bills: S.Array(MyBill),
+  recent_payments: S.Array(MyPayment),
   credits: S.Array(Credit),
 });
 
-export type FamilyBillingOverview = S.Schema.Type<typeof FamilyBillingOverview>;
+export type MyBillsOverview = S.Schema.Type<typeof MyBillsOverview>;
 
 export const PayerBillingSummary = S.Struct({
   payer_id: S.String,
@@ -891,8 +891,8 @@ export const PayerBillingDetail = S.Struct({
   payer_id: S.String,
   payer_name: S.String,
   balance: PayerBillingBalance,
-  bills: S.Array(FamilyBill),
-  payments: S.Array(FamilyPayment),
+  bills: S.Array(MyBill),
+  payments: S.Array(MyPayment),
   credits: S.Array(Credit),
 });
 

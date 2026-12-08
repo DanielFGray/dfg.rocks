@@ -22,6 +22,7 @@ const navItems: Array<{
   staffOnly?: boolean;
   nonAdminOnly?: boolean;
   parentOnly?: boolean;
+  payerOnly?: boolean;
 }> = [
   { to: "/dashboard", id: "nav-dashboard", label: "Dashboard" },
   { to: "/lessons", id: "nav-lessons", label: "Lessons", adminOnly: true },
@@ -44,6 +45,7 @@ const navItems: Array<{
     label: "Submissions",
     adminOnly: true,
   },
+  { to: "/bills", id: "nav-my-bills", label: "My bills", payerOnly: true },
   { to: "/family", id: "nav-family", label: "Family", parentOnly: true },
   { to: "/settings", id: "nav-settings", label: "Settings" },
 ];
@@ -54,7 +56,7 @@ export function PortalNav() {
   const [menuOpen, setMenuOpen] = useState(false);
   // Scrolling down hides the nav; scrolling up or moving to another page shows it.
   const [scrolledAway, setScrolledAway] = useState(false);
-  const { isAdmin, isStaff, user, isParent, familyStudents, activeStudentId } = useAuth();
+  const { isAdmin, isStaff, user, isParent, isPayer, familyStudents, activeStudentId } = useAuth();
   const switchStudent = useSwitchActiveStudent();
   const navigate = useNavigate();
   const router = useRouter();
@@ -76,7 +78,8 @@ export function PortalNav() {
       (it.adminOnly ? isAdmin : true) &&
       (it.staffOnly ? isStaff : true) &&
       (it.nonAdminOnly ? !isAdmin : true) &&
-      (it.parentOnly ? isParent : true),
+      (it.parentOnly ? isParent : true) &&
+      (it.payerOnly ? isPayer && !isStaff : true),
   );
 
   const studentOptions = familyStudents.map((s) => ({

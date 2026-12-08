@@ -1,15 +1,15 @@
 import { Effect } from "effect";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "../../../../lib/api.js";
-import { useAuth } from "../../../../lib/hooks/useAuth.js";
-import { Main } from "../../../../components/ui/Container.js";
-import { Card } from "../../../../components/ui/Card.js";
-import { Button } from "../../../../components/ui/Button.js";
-import { formatCents, dateLabel, dateTimeLabel } from "../../../../components/billing/helpers.js";
-import { Table, TableHead, Tr, Th, Td } from "../../../../components/ui/Table.js";
+import { api } from "../../lib/api.js";
+import { useAuth } from "../../lib/hooks/useAuth.js";
+import { Main } from "../../components/ui/Container.js";
+import { Card } from "../../components/ui/Card.js";
+import { Button } from "../../components/ui/Button.js";
+import { formatCents, dateLabel, dateTimeLabel } from "../../components/billing/helpers.js";
+import { Table, TableHead, Tr, Th, Td } from "../../components/ui/Table.js";
 
-export const Route = createFileRoute("/_authed/family/billing/payments/$paymentId")({
+export const Route = createFileRoute("/_authed/bills/payments/$paymentId")({
   head: () => ({ meta: [{ title: "Payment Receipt | DFG Portal" }] }),
   component: PaymentDetailPage,
   pendingComponent: () => <Main className="text-muted">Loading...</Main>,
@@ -20,9 +20,9 @@ function PaymentDetailPage() {
   const { user } = useAuth();
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ["family", "billing", "payment", paymentId],
+    queryKey: ["my-bills", "payment", paymentId],
     queryFn: () =>
-      Effect.runPromise(api.familyBilling.paymentDetail({ params: { id: paymentId } })),
+      Effect.runPromise(api.myBills.paymentDetail({ params: { id: paymentId } })),
     enabled: !!user && user.role !== "admin",
   });
 
@@ -54,10 +54,10 @@ function PaymentDetailPage() {
     <Main>
       <div className="mb-6">
         <Link
-          to="/family/billing"
+          to="/bills"
           className="text-sm text-muted hover:text-accent dark:hover:text-accent"
         >
-          &larr; Back to billing
+          &larr; Back to my bills
         </Link>
       </div>
 
@@ -68,7 +68,7 @@ function PaymentDetailPage() {
             <p className="mt-1 text-sm text-muted">Receipt #{payment.payment_number}</p>
           </div>
           <a
-            href={`/api/family/billing/payments/${paymentId}/receipt`}
+            href={`/api/my-bills/payments/${paymentId}/receipt`}
             target="_blank"
             rel="noopener noreferrer"
           >
@@ -128,7 +128,7 @@ function PaymentDetailPage() {
                 <Tr key={a.id} hover>
                   <Td>
                     <Link
-                      to="/family/billing/bills/$billId"
+                      to="/bills/$billId"
                       params={{ billId: a.bill_id }}
                       className="text-accent hover:underline"
                     >

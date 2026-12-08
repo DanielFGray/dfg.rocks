@@ -1938,16 +1938,16 @@ describe("DFG Portal API", () => {
         const paymentId: string = payment.rows[0].id;
 
         const lists = [
-          "/api/family/billing",
-          "/api/family/billing/bills",
-          "/api/family/billing/payments",
-          "/api/family/billing/credits",
+          "/api/my-bills",
+          "/api/my-bills/bills",
+          "/api/my-bills/payments",
+          "/api/my-bills/credits",
         ];
         const records = [
-          `/api/family/billing/bills/${billId}`,
-          `/api/family/billing/bills/${billId}/pdf`,
-          `/api/family/billing/payments/${paymentId}`,
-          `/api/family/billing/payments/${paymentId}/receipt`,
+          `/api/my-bills/bills/${billId}`,
+          `/api/my-bills/bills/${billId}/pdf`,
+          `/api/my-bills/payments/${paymentId}`,
+          `/api/my-bills/payments/${paymentId}/receipt`,
         ];
         const statuses = (paths: ReadonlyArray<string>, cookie?: string) =>
           Effect.forEach(paths, (path) =>
@@ -1960,14 +1960,14 @@ describe("DFG Portal API", () => {
         expect(yield* statuses(records, otherPayer.cookie)).toEqual(
           records.map((path) => [path, 404]),
         );
-        const otherBills = yield* reqEffect("GET", "/api/family/billing/bills", {
+        const otherBills = yield* reqEffect("GET", "/api/my-bills/bills", {
           cookie: otherPayer.cookie,
         }).pipe(Effect.flatMap(resJson));
         expect(otherBills).toEqual([]);
 
         // The payer reads every one of the same URLs, so the refusals above come from access rules.
         expect(yield* statuses(all, payer.cookie)).toEqual(all.map((path) => [path, 200]));
-        const payerBills = yield* reqEffect("GET", "/api/family/billing/bills", {
+        const payerBills = yield* reqEffect("GET", "/api/my-bills/bills", {
           cookie: payer.cookie,
         }).pipe(Effect.flatMap(resJson));
         expect(payerBills.map((row: { id: string }) => row.id)).toEqual([billId]);

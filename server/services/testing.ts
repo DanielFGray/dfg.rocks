@@ -592,6 +592,27 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         );
       }),
 
+      /** A bill owed by this user, as the owner role writes it. */
+      seedBill: Effect.fnUntraced(function* (values: {
+        username: string;
+        totalCents: number;
+      }) {
+        const user = yield* queries.userIdByUsername(values.username);
+        const today = new Date().toISOString().slice(0, 10);
+        yield* owner.exec((k) =>
+          k.insertInto("app_public.bills").values({
+            payer_id: user.id,
+            bill_number: sql<number>`app_public.next_bill_number()`,
+            billing_period_start: today,
+            billing_period_end: today,
+            subtotal_cents: values.totalCents,
+            total_cents: values.totalCents,
+            status: "issued",
+            issued_at: sql<Date>`now()`,
+          }),
+        );
+      }),
+
       seedFamilyMembership: Effect.fnUntraced(function* (values: {
         username: string;
         familySlug: string;

@@ -31,6 +31,7 @@ function toPlainAuthState(state: AuthState): AuthState {
     user: state.user ? plainUser(state.user) : null,
     needsOnboarding: state.needsOnboarding,
     isParent: state.isParent,
+    isPayer: state.isPayer,
     familyStudents: state.familyStudents.map(plainUser),
     activeStudentId: state.activeStudentId,
     activeStudent: state.activeStudent
