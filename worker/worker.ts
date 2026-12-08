@@ -20,6 +20,7 @@ import { BillingLedger } from "../server/services/billingLedger.js";
 import { RecurringSchedule, PrepaidPeriod } from "../server/services/recurringSchedule.js";
 import { Invitations, SendInvitation } from "../server/services/invitations.js";
 import { TestimonialReminder } from "../server/services/testimonialReminder.js";
+import { HomeAddresses, MilesJob } from "../server/services/homeAddresses.js";
 import { OwnerPool } from "../server/pools.js";
 
 export class WorkerJobs extends Context.Service<WorkerJobs>()("dfg-rocks/worker/WorkerJobs", {
@@ -32,6 +33,8 @@ export class WorkerJobs extends Context.Service<WorkerJobs>()("dfg-rocks/worker/
     const recurring = yield* RecurringSchedule;
     const invitations = yield* Invitations;
     const reminders = yield* TestimonialReminder;
+    // The application's instance, so E2E jobs call the same OpenRouteService fake the API uses.
+    const homeAddresses = yield* HomeAddresses;
     const context = yield* Effect.context<OwnerPool>();
     const task = effectTask(context);
     const empty = Schema.Struct({});
@@ -51,6 +54,8 @@ export class WorkerJobs extends Context.Service<WorkerJobs>()("dfg-rocks/worker/
       bills__issue_monthly: task(empty, () => billing.issueMonthly().pipe(Effect.asVoid)),
       lessons__generate_prepaid_period: task(PrepaidPeriod, recurring.generatePrepaidPeriod),
       testimonials__reminder_sweep: task(empty, () => reminders.sweep()),
+      home_addresses__miles: task(MilesJob, homeAddresses.computeMiles),
+      home_addresses__miles_all: task(empty, () => homeAddresses.queueAllMiles()),
       gcal__sync: task(empty, () => calendar.poll()),
     };
   }),

@@ -26,6 +26,15 @@ A home visit (`in_person_teacher_travels`) adds mileage:
 - A booking copies the mileage onto the lesson. A later address change does not change booked lessons or their bills.
 - Mileage applies to every billing model: a monthly-plan student pays it on the completion invoice.
 
+How it is stored and computed:
+
+- The three settings are one `mileage_settings` object in `app_private.admin_settings` (`home_base_address`, `free_radius_miles`, `rate_per_mile_cents`), edited on the admin settings page. An empty home base turns mileage off: addresses stay `pending`.
+- `app_public.home_addresses` holds one row per student: the address, `round_trip_miles` (set by the job), `miles_override` (staff) and `miles_status` (`pending`, `ready`, `failed`). Row-level security admits the student, a parent in the student's family, and staff. The visitor can write only `address`; staff set the override through `app_public.set_home_address_miles`. A changed address clears the computed miles and the override.
+- A row trigger queues `home_addresses__miles` when an address is inserted or changed. Saving a new home base address queues `home_addresses__miles_all`, which queues one `home_addresses__miles` job per stored address.
+- The job geocodes the home base and the address (`/geocode/search`), asks for the driving route (`/v2/directions/driving-car`), and stores twice the one-way miles, to a tenth of a mile. An address OpenRouteService cannot find becomes `failed`. A transport error or an unexpected status fails the job, and graphile-worker retries it.
+- The API key is `OPENROUTESERVICE_API_KEY`, read on each call. Without it the job fails with a "not configured" error and the address stays `pending`.
+- `shared/mileage.ts` holds the charge: `mileageCents` works in whole tenths of a mile and rounds the cents half up; `effectiveMiles` picks the override over the computed miles. A booking uses these.
+
 ## Deposit
 
 - A pay-per-lesson (`single_booking`) booking takes a flat $20 deposit, whatever the lesson total. Any part of the deposit that the bill does not use becomes credit.

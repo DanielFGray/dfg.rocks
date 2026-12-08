@@ -18,6 +18,7 @@ import { ComboBox } from "../../components/ui/ComboBox.js";
 import { Modal } from "../../components/ui/Modal.js";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog.js";
 import { EmptyState } from "../../components/ui/EmptyState.js";
+import { HomeAddressCard } from "../../components/students/HomeAddressCard.js";
 import { StudentRecurringBilling } from "../../components/students/StudentRecurringBilling.js";
 
 const ROLE_OPTIONS: { value: UserRole; label: string }[] = [
@@ -392,6 +393,8 @@ function PersonPage() {
           )}
         </section>
       ) : null}
+
+      {isLearner ? <HomeAddressCard studentId={id} isStaff /> : null}
 
       {isLearner && isAdmin ? <StudentRecurringBilling studentId={id} /> : null}
 

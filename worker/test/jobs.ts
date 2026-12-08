@@ -5,12 +5,21 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type { JobInfo } from "@danielfgray/stompbox/worker";
 import { WorkerJobs } from "../worker.js";
 import { GoogleCalendar } from "../../server/services/googleCalendar.js";
+import { HomeAddresses } from "../../server/services/homeAddresses.js";
+import { DrivingRoutes } from "../../server/services/drivingRoutes.js";
+import { openRouteServiceFakeHttp } from "../../server/services/openRouteServiceFake.js";
 import { testDatabaseEnv } from "../../scripts/testDatabase.js";
 import { databaseLayer } from "../../server/databaseLayer.js";
 
 /** Builds the production job list without starting a runner. */
 export const workerTestLayer = WorkerJobs.layer.pipe(
   Layer.provide(GoogleCalendar.layer),
+  // OpenRouteService answers from its fake, so a job test sends no request out.
+  Layer.provide(
+    HomeAddresses.layerNoDeps.pipe(
+      Layer.provide(DrivingRoutes.layerWithHttp(openRouteServiceFakeHttp)),
+    ),
+  ),
   Layer.provide(databaseLayer),
   Layer.provide(NodeServices.layer),
   Layer.provide(FetchHttpClient.layer),
@@ -20,6 +29,8 @@ export const workerTestLayer = WorkerJobs.layer.pipe(
         ...process.env,
         ...testDatabaseEnv(),
         MAIL_PROVIDER: "capture",
+        // The job needs a key to call OpenRouteService; its fake accepts any.
+        OPENROUTESERVICE_API_KEY: "test-fake-key",
       }),
     ),
   ),
