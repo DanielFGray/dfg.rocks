@@ -147,26 +147,24 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
       }
       const item = object.items.data[0];
       // One row built from the subscription's values, selected only while the payer's user exists.
-      const written = yield* owner.all(
-        SubscriptionWrittenRow,
-        (k) => {
-          const source = k
-            .selectNoFrom((eb) => [
-          eb.val(payerId).as("payer_id"),
-          eb.val(object.customer).as("stripe_customer_id"),
-          eb.val(object.id).as("stripe_subscription_id"),
-          eb.val(object.status).as("status"),
-          eb.val(item.price.id).as("price_id"),
-          eb.val(item.price.metadata.plan ?? null).as("plan"),
-          eb.val(new Date(item.current_period_end * 1000)).as("current_period_end"),
-          eb.val(object.cancel_at_period_end).as("cancel_at_period_end"),
-          eb.val(new Date(event.created * 1000)).as("stripe_event_created"),
-        ])
-        .where((eb) =>
-          eb.exists(eb.selectFrom("app_public.users").select("id").where("id", "=", payerId)),
-        );
+      const written = yield* owner.all(SubscriptionWrittenRow, (k) => {
+        const source = k
+          .selectNoFrom((eb) => [
+            eb.val(payerId).as("payer_id"),
+            eb.val(object.customer).as("stripe_customer_id"),
+            eb.val(object.id).as("stripe_subscription_id"),
+            eb.val(object.status).as("status"),
+            eb.val(item.price.id).as("price_id"),
+            eb.val(item.price.metadata.plan ?? null).as("plan"),
+            eb.val(new Date(item.current_period_end * 1000)).as("current_period_end"),
+            eb.val(object.cancel_at_period_end).as("cancel_at_period_end"),
+            eb.val(new Date(event.created * 1000)).as("stripe_event_created"),
+          ])
+          .where((eb) =>
+            eb.exists(eb.selectFrom("app_public.users").select("id").where("id", "=", payerId)),
+          );
         return k
-            .insertInto("app_public.subscriptions")
+          .insertInto("app_public.subscriptions")
           .columns([
             "payer_id",
             "stripe_customer_id",
@@ -200,15 +198,13 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
               ),
           )
           .returning("id");
-        },
-      );
+      });
       if (written.length > 0) {
         return;
       }
       // No row was written: either the payer has no user, or the stored row is newer than this event.
-      const payer = yield* owner.all(
-        SubscriptionPayerRow,
-        (k) => k.selectFrom("app_public.users").select("id").where("id", "=", payerId),
+      const payer = yield* owner.all(SubscriptionPayerRow, (k) =>
+        k.selectFrom("app_public.users").select("id").where("id", "=", payerId),
       );
       if (payer.length === 0) {
         return yield* Effect.logWarning("Stripe subscription payer has no user; not written", {
@@ -253,13 +249,8 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
 
         const alreadyRecorded = yield* inOwnerTransaction(
           Effect.map(
-            owner.all(
-              SubscriptionEventIdRow,
-              (k) =>
-                k
-                  .selectFrom("app_private.stripe_events")
-                  .select("id")
-                  .where("id", "=", envelope.id),
+            owner.all(SubscriptionEventIdRow, (k) =>
+              k.selectFrom("app_private.stripe_events").select("id").where("id", "=", envelope.id),
             ),
             (rows) => rows.length > 0,
           ),
@@ -282,14 +273,12 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
           Effect.gen(function* () {
             // The insert is the authority for concurrent deliveries of one id: only one of them
             // gets a row back.
-            const recorded = yield* owner.all(
-              SubscriptionWrittenRow,
-              (k) =>
-                k
-                  .insertInto("app_private.stripe_events")
-                  .values({ id: envelope.id, type: envelope.type })
-                  .onConflict((oc) => oc.column("id").doNothing())
-                  .returning("id"),
+            const recorded = yield* owner.all(SubscriptionWrittenRow, (k) =>
+              k
+                .insertInto("app_private.stripe_events")
+                .values({ id: envelope.id, type: envelope.type })
+                .onConflict((oc) => oc.column("id").doNothing())
+                .returning("id"),
             );
             if (recorded.length === 0) {
               yield* Effect.logInfo("Stripe event already applied", { event: envelope.id });

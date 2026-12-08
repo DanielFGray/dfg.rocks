@@ -233,11 +233,10 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
     // not name is a broken invariant, so the request dies instead of answering a guess.
     const relationAndEligibility = Effect.fn("relationAndEligibility")(function* () {
       const row = yield* visitor.one(RelationRow, (k) =>
-        k
-          .selectNoFrom(() => [
-            sql<string>`app_public.payer_relation()`.as("payer"),
-            sql<string>`app_public.checkout_eligibility()`.as("checkout"),
-          ]),
+        k.selectNoFrom(() => [
+          sql<string>`app_public.payer_relation()`.as("payer"),
+          sql<string>`app_public.checkout_eligibility()`.as("checkout"),
+        ]),
       );
       const payer = yield* S.decodeUnknownEffect(PayerRelation)(row.payer).pipe(Effect.orDie);
       const checkout = yield* S.decodeUnknownEffect(CheckoutEligibility)(row.checkout).pipe(

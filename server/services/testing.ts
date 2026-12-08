@@ -11,10 +11,7 @@ import type {
 import { CalendarFake } from "./googleCalendarFake.js";
 import type { ContactMethod } from "../../shared/contactOptions.js";
 import type { SubscriptionPlan } from "../../shared/api/subscriptions.js";
-import {
-  extractNotationTracksFromBytes,
-  resolveAssignedTrackIndex,
-} from "./notationService.js";
+import { extractNotationTracksFromBytes, resolveAssignedTrackIndex } from "./notationService.js";
 import { Sessions } from "./sessions.js";
 import { Storage } from "./storage.js";
 import { OwnerPool } from "../pools.js";
@@ -42,26 +39,17 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
     const queries = {
       userIdByUsername: (username: string) =>
         owner.one(IdColumns, (k) =>
-          k
-            .selectFrom("app_public.users")
-            .select("id")
-            .where("username", "=", username),
+          k.selectFrom("app_public.users").select("id").where("username", "=", username),
         ),
 
       createFamily: (values: { slug: string; name: string }) =>
         owner.one(FamilyColumns, (k) =>
-          k
-            .insertInto("app_public.families")
-            .values(values)
-            .returning(["id", "slug", "name"]),
+          k.insertInto("app_public.families").values(values).returning(["id", "slug", "name"]),
         ),
 
       familyIdBySlug: (slug: string) =>
         owner.one(IdColumns, (k) =>
-          k
-            .selectFrom("app_public.families")
-            .select("id")
-            .where("slug", "=", slug),
+          k.selectFrom("app_public.families").select("id").where("slug", "=", slug),
         ),
 
       addFamilyMembership: (values: {
@@ -100,10 +88,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         let userId =
           Option.getOrNull(
             yield* owner.maybe(IdColumns, (k) =>
-              k
-                .selectFrom("app_public.users")
-                .select("id")
-                .where("username", "=", username),
+              k.selectFrom("app_public.users").select("id").where("username", "=", username),
             ),
           )?.id ?? null;
 
@@ -149,9 +134,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
             .updateTable("app_public.users")
             .set({
               role,
-              onboarded_at: onboarded
-                ? sql<Date>`coalesce(onboarded_at, now())`
-                : null,
+              onboarded_at: onboarded ? sql<Date>`coalesce(onboarded_at, now())` : null,
             })
             .where("id", "=", userId),
         );
@@ -229,9 +212,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
       connectCalendar: Effect.fnUntraced(function* () {
         const fake = yield* Effect.serviceOption(CalendarFake);
         if (Option.isNone(fake)) {
-          return yield* Effect.die(
-            "connect-calendar needs the calendar fake (NODE_ENV=test)",
-          );
+          return yield* Effect.die("connect-calendar needs the calendar fake (NODE_ENV=test)");
         }
         yield* fake.value.reset;
         yield* owner.exec((k) =>
@@ -244,9 +225,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
               })),
             )
             .onConflict((oc) =>
-              oc
-                .column("key")
-                .doUpdateSet((eb) => ({ value: eb.ref("excluded.value") })),
+              oc.column("key").doUpdateSet((eb) => ({ value: eb.ref("excluded.value") })),
             ),
         );
       }),
@@ -270,15 +249,11 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
               billing_model: values.billingModel,
             })
             .onConflict((conflict) =>
-              conflict
-                .columns(["student_id", "location_type"])
-                .doUpdateSet((eb) => ({
-                  rate_cents: eb.ref("excluded.rate_cents"),
-                  lesson_duration_minutes: eb.ref(
-                    "excluded.lesson_duration_minutes",
-                  ),
-                  billing_model: eb.ref("excluded.billing_model"),
-                })),
+              conflict.columns(["student_id", "location_type"]).doUpdateSet((eb) => ({
+                rate_cents: eb.ref("excluded.rate_cents"),
+                lesson_duration_minutes: eb.ref("excluded.lesson_duration_minutes"),
+                billing_model: eb.ref("excluded.billing_model"),
+              })),
             ),
         );
       }),
@@ -290,22 +265,15 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         if (Option.isSome(calendarFake)) {
           yield* calendarFake.value.reset;
           yield* owner.exec((k) =>
-            k
-              .deleteFrom("app_private.admin_settings")
-              .where("key", "like", "gcal\\_%"),
+            k.deleteFrom("app_private.admin_settings").where("key", "like", "gcal\\_%"),
           );
         }
         // Seeded submissions use a test- email; the public form cannot create one.
         yield* owner.exec((k) =>
-          k
-            .deleteFrom("app_public.contact_submissions")
-            .where("email", "like", "test-%"),
+          k.deleteFrom("app_public.contact_submissions").where("email", "like", "test-%"),
         );
         const testUsers = yield* owner.all(IdColumns, (k) =>
-          k
-            .selectFrom("app_public.users")
-            .select("id")
-            .where("username", "like", "test_%"),
+          k.selectFrom("app_public.users").select("id").where("username", "like", "test_%"),
         );
         const testUserIds = testUsers.map((u) => u.id);
 
@@ -347,11 +315,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
                   "Moonlight-Sonata.pdf",
                   "Fresh-Upload.pdf",
                 ]),
-                eb("title", "in", [
-                  "Scale Patterns",
-                  "Moonlight Sonata",
-                  "Fresh Upload",
-                ]),
+                eb("title", "in", ["Scale Patterns", "Moonlight Sonata", "Fresh Upload"]),
               ];
               if (testUserIds.length > 0) {
                 conditions.push(eb("uploaded_by", "in", testUserIds));
@@ -378,9 +342,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         );
 
         yield* Effect.forEach(
-          testMaterialFiles.filter(
-            (material) => material.storage_backend === "local",
-          ),
+          testMaterialFiles.filter((material) => material.storage_backend === "local"),
           (material) =>
             storage
               .delete({
@@ -436,13 +398,12 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         source_file_path?: string;
       }) {
         const originalFilename =
-          body.original_filename ??
-          `${body.title.toLowerCase().replace(/\s+/g, "-")}.pdf`;
+          body.original_filename ?? `${body.title.toLowerCase().replace(/\s+/g, "-")}.pdf`;
         const bytes = body.source_file_path
           ? new Uint8Array(
-              yield* Effect.tryPromise(() =>
-                fs.readFile(body.source_file_path!),
-              ).pipe(Effect.orDie),
+              yield* Effect.tryPromise(() => fs.readFile(body.source_file_path!)).pipe(
+                Effect.orDie,
+              ),
             )
           : Buffer.from(
               `test-material:${body.title}:${originalFilename}:${crypto.randomUUID()}`,
@@ -470,9 +431,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
               file_size: body.file_size ?? bytes.byteLength,
               visibility: body.visibility ?? "course",
               notation_tracks:
-                notationTracks === null
-                  ? null
-                  : sql`${JSON.stringify(notationTracks)}::jsonb`,
+                notationTracks === null ? null : sql`${JSON.stringify(notationTracks)}::jsonb`,
             })
             .returning(["id"]),
         );
@@ -494,9 +453,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         );
         const assignedTrackIndex = yield* resolveAssignedTrackIndex(
           material.notation_tracks,
-          values.assignedTrackIndex
-            ? Number(values.assignedTrackIndex)
-            : undefined,
+          values.assignedTrackIndex ? Number(values.assignedTrackIndex) : undefined,
         );
 
         yield* owner.exec((k) =>
@@ -516,16 +473,10 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         return material.id;
       }),
 
-      enroll: Effect.fnUntraced(function* (values: {
-        username: string;
-        courseTitle: string;
-      }) {
+      enroll: Effect.fnUntraced(function* (values: { username: string; courseTitle: string }) {
         const student = yield* queries.userIdByUsername(values.username);
         const course = yield* owner.one(IdColumns, (k) =>
-          k
-            .selectFrom("app_public.courses")
-            .select("id")
-            .where("title", "=", values.courseTitle),
+          k.selectFrom("app_public.courses").select("id").where("title", "=", values.courseTitle),
         );
 
         yield* owner.exec((k) =>
@@ -551,9 +502,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         });
 
         if (values.ownerUsername) {
-          const ownerUser = yield* queries.userIdByUsername(
-            values.ownerUsername,
-          );
+          const ownerUser = yield* queries.userIdByUsername(values.ownerUsername);
           yield* queries.addFamilyMembership({
             family_id: family.id,
             user_id: ownerUser.id,
@@ -583,9 +532,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
             // The fake's price for the plan (server/services/stripeFake.ts).
             price_id: `price_e2e_${values.plan}`,
             plan: values.plan,
-            current_period_end: new Date(
-              now + values.periodEndInDays * 24 * 60 * 60 * 1000,
-            ),
+            current_period_end: new Date(now + values.periodEndInDays * 24 * 60 * 60 * 1000),
             cancel_at_period_end: values.cancelAtPeriodEnd,
             stripe_event_created: new Date(now),
           }),
@@ -631,12 +578,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
             k
               .selectFrom("app_public.users")
               .select("id")
-              .where((eb) =>
-                eb.or([
-                  eb("username", "=", "test_admin"),
-                  eb("role", "=", "admin"),
-                ]),
-              )
+              .where((eb) => eb.or([eb("username", "=", "test_admin"), eb("role", "=", "admin")]))
               .orderBy(sql`case when username = 'test_admin' then 0 else 1 end`)
               .limit(1),
           );
@@ -686,11 +628,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         const row = yield* owner.one(InvitationLinkColumns, (k) =>
           k
             .selectFrom("app_public.family_invitations as invitation")
-            .innerJoin(
-              "app_public.user_emails as address",
-              "address.user_id",
-              "invitation.user_id",
-            )
+            .innerJoin("app_public.user_emails as address", "address.user_id", "invitation.user_id")
             .innerJoin(
               "app_private.user_email_secrets as secret",
               "secret.user_email_id",
@@ -726,9 +664,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         body: string;
       }) {
         const sender = yield* queries.userIdByUsername(values.senderUsername);
-        const recipient = yield* queries.userIdByUsername(
-          values.recipientUsername,
-        );
+        const recipient = yield* queries.userIdByUsername(values.recipientUsername);
         yield* owner.exec((k) =>
           k.insertInto("app_public.messages").values({
             sender_id: sender.id,
@@ -764,8 +700,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
           k.insertInto("app_public.lessons").values({
             student_id: student.id,
             scheduled_at: new Date(
-              values.scheduledAt ??
-                new Date(Date.now() + 86400000).toISOString(),
+              values.scheduledAt ?? new Date(Date.now() + 86400000).toISOString(),
             ),
             duration_minutes: values.durationMinutes,
             location_type: values.locationType,

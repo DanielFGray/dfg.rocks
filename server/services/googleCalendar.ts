@@ -139,9 +139,8 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
     const client = yield* HttpClient.HttpClient;
 
     const getSettingEffect = Effect.fnUntraced(function* (key: string) {
-      const row = yield* owner.maybe(
-        SettingValue,
-        (k) => k.selectFrom("app_private.admin_settings").select("value").where("key", "=", key),
+      const row = yield* owner.maybe(SettingValue, (k) =>
+        k.selectFrom("app_private.admin_settings").select("value").where("key", "=", key),
       );
       return Option.getOrNull(row)?.value ?? null;
     });
@@ -164,9 +163,7 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
     });
 
     const deleteSettingEffect = Effect.fnUntraced(function* (key: string) {
-      yield* owner.exec((k) =>
-        k.deleteFrom("app_private.admin_settings").where("key", "=", key),
-      );
+      yield* owner.exec((k) => k.deleteFrom("app_private.admin_settings").where("key", "=", key));
     });
 
     const readSyncTokenEffect = Effect.fnUntraced(function* () {
@@ -216,7 +213,10 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
           status: res.status,
           body: text,
         });
-        return yield* new BadGateway({ message: "Token refresh failed", upstreamStatus: res.status });
+        return yield* new BadGateway({
+          message: "Token refresh failed",
+          upstreamStatus: res.status,
+        });
       }
       const json = yield* res.json.pipe(
         Effect.catch(() => new BadGateway({ message: "Token refresh response was invalid" })),
@@ -426,13 +426,11 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
 
     return {
       getGoogleCalendarStatus: Effect.fn("getGoogleCalendarStatus")(function* () {
-        const rows = yield* owner.all(
-          SettingColumns,
-          (k) =>
-            k
-              .selectFrom("app_private.admin_settings")
-              .select(["key", "value"])
-              .where("key", "in", ["gcal_refresh_token", "gcal_calendar_id"]),
+        const rows = yield* owner.all(SettingColumns, (k) =>
+          k
+            .selectFrom("app_private.admin_settings")
+            .select(["key", "value"])
+            .where("key", "in", ["gcal_refresh_token", "gcal_calendar_id"]),
         );
         const token = rows.find((r) => r.key === "gcal_refresh_token");
         const calendar = rows.find((r) => r.key === "gcal_calendar_id");

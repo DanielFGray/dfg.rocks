@@ -45,23 +45,15 @@ export class CalendarFake extends Context.Service<CalendarFake>()(
             error: { message: `Not faked: ${request.method} ${url.pathname}` },
           });
         }
-        const stored =
-          route.eventId === null ? undefined : events.get(route.eventId);
+        const stored = route.eventId === null ? undefined : events.get(route.eventId);
 
         if (route.eventId === null && request.method === "GET") {
           const syncToken = url.searchParams.get("syncToken");
-          const since =
-            syncToken === null
-              ? null
-              : Number(syncToken.replace(SYNC_PREFIX, ""));
+          const since = syncToken === null ? null : Number(syncToken.replace(SYNC_PREFIX, ""));
           const timeMin = url.searchParams.get("timeMin");
           const timeMax = url.searchParams.get("timeMax");
           const items = [...events.values()]
-            .filter((s) =>
-              since === null
-                ? s.event.status !== "cancelled"
-                : s.changedAt > since,
-            )
+            .filter((s) => (since === null ? s.event.status !== "cancelled" : s.changedAt > since))
             .map((s) => s.event)
             .filter((e) => since !== null || overlaps(e, timeMin, timeMax))
             .sort((a, b) => startOf(a).localeCompare(startOf(b)));
@@ -73,36 +65,25 @@ export class CalendarFake extends Context.Service<CalendarFake>()(
         if (route.eventId === null && request.method === "POST") {
           const body = bodyOf(request);
           generatedIds += 1;
-          const id =
-            typeof body.id === "string" ? body.id : `fakeevent${generatedIds}`;
+          const id = typeof body.id === "string" ? body.id : `fakeevent${generatedIds}`;
           if (events.get(id)?.event.status === "confirmed") {
             return json(409, {
               error: { message: "The requested identifier already exists." },
             });
           }
-          return json(
-            200,
-            save({ ...body, id, status: "confirmed" } as GcalEvent),
-          );
+          return json(200, save({ ...body, id, status: "confirmed" } as GcalEvent));
         }
         if (stored === undefined) {
           return json(404, { error: { message: "Not Found" } });
         }
         if (request.method === "GET") return json(200, stored.event);
         if (request.method === "PATCH") {
-          return json(
-            200,
-            save({ ...stored.event, ...bodyOf(request), id: stored.event.id }),
-          );
+          return json(200, save({ ...stored.event, ...bodyOf(request), id: stored.event.id }));
         }
         if (request.method === "DELETE") {
-          if (stored.event.status === "cancelled")
-            return json(410, { error: { message: "Gone" } });
+          if (stored.event.status === "cancelled") return json(410, { error: { message: "Gone" } });
           save({ ...stored.event, status: "cancelled" });
-          return HttpClientResponse.fromWeb(
-            request,
-            new Response(null, { status: 204 }),
-          );
+          return HttpClientResponse.fromWeb(request, new Response(null, { status: 204 }));
         }
         return json(405, {
           error: { message: `Not faked: ${request.method} ${url.pathname}` },
@@ -111,9 +92,7 @@ export class CalendarFake extends Context.Service<CalendarFake>()(
 
       return {
         /** The HttpClient GoogleCalendar uses in place of the network. */
-        http: HttpClient.make((request, url) =>
-          Effect.sync(() => respond(request, url)),
-        ),
+        http: HttpClient.make((request, url) => Effect.sync(() => respond(request, url))),
         /** Empties the calendar, so each test starts from no events. */
         reset: Effect.sync(() => {
           events.clear();
@@ -131,8 +110,7 @@ export class CalendarFake extends Context.Service<CalendarFake>()(
 }
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
-const EVENTS_PATH =
-  /^\/calendar\/v3\/calendars\/([^/]+)\/events(?:\/([^/]+))?$/;
+const EVENTS_PATH = /^\/calendar\/v3\/calendars\/([^/]+)\/events(?:\/([^/]+))?$/;
 const SYNC_PREFIX = "fake-sync-";
 
 interface GcalEvent {
@@ -157,26 +135,15 @@ function matchEventsPath(pathname: string) {
   };
 }
 
-function bodyOf(
-  request: HttpClientRequest.HttpClientRequest,
-): Record<string, unknown> {
+function bodyOf(request: HttpClientRequest.HttpClientRequest): Record<string, unknown> {
   if (request.body._tag !== "Uint8Array") return {};
-  return JSON.parse(new TextDecoder().decode(request.body.body)) as Record<
-    string,
-    unknown
-  >;
+  return JSON.parse(new TextDecoder().decode(request.body.body)) as Record<string, unknown>;
 }
 
-const startOf = (event: GcalEvent) =>
-  event.start?.dateTime ?? event.start?.date ?? "";
-const endOf = (event: GcalEvent) =>
-  event.end?.dateTime ?? event.end?.date ?? "";
+const startOf = (event: GcalEvent) => event.start?.dateTime ?? event.start?.date ?? "";
+const endOf = (event: GcalEvent) => event.end?.dateTime ?? event.end?.date ?? "";
 
-function overlaps(
-  event: GcalEvent,
-  timeMin: string | null,
-  timeMax: string | null,
-) {
+function overlaps(event: GcalEvent, timeMin: string | null, timeMax: string | null) {
   const start = Date.parse(startOf(event));
   const end = Date.parse(endOf(event));
   return (
