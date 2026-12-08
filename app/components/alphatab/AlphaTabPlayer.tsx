@@ -61,7 +61,7 @@ export function AlphaTabPlayer({
   staticScore,
 }: AlphaTabPlayerProps) {
   const [trainerOpen, setTrainerOpen] = useState(false);
-  const { host, keyRoot, state, actions } = useScorePlayer({
+  const { host, keyRoot, cover, state, position, actions } = useScorePlayer({
     source,
     defaultTrack: defaultTrackIndex ?? undefined,
     onPracticeTime: onPlaybackSeconds,
@@ -94,6 +94,7 @@ export function AlphaTabPlayer({
   return (
     <div ref={keyRoot} className="mb-8">
       <div
+        ref={cover}
         className={`sticky top-[calc(env(safe-area-inset-top,0)+var(--portal-nav-visible-height))] z-30 bg-inherit backdrop-blur-md print:hidden ${viewportClass}`}
       >
         <div className="flex min-w-0 flex-col gap-2 p-2 pb-1 md:flex-row md:items-center md:gap-3 md:pb-0">
@@ -140,7 +141,7 @@ export function AlphaTabPlayer({
             </div>
 
             <SeekBar
-              positionMs={state.positionMs}
+              position={position}
               endMs={state.endMs}
               disabled={state.status !== "ready"}
               onSeek={actions.seek}
