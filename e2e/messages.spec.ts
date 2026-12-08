@@ -34,11 +34,15 @@ test.describe("messages", () => {
     await expect(studentOne).toHaveAttribute("aria-selected", "false");
     await expect(studentTwo).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("heading", { name: "Student Two" })).toBeVisible();
+    // Opening Student Two's conversation read it, so only Student One's message is unread.
+    const unread = page.getByTestId("portal-nav").getByTestId("nav-messages-unread");
+    await expect(unread).toHaveText("1");
     // Down moves selection to the next conversation and swaps the thread.
     await studentTwo.press("ArrowDown");
     await expect(studentOne).toHaveAttribute("aria-selected", "true");
     await expect(studentTwo).toHaveAttribute("aria-selected", "false");
     await expect(page.getByRole("heading", { name: "Student One" })).toBeVisible();
+    await expect(unread).toHaveCount(0);
 
     // Up moves back.
     await studentOne.press("ArrowUp");

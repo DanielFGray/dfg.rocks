@@ -1,9 +1,9 @@
 import { Effect } from "effect";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../lib/hooks/useAuth.js";
-import { useSwitchActiveStudent } from "../lib/queries.js";
+import { messagesQuery, useSwitchActiveStudent } from "../lib/queries.js";
 import { api } from "../lib/api.js";
 import { resetAuthClientState } from "../lib/authClientState.js";
 import { Button } from "./ui/Button.js";
@@ -72,6 +72,32 @@ export function PortalNav() {
     await resetAuthClientState({ queryClient });
     await navigate({ to: "/login", search: { redirect: undefined } });
   };
+
+  // Realtime invalidates the messages query, so the count follows new and read messages. It counts
+  // the messages to the student the portal shows (a parent's active child) or to the user.
+  const { data: messages } = useQuery({
+    ...messagesQuery(activeStudentId ?? undefined),
+    enabled: Boolean(user),
+  });
+  const readerId = activeStudentId ?? user?.id;
+  const unreadMessages =
+    messages?.filter((message) => message.recipient_id === readerId && !message.is_read)
+      .length ?? 0;
+  const label = (it: (typeof navItems)[number], text: string) =>
+    it.id === "nav-messages" && unreadMessages > 0 ? (
+      <>
+        {text}
+        <span
+          data-testid="nav-messages-unread"
+          aria-label={`${unreadMessages} unread`}
+          className="ml-1.5 rounded-full bg-accent px-1.5 py-0.5 text-xs font-semibold text-white"
+        >
+          {unreadMessages}
+        </span>
+      </>
+    ) : (
+      text
+    );
 
   const visibleItems = navItems.filter(
     (it) =>
@@ -204,7 +230,7 @@ export function PortalNav() {
         <div className="hidden items-center gap-6 lg:flex">
           {visibleItems.map((it) => (
             <Link key={it.id} to={it.to} className={navLinkClass} data-testid={it.id}>
-              {it.label}
+              {label(it, it.label)}
             </Link>
           ))}
           {isParent && familyStudents.length > 0 && (
@@ -276,7 +302,9 @@ export function PortalNav() {
               className={mobileLinkClass}
               data-testid={it.id}
             >
-              <div className="border-b border-overlay/5 py-3">{it.mobileLabel ?? it.label}</div>
+              <div className="border-b border-overlay/5 py-3">
+                {label(it, it.mobileLabel ?? it.label)}
+              </div>
             </Link>
           ))}
           {isParent && familyStudents.length > 0 && (
