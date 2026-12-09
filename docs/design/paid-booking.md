@@ -35,7 +35,15 @@ How it is stored and computed:
 - A row trigger queues `home_addresses__miles` when an address is inserted or changed. Saving a new home base address queues `home_addresses__miles_all`, which queues one `home_addresses__miles` job per stored address.
 - The job geocodes the home base and the address (`/geocode/search`), asks for the driving route (`/v2/directions/driving-car`), and stores twice the one-way miles, to a tenth of a mile. An address OpenRouteService cannot find becomes `failed`. A transport error or an unexpected status fails the job, and graphile-worker retries it.
 - The API key is `OPENROUTESERVICE_API_KEY`, read on each call. Without it the job fails with a "not configured" error and the address stays `pending`.
-- `shared/mileage.ts` holds the charge: `mileageCents` works in whole tenths of a mile and rounds the cents half up; `effectiveMiles` picks the override over the computed miles. A booking uses these.
+- `app_public.mileage_cents` holds the charge: it works in whole tenths of a mile and rounds the cents half up. `app_public.home_address_miles` picks staff's override over the computed miles.
+
+How a lesson gets its mileage:
+
+- `lessons.mileage_cents` and `booking_holds.mileage_cents` are set by a trigger when the row is made, and again when a lesson's place or student changes: 0 away from the student's home or while mileage is off, else the student's current mileage. A paid booking's lesson keeps the price its hold was given.
+- A booking or a staff lesson at home is refused while the student's miles are not known (no address, the job has not finished, or the address was not found and staff have entered no miles). The booking page shows the address form in place of the open times until the miles are known, then shows the mileage.
+- A recurring lesson is made by a monthly job, with no one there to answer a refusal. When the miles are not known it stores null mileage; setting the address's miles (the job, or staff's override) fills in that student's scheduled home visits still null. Completing a lesson with null mileage is refused until staff set the miles.
+- Lessons that existed before mileage carry 0, except scheduled home visits, which took the student's mileage when the migration ran (null where the miles were not known).
+- Only the database's own code writes `mileage_cents`; the visitor role has no grant on the column.
 
 ## Deposit
 

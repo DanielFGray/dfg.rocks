@@ -342,6 +342,10 @@ export interface AppPublicBookingHolds {
   expires_at: Timestamp;
   id: Generated<string>;
   location_type: AppPublicLocationType;
+  /**
+   * Mileage the held booking will carry, priced when the slot was held. The lesson copies it.
+   */
+  mileage_cents: Generated<number>;
   scheduled_at: Timestamp;
   student_id: string;
 }
@@ -624,6 +628,10 @@ export interface AppPublicLessons {
   gcal_event_id: string | null;
   id: Generated<string>;
   location_type: AppPublicLocationType;
+  /**
+   * Mileage for a lesson at the student's home, copied when the lesson was made; 0 for any other place. Null on a home visit made while the student's miles were not known (a recurring lesson, or one booked before mileage); the miles fill it in once they are known.
+   */
+  mileage_cents: number | null;
   /**
    * Local calendar date of this recurring lesson occurrence.
    */

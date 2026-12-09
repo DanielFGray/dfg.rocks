@@ -13,6 +13,8 @@ import { ContactMethod } from "../../shared/contactOptions.js";
 import { SubscriptionPlan } from "../../shared/api/subscriptions.js";
 import { Testing } from "../services/testing.js";
 import { StripeWebhook } from "../services/stripeWebhook.js";
+import { HomeAddresses } from "../services/homeAddresses.js";
+import { MileageSettings } from "../../shared/api/homeAddresses.js";
 import {
   BillingModel,
   BooleanFromString,
@@ -208,6 +210,11 @@ export const testingGroup = HttpApiGroup.make("testing")
   .add(
     HttpApiEndpoint.get("seedBill", "/testing/seed-bill", {
       query: TestingSeedBillQuery,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("seedMileageSettings", "/testing/seed-mileage-settings", {
+      payload: MileageSettings,
     }),
   )
   .add(
@@ -503,6 +510,14 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
         yield* Testing.use((testingService) =>
           testingService.seedBill({ username: query.username, totalCents: query.total_cents }),
         );
+        return HttpServerResponse.jsonUnsafe({ success: true });
+      }, dieUnexpected),
+    )
+    .handle(
+      "seedMileageSettings",
+      Effect.fnUntraced(function* ({ payload }) {
+        // As the admin settings page saves them, so a new home base queues every address's miles.
+        yield* HomeAddresses.use((homeAddresses) => homeAddresses.saveSettings(payload));
         return HttpServerResponse.jsonUnsafe({ success: true });
       }, dieUnexpected),
     )

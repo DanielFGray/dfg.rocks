@@ -302,6 +302,7 @@ describe("access policy for signed-in accounts", () => {
       "app_public.family_payers(uuid)",
       "app_public.finish_onboarding()",
       "app_public.forgot_password(citext)",
+      "app_public.home_visit_mileage_cents(uuid)",
       "app_public.invite_account(text,citext,app_public.user_role,uuid,text)",
       "app_public.invite_to_family(uuid,citext,citext,text)",
       "app_public.is_acting_for_family_student(uuid)",

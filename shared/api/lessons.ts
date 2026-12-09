@@ -63,6 +63,11 @@ export const BookingOption = S.Struct({
   location_type: LocationType,
   billing_model: BillingModel,
   lengths: S.Array(S.Struct({ minutes: LessonLength, price_cents: S.Finite })),
+  /**
+   * Mileage a lesson here adds to the payer's bill: 0 away from the student's home, null at home
+   * while the student's miles are not known (booking a home visit is refused until they are).
+   */
+  mileage_cents: S.NullOr(S.Finite),
 });
 export type BookingOption = S.Schema.Type<typeof BookingOption>;
 

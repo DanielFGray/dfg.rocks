@@ -55,6 +55,12 @@ type TestingApi = {
   }): Promise<void>;
   /** An issued bill the user owes. */
   seedBill(data: { username: string; total_cents: number }): Promise<void>;
+  /** The admin mileage settings, saved as the settings page saves them. */
+  seedMileageSettings(data: {
+    home_base_address: string;
+    free_radius_miles: number;
+    rate_per_mile_cents: number;
+  }): Promise<void>;
   /** Account credit for a payer who pays their own bills. */
   seedCredit(data: { username: string; amount_cents: number }): Promise<void>;
   seedSubscription(data: {
@@ -309,6 +315,13 @@ export const test = base.extend<{
 
       async seedFamily(data = {}) {
         await get("seed-family", data);
+      },
+
+      async seedMileageSettings(data) {
+        const res = await page.request.post(`${api_url}/api/testing/seed-mileage-settings`, {
+          data,
+        });
+        expect(res.ok(), `testing/seed-mileage-settings failed: ${await res.text()}`).toBe(true);
       },
 
       async seedCredit(data) {

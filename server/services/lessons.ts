@@ -188,6 +188,7 @@ const BookingOptionRow = Schema.Struct({
   location_type: LocationType,
   billing_model: BillingModel,
   lengths: Schema.Array(Schema.Struct({ minutes: LessonLength, price_cents: Schema.Finite })),
+  mileage_cents: Schema.NullOr(Schema.Finite),
 });
 
 const SlotFreeRow = Schema.Struct({ free: Schema.Boolean });
@@ -1093,6 +1094,10 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
                 ) order by length.minutes)
                 from unnest(${eb.val(LessonLength.literals)}::integer[]) as length(minutes)
               )`.as("lengths"),
+              sql<number | null>`case when sr.location_type = 'in_person_teacher_travels'
+                then app_public.home_visit_mileage_cents(sr.student_id) else 0 end`.as(
+                "mileage_cents",
+              ),
             ])
             .where("sr.student_id", "=", studentId)
             .orderBy("sr.location_type"),

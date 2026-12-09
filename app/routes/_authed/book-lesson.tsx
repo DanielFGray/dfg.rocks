@@ -20,6 +20,7 @@ import { ConfirmDialog } from "../../components/ui/ConfirmDialog.js";
 import { Main } from "../../components/ui/Container.js";
 import { Calendar } from "../../components/ui/Calendar.js";
 import { HeldSlots } from "../../components/lessons/HeldSlots.js";
+import { HomeAddressCard } from "../../components/students/HomeAddressCard.js";
 import { Popover, DialogTrigger } from "react-aria-components";
 import { CalendarDate } from "@internationalized/date";
 
@@ -85,6 +86,8 @@ function parseLessonLength(value: unknown): LessonLength {
   const minutes = Number(value);
   return LessonLength.literals.find((length) => length === minutes) ?? defaultLessonLength;
 }
+
+const homeVisit: LocationType = "in_person_teacher_travels";
 
 function locationLabel(location: LocationType): string {
   return locationOptions.find((option) => option.value === location)?.label ?? location;
@@ -159,12 +162,24 @@ function BookLessonPage() {
     setBookingSlot(null);
   }
 
+  // The student the booking is for: a parent's chosen child, else the signed-in student.
+  const studentId = selectedStudentId || user?.id || "";
+  // Shares its cache with the address card, which polls while the miles are looked up; a change
+  // of the miles asks for the options again, so the home visit's mileage appears once known.
+  const { data: homeAddress } = useQuery({
+    queryKey: ["home-address", studentId],
+    queryFn: () => Effect.runPromise(api.homeAddresses.homeAddress({ params: { studentId } })),
+    enabled: studentId !== "",
+  });
   const { data: options } = useQuery({
-    queryKey: ["booking-options", selectedStudentId],
+    queryKey: ["booking-options", selectedStudentId, homeAddress?.miles ?? null],
     queryFn: () =>
       Effect.runPromise(
         api.lessons.bookingOptions({ query: { student_id: selectedStudentId || undefined } }),
       ),
+    // Keeps the places on screen while new miles reprice them, but not another student's places.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === selectedStudentId ? previous : undefined,
   });
   // The chosen place while the student has a rate there, else the first place they have one.
   const option =
@@ -277,6 +292,30 @@ function BookLessonPage() {
             />
           </div>
 
+          {option.location_type === homeVisit ? (
+            option.mileage_cents === null ? (
+              <div className="mb-6 flex flex-col gap-3" data-testid="booking-needs-address">
+                <p className="text-sm text-muted">
+                  A lesson at your home adds mileage past the free distance. Save the address and we
+                  check the driving distance; the open times appear once it is known.
+                </p>
+                {homeAddress?.miles_status === "failed" ? (
+                  <p className="text-sm text-muted">
+                    If the address is right and still cannot be found, contact your teacher, who can
+                    enter the distance by hand.
+                  </p>
+                ) : null}
+                <HomeAddressCard studentId={studentId} isStaff={false} />
+              </div>
+            ) : (
+              <p className="mb-6 text-sm text-muted" data-testid="booking-mileage">
+                {option.mileage_cents === 0
+                  ? "No mileage: your home is inside the free distance."
+                  : `Mileage for a lesson at your home: ${formatCents(option.mileage_cents)}, added to the bill.`}
+              </p>
+            )
+          ) : null}
+
           {/* Student selector for parents */}
           {isParent && familyStudents.length > 0 ? (
             <div className="mb-6">
@@ -345,7 +384,8 @@ function BookLessonPage() {
           </div>
 
           {/* Slots by day */}
-          {slotsByDay.size === 0 ? (
+          {option.location_type === homeVisit &&
+          option.mileage_cents === null ? null : slotsByDay.size === 0 ? (
             <EmptyState message="No available slots this week. Try another week." />
           ) : (
             <div className="flex flex-col gap-6">
