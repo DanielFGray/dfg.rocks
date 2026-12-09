@@ -71,6 +71,10 @@ export interface AppPrivateRealtimeEvents {
   id: Generated<number>;
   subject: string;
   topic: string;
+  /**
+   * The transaction that wrote the event. Events are read once their transaction is older than every running one.
+   */
+  tx: Generated<string>;
 }
 
 export interface AppPrivateSessions {
