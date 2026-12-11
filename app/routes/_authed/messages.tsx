@@ -8,6 +8,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { api } from "../../lib/api.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
+import { roleCan } from "../../lib/capabilities.js";
 import { Button } from "../../components/ui/Button.js";
 import { EmptyState } from "../../components/ui/EmptyState.js";
 import { groupByPartner } from "../../components/messages/helpers.js";
@@ -42,7 +43,7 @@ const getMessagesPageData = createServerFn({ method: "GET" }).handler(() =>
           messages.map(serializeMessage);
 
         let students: ReturnType<typeof normalizeStudents> | null = null;
-        if (session.user.role === "admin") {
+        if (roleCan(session.user.role, "messageStudents")) {
           const peopleSvc = yield* People;
           students = normalizeStudents(yield* peopleSvc.listPeople("student"));
         }
@@ -124,19 +125,20 @@ function ResizableSidebar({
 
 function MessagesPage() {
   const router = useRouter();
-  const { user, isAdmin } = useAuth();
+  const { user, can } = useAuth();
+  const staffInbox = can("messageStudents");
   const [sidebarWidth, setSidebarWidth] = useState(288);
   const { messages: allMessages, students } = Route.useLoaderData();
 
   const nameMap = new Map<string, string>();
-  if (isAdmin && students) {
+  if (staffInbox && students) {
     students.forEach((s: { id: string; name: string }) => {
       nameMap.set(s.id, s.name);
     });
   }
 
   const getName = (partnerId: string): string => {
-    if (isAdmin) return nameMap.get(partnerId) ?? "Unknown Student";
+    if (staffInbox) return nameMap.get(partnerId) ?? "Unknown Student";
     return "Teacher";
   };
 
@@ -180,7 +182,7 @@ function MessagesPage() {
 
   // ---- No conversations: empty or compose ----
   if (conversations.size === 0) {
-    if (isAdmin) {
+    if (staffInbox) {
       return (
         <main data-testid="messages" className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 md:px-8">
           <h1 className="mb-8 text-3xl font-bold tracking-tight">Messages</h1>
@@ -240,9 +242,9 @@ function MessagesPage() {
     <main data-testid="messages" className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 md:px-8">
       <h1 className="mb-6 text-3xl font-bold tracking-tight">Messages</h1>
 
-      <div className={`flex h-[calc(100vh-12rem)] ${isAdmin ? "gap-0" : "gap-4"}`}>
+      <div className={`flex h-[calc(100vh-12rem)] ${staffInbox ? "gap-0" : "gap-4"}`}>
         {/* Conversation list sidebar */}
-        {isAdmin && (
+        {staffInbox && (
           <ResizableSidebar width={sidebarWidth} onWidthChange={setSidebarWidth}>
             <ConversationList
               conversations={conversations}
@@ -265,6 +267,7 @@ function MessagesPage() {
               myId={user.id}
               partnerName={getName(activePartner)}
               partnerId={activePartner}
+              linkPartner={can("viewPeople")}
               composeText={composeText}
               setComposeText={setComposeText}
               sendMessageMutation={sendMessageMutation}

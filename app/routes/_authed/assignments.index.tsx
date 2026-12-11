@@ -11,6 +11,7 @@ import * as SharedSchemas from "../../../shared/schemas.js";
 import { formatNotationTrackLabel } from "../../../shared/notationTracks.js";
 import { personDetailQuery } from "../../lib/queries.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
+import { roleCan } from "../../lib/capabilities.js";
 import { getErrorMessage } from "../../lib/errors.js";
 import {
   formatDuration,
@@ -46,7 +47,7 @@ const getAssignmentsPageData = createServerFn({ method: "GET" }).handler(() =>
 
         const materialService = yield* Materials;
 
-        if (session.user.role === "admin" || session.user.role === "teacher") {
+        if (roleCan(session.user.role, "manageAssignments")) {
           const peopleSvc = yield* People;
           const [studentsResult, libraryResult] = yield* Effect.all([
             peopleSvc.listPeople("student"),
@@ -109,10 +110,9 @@ function availableMaterialsForStudent(
 }
 
 function AssignmentsPage() {
-  const { user } = useAuth();
-  const isStaff = user?.role === "admin" || user?.role === "teacher";
+  const { can } = useAuth();
 
-  if (isStaff) {
+  if (can("manageAssignments")) {
     return <StaffAssignmentsPage />;
   }
 

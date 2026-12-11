@@ -1,14 +1,15 @@
 import { Outlet, createFileRoute } from "@tanstack/react-router";
-import { requireAdmin } from "../../lib/adminRoute.js";
+import { requireCapability } from "../../lib/requireCapability.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
 
 export const Route = createFileRoute("/_authed/billing")({
-  beforeLoad: requireAdmin,
+  beforeLoad: requireCapability("administer"),
   component: BillingLayout,
 });
 
 function BillingLayout() {
-  const { isAdmin } = useAuth();
-  if (!isAdmin) return null;
+  const { can } = useAuth();
+  const canAdminister = can("administer");
+  if (!canAdminister) return null;
   return <Outlet />;
 }

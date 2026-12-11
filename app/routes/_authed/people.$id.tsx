@@ -8,7 +8,7 @@ import { requiredValidator } from "../../lib/validators.js";
 import { fieldError } from "../../lib/form.js";
 import type { AssignedMaterial, PersonFamily, UserRole } from "../../../shared/schemas.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
-import { requireStaff } from "../../lib/adminRoute.js";
+import { requireCapability } from "../../lib/requireCapability.js";
 import { adminCoursesQuery, libraryQuery, personDetailQuery } from "../../lib/queries.js";
 import { Select } from "../../components/ui/Select.js";
 import { findNotationTrack, formatNotationTrackLabel } from "../../../shared/notationTracks.js";
@@ -43,7 +43,7 @@ function familyRoleLabel(family: PersonFamily): string {
 // Staff open this page. Each admin-only action on it calls an admin endpoint, so the page renders
 // those actions for admins alone; a teacher reads the same data.
 export const Route = createFileRoute("/_authed/people/$id")({
-  beforeLoad: requireStaff,
+  beforeLoad: requireCapability("viewPeople"),
   head: () => ({ meta: [{ title: "Person | DFG Portal" }] }),
   component: PersonPage,
   pendingComponent: () => <div>Loading...</div>,
@@ -52,12 +52,13 @@ export const Route = createFileRoute("/_authed/people/$id")({
 function PersonPage() {
   const { id } = Route.useParams();
   const queryClient = useQueryClient();
-  const { user: viewer, isAdmin } = useAuth();
+  const { user: viewer, can } = useAuth();
+  const canAdminister = can("administer");
   const { data: person } = useSuspenseQuery(personDetailQuery(id));
 
   // Only admins reach the course and material lists, so the queries wait for admin.
-  const { data: courses } = useQuery({ ...adminCoursesQuery, enabled: isAdmin });
-  const { data: library } = useQuery({ ...libraryQuery, enabled: isAdmin });
+  const { data: courses } = useQuery({ ...adminCoursesQuery, enabled: canAdminister });
+  const { data: library } = useQuery({ ...libraryQuery, enabled: canAdminister });
   const allCourses = courses ?? [];
   const allMaterials = library ?? [];
 
@@ -92,7 +93,7 @@ function PersonPage() {
     },
   });
   // An admin cannot change their own role; the server refuses it too.
-  const canChangeRole = isAdmin && viewer?.id !== id;
+  const canChangeRole = canAdminister && viewer?.id !== id;
   // Learner sections (courses, materials, recurring billing) apply to students only.
   const isLearner = person.role === "student";
 
@@ -294,7 +295,7 @@ function PersonPage() {
         <section className="mb-10">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-xl font-semibold text-primary">Enrolled Courses</h2>
-            {isAdmin && availableCourses.length > 0 ? (
+            {canAdminister && availableCourses.length > 0 ? (
               <Button variant="outline" onClick={openEnroll} data-testid="enroll-student" size="sm">
                 + Enroll
               </Button>
@@ -304,7 +305,7 @@ function PersonPage() {
             <EmptyState
               message="Not enrolled in any courses."
               action={
-                isAdmin && availableCourses.length > 0
+                canAdminister && availableCourses.length > 0
                   ? { label: "Enroll in Course", onClick: openEnroll }
                   : undefined
               }
@@ -324,7 +325,7 @@ function PersonPage() {
                       </Link>
                       <span className="ml-3 text-sm text-muted">{c.instrument}</span>
                     </div>
-                    {isAdmin ? (
+                    {canAdminister ? (
                       <Button variant="ghost" onClick={openUnenroll(c)} size="xs" tone="danger">
                         Unenroll
                       </Button>
@@ -341,7 +342,7 @@ function PersonPage() {
         <section>
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-xl font-semibold text-primary">Assigned Materials</h2>
-            {isAdmin && availableMaterials.length > 0 ? (
+            {canAdminister && availableMaterials.length > 0 ? (
               <Button
                 variant="outline"
                 onClick={openAssign}
@@ -356,7 +357,7 @@ function PersonPage() {
             <EmptyState
               message="No materials assigned."
               action={
-                isAdmin && availableMaterials.length > 0
+                canAdminister && availableMaterials.length > 0
                   ? { label: "Assign Material", onClick: openAssign }
                   : undefined
               }
@@ -376,7 +377,7 @@ function PersonPage() {
                       return track ? ` · ${formatNotationTrackLabel(track)}` : "";
                     })()}
                   </span>
-                  {isAdmin ? (
+                  {canAdminister ? (
                     <Button
                       variant="ghost"
                       onClick={openUnassign(m)}
@@ -396,7 +397,7 @@ function PersonPage() {
 
       {isLearner ? <HomeAddressCard studentId={id} isStaff /> : null}
 
-      {isLearner && isAdmin ? <StudentRecurringBilling studentId={id} /> : null}
+      {isLearner && canAdminister ? <StudentRecurringBilling studentId={id} /> : null}
 
       <Modal open={enrollModalOpen} onClose={closeEnroll} title="Enroll in Course">
         <form

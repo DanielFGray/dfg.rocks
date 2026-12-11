@@ -7,7 +7,7 @@ export const Route = createFileRoute("/_authed/bills")({
 });
 
 function MyBillsLayout() {
-  const { user, isStaff } = useAuth();
-  if (isStaff || !user) return null;
+  const { user, can } = useAuth();
+  if (!can("payBills") || !user) return null;
   return <Outlet />;
 }

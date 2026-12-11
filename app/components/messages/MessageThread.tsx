@@ -10,6 +10,7 @@ export function MessageThread({
   myId,
   partnerName,
   partnerId,
+  linkPartner,
   composeText,
   setComposeText,
   sendMessageMutation,
@@ -19,6 +20,8 @@ export function MessageThread({
   myId: string;
   partnerName: string;
   partnerId: string;
+  /** Whether the viewer may open the partner's people page; otherwise the name is plain text. */
+  linkPartner: boolean;
   composeText: string;
   setComposeText: (text: string) => void;
   sendMessageMutation: ReturnType<
@@ -67,9 +70,13 @@ export function MessageThread({
       {/* Header */}
       <div className="shrink-0 border-b border-overlay/6 px-5 py-3">
         <h2 className="text-lg font-semibold text-primary">
-          <Link to="/people/$id" params={{ id: partnerId }}>
-            {partnerName}
-          </Link>
+          {linkPartner ? (
+            <Link to="/people/$id" params={{ id: partnerId }}>
+              {partnerName}
+            </Link>
+          ) : (
+            partnerName
+          )}
         </h2>
       </div>
 

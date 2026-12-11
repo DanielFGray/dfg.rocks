@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../lib/hooks/useAuth.js";
+import type { Capability } from "../lib/capabilities.js";
 import { messagesQuery, useSwitchActiveStudent } from "../lib/queries.js";
 import { api } from "../lib/api.js";
 import { resetAuthClientState } from "../lib/authClientState.js";
@@ -19,32 +20,33 @@ const navItems: Array<{
   id: string;
   label: string;
   mobileLabel?: string;
-  adminOnly?: boolean;
-  staffOnly?: boolean;
-  nonAdminOnly?: boolean;
+  /** Shown only to holders of this capability. */
+  needs?: Capability;
+  /** Hidden from holders of this capability. */
+  unless?: Capability;
   parentOnly?: boolean;
   payerOnly?: boolean;
 }> = [
   { to: "/dashboard", id: "nav-dashboard", label: "Dashboard" },
-  { to: "/lessons", id: "nav-lessons", label: "Lessons", adminOnly: true },
+  { to: "/lessons", id: "nav-lessons", label: "Lessons", needs: "administer" },
   { to: "/messages", id: "nav-messages", label: "Messages" },
   { to: "/courses", id: "nav-courses", label: "Courses" },
-  { to: "/library", id: "nav-library", label: "Library", adminOnly: true },
+  { to: "/library", id: "nav-library", label: "Library", needs: "administer" },
   { to: "/assignments", id: "nav-assignments", label: "Assignments" },
   {
     to: "/my-lessons",
     id: "nav-my-lessons",
     label: "My Lessons",
-    nonAdminOnly: true,
+    unless: "administer",
   },
-  { to: "/people", id: "nav-people", label: "People", staffOnly: true },
-  { to: "/billing/monthly", id: "nav-payments", label: "Payments", adminOnly: true },
-  { to: "/billing", id: "nav-billing", label: "Billing", adminOnly: true },
+  { to: "/people", id: "nav-people", label: "People", needs: "viewPeople" },
+  { to: "/billing/monthly", id: "nav-payments", label: "Payments", needs: "administer" },
+  { to: "/billing", id: "nav-billing", label: "Billing", needs: "administer" },
   {
     to: "/submissions",
     id: "nav-submissions",
     label: "Submissions",
-    adminOnly: true,
+    needs: "administer",
   },
   { to: "/bills", id: "nav-my-bills", label: "My bills", payerOnly: true },
   { to: "/family", id: "nav-family", label: "Family", parentOnly: true },
@@ -57,7 +59,7 @@ export function PortalNav() {
   const [menuOpen, setMenuOpen] = useState(false);
   // Scrolling down hides the nav; scrolling up or moving to another page shows it.
   const [scrolledAway, setScrolledAway] = useState(false);
-  const { isAdmin, isStaff, user, isParent, isPayer, familyStudents, activeStudentId } = useAuth();
+  const { can, user, isParent, isPayer, familyStudents, activeStudentId } = useAuth();
   const switchStudent = useSwitchActiveStudent();
   const navigate = useNavigate();
   const router = useRouter();
@@ -96,11 +98,10 @@ export function PortalNav() {
 
   const visibleItems = navItems.filter(
     (it) =>
-      (it.adminOnly ? isAdmin : true) &&
-      (it.staffOnly ? isStaff : true) &&
-      (it.nonAdminOnly ? !isAdmin : true) &&
+      (it.needs ? can(it.needs) : true) &&
+      (it.unless ? !can(it.unless) : true) &&
       (it.parentOnly ? isParent : true) &&
-      (it.payerOnly ? isPayer && !isStaff : true),
+      (it.payerOnly ? isPayer && can("payBills") : true),
   );
 
   const studentOptions = familyStudents.map((s) => ({

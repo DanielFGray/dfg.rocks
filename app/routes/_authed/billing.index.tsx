@@ -16,7 +16,8 @@ export const Route = createFileRoute("/_authed/billing/")({
 });
 
 function BillingPage() {
-  const { isAdmin } = useAuth();
+  const { can } = useAuth();
+  const canAdminister = can("administer");
   const {
     data: payers,
     isLoading,
@@ -24,10 +25,10 @@ function BillingPage() {
   } = useQuery({
     queryKey: ["admin", "billing", "payers"],
     queryFn: () => Effect.runPromise(api.payersAdmin.billingPayers()),
-    enabled: isAdmin,
+    enabled: canAdminister,
   });
 
-  if (!isAdmin) return null;
+  if (!canAdminister) return null;
   const summaries = payers ?? [];
 
   const totalOutstanding = summaries.reduce((s, p) => s + p.outstanding_cents, 0);
