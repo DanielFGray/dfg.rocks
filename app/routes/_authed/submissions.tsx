@@ -7,6 +7,7 @@ import { useMutation } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { Sessions } from "../../../server/services/sessions.js";
+import { userCan } from "../../lib/capabilities.js";
 import { api } from "../../lib/api.js";
 import type { Submission } from "../../../shared/schemas.js";
 import { runServerEffect } from "../../lib/serverEffect.js";
@@ -36,7 +37,7 @@ const getSubmissionsPageData = createServerFn({ method: "GET" }).handler(() =>
     Effect.gen(function* () {
       const token = getCookie("session");
       const session = yield* Sessions.use((sessions) => sessions.requireSession(token));
-      if (session.user.role !== "admin") {
+      if (!userCan(session.user, "administer")) {
         throw new Forbidden({ message: "Forbidden", reason: "access_denied" });
       }
       const { inbox, spam, families } = yield* Effect.all({

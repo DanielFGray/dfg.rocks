@@ -113,7 +113,7 @@ function RatingSelector({
             value={String(stars)}
             aria-label={`Rate ${stars} out of 5`}
             onPress={onConfirm ? () => onConfirm(stars) : undefined}
-            className="cursor-pointer rounded-md p-1 transition-colors data-hovered:bg-overlay/6 data-disabled:cursor-not-allowed data-disabled:opacity-50 data-focus-visible:ring-2 data-focus-visible:ring-accent/60 data-focus-visible:outline-hidden"
+            className="cursor-pointer rounded-md p-1 transition-colors data-disabled:cursor-not-allowed data-disabled:opacity-50 data-focus-visible:ring-2 data-focus-visible:ring-accent/60 data-focus-visible:outline-hidden data-hovered:bg-overlay/6"
           >
             <StarIcon filled={active} />
           </AriaRadio>
@@ -152,9 +152,9 @@ export function StudentAssignmentDetail({
   /** The assigned track drawn on the server; see MaterialPreview. */
   staticScore?: StaticScore | null;
 }) {
-  const { user, isParent, activeStudentId } = useAuth();
+  const { user, can, isParent, activeStudentId } = useAuth();
   const takesStudentId = isParent ? activeStudentId : user?.id;
-  const canTrackAssignments = user?.role === "student" || isParent;
+  const canTrackAssignments = can("practice");
   const queryClient = useQueryClient();
   const category = categorize(material.mime_type, material.original_filename);
   const tracking = assignmentTrackingQuery(material.id);

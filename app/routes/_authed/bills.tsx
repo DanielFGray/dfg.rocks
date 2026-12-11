@@ -1,13 +1,8 @@
 import { Outlet, createFileRoute } from "@tanstack/react-router";
-import { useAuth } from "../../lib/hooks/useAuth.js";
+import { requireCapability } from "../../lib/requireCapability.js";
 
 export const Route = createFileRoute("/_authed/bills")({
   head: () => ({ meta: [{ title: "My bills | DFG Portal" }] }),
-  component: MyBillsLayout,
+  beforeLoad: requireCapability("payBills"),
+  component: Outlet,
 });
-
-function MyBillsLayout() {
-  const { user, can } = useAuth();
-  if (!can("payBills") || !user) return null;
-  return <Outlet />;
-}

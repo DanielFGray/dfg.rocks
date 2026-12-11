@@ -16,7 +16,7 @@ import { getCookie } from "@tanstack/react-start/server";
 import { useForm } from "@tanstack/react-form";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/hooks/useAuth.js";
-import { roleCan } from "../lib/capabilities.js";
+import { userCan } from "../lib/capabilities.js";
 import { requiredValidator } from "../lib/validators.js";
 import { fieldError } from "../lib/form.js";
 import type { CourseDetail, Module, ModuleWithMaterials, User } from "../../shared/schemas.js";
@@ -68,7 +68,7 @@ const getCourseDetailData = createServerFn({ method: "GET" })
         const session = yield* Sessions.use((sessions) =>
           sessions.validateSessionToken(getCookie("session")),
         );
-        const canAdminister = roleCan(session?.user.role, "administer");
+        const canAdminister = userCan(session?.user, "administer");
         const signedIn = session !== null;
         // A course id that is not a uuid names no course, so it is missing without a query.
         return yield* Option.match(S.decodeOption(CourseId)(data.courseId), {

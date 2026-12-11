@@ -18,6 +18,7 @@ import { GoogleCalendar } from "../../../server/services/googleCalendar.js";
 import { TestimonialReminder } from "../../../server/services/testimonialReminder.js";
 import { serializeUserEmail, serializeTestimonial } from "../../../shared/responseMappers.js";
 import { Sessions } from "../../../server/services/sessions.js";
+import { userCan } from "../../lib/capabilities.js";
 
 const getSettingsPageData = createServerFn({ method: "GET" }).handler(() =>
   runServerEffect(
@@ -28,7 +29,7 @@ const getSettingsPageData = createServerFn({ method: "GET" }).handler(() =>
       return yield* Effect.gen(function* () {
         const emailsEffect = Account.use((accountService) => accountService.myEmails());
 
-        if (session.user.role !== "admin") {
+        if (!userCan(session.user, "administer")) {
           const [emails, testimonial] = yield* Effect.all([
             emailsEffect,
             Testimonials.use((testimonialService) =>

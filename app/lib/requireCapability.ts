@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { redirect } from "@tanstack/react-router";
-import { roleCan, type Capability } from "./capabilities.js";
+import { userCan, type Capability } from "./capabilities.js";
 import { fetchAuthUser } from "./queries.js";
 
 /**
@@ -10,6 +10,6 @@ import { fetchAuthUser } from "./queries.js";
 export function requireCapability(capability: Capability) {
   return async ({ context }: { context: { queryClient: QueryClient } }) => {
     const auth = await fetchAuthUser(context.queryClient);
-    if (!roleCan(auth.user?.role, capability)) throw redirect({ to: "/dashboard" });
+    if (!userCan(auth.user, capability)) throw redirect({ to: "/dashboard" });
   };
 }

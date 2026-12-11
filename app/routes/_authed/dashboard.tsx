@@ -8,7 +8,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { api } from "../../lib/api.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
-import { roleCan } from "../../lib/capabilities.js";
+import { userCan } from "../../lib/capabilities.js";
 import { AdminDashboard } from "../../components/dashboard/AdminDashboard.js";
 import { StudentDashboard } from "../../components/dashboard/StudentDashboard.js";
 import { ParentOnboarding } from "../../components/dashboard/ParentOnboarding.js";
@@ -45,7 +45,7 @@ const getDashboardPageData = createServerFn({ method: "GET" }).handler(() =>
         const effective = resolveEffectiveStudent(session);
         const filterStudentId = effective.isActing ? effective.studentId : undefined;
 
-        if (roleCan(session.user.role, "administer")) {
+        if (userCan(session.user, "administer")) {
           const today = todayRange();
           const week = weekRange();
           const data = yield* Effect.all({

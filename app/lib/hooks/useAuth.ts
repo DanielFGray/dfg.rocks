@@ -1,14 +1,14 @@
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { authUserQuery } from "../queries.js";
 import type { AuthState } from "../auth.js";
-import { roleCan, type CanFn } from "../capabilities.js";
+import { userCan, type CanFn } from "../capabilities.js";
 
 export function useAuth(): AuthState & { can: CanFn } {
   const { data } = useSuspenseQuery(authUserQuery);
 
   return {
     user: data.user,
-    can: (capability) => roleCan(data.user?.role, capability),
+    can: (capability) => userCan(data.user, capability),
     needsOnboarding: data.needsOnboarding,
     isParent: data.isParent,
     isPayer: data.isPayer,

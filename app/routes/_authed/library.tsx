@@ -6,6 +6,7 @@ import { useMutation } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { Sessions } from "../../../server/services/sessions.js";
+import { userCan } from "../../lib/capabilities.js";
 import { api } from "../../lib/api.js";
 import type { ContentVisibility, Material } from "../../../shared/schemas.js";
 import { runServerEffect } from "../../lib/serverEffect.js";
@@ -26,7 +27,7 @@ const getLibraryPageData = createServerFn({ method: "GET" }).handler(() =>
     Effect.gen(function* () {
       const token = getCookie("session");
       const session = yield* Sessions.use((sessions) => sessions.requireSession(token));
-      if (session.user.role !== "admin") {
+      if (!userCan(session.user, "administer")) {
         return null;
       }
       const rows = yield* Materials.use((materialService) =>

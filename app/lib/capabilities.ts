@@ -1,22 +1,29 @@
+import type { UserRole } from "../../shared/schemas.js";
+
 /**
- * The role policy: which capability each role holds. Navigation, route guards, loaders and pages
- * ask `roleCan(role, capability)`; none of them compares a role name. The server enforces the same
- * rules with RLS and its own guards, so this table only decides what the client shows and
- * where it sends the visitor.
+ * The role policy: which capability each account holds. Navigation, route guards, pages and the
+ * server functions that load them ask `userCan(user, capability)`; none of them compares a role
+ * name. RLS and the API's guards stay the authority over data, so this table decides what the
+ * portal shows, where it sends the visitor and which data a page asks for.
  *
- * A teacher holds every staff capability (people, messaging students, assignments) and none
- * of the admin-only ones (business data, billing, content, role changes). A visitor with no role,
- * such as a free member, holds no capability.
+ * A teacher holds every staff capability (people, messaging students, assignments) and none of
+ * the admin-only ones (business data, billing, content, role changes). A free member (an account
+ * whose role is null: signed in, not admitted) holds only staff messaging. Public content needs no
+ * capability, since every signed-in account may read it.
  */
 export const capabilities = [
   /** Open the people list and a person's detail page. */
   "viewPeople",
-  /** See every student's conversation and write to any student. Others write to staff only. */
+  /** Read every member's conversation with staff and write to any member. */
   "messageStudents",
   /** Assign materials to students and review all assignments. */
   "manageAssignments",
-  /** Act on lessons, library, submissions, courses, billing and roles. */
+  /** Act on lessons, library, submissions, courses, billing, settings and roles. */
   "administer",
+  /** Write to staff in one's own conversation (the active child's, for a parent acting for one). */
+  "messageStaff",
+  /** Track listening time and self-reviews on one's own or the active child's assignments. */
+  "practice",
   /** Pay bills as a family payer; staff see everyone's bills elsewhere instead. */
   "payBills",
 ] as const;
@@ -24,17 +31,24 @@ export const capabilities = [
 export type Capability = (typeof capabilities)[number];
 
 const staff: readonly Capability[] = ["viewPeople", "messageStudents", "manageAssignments"];
+const learner: readonly Capability[] = ["messageStaff", "practice", "payBills"];
 
-const policy: Record<string, readonly Capability[]> = {
+const policy = {
   admin: [...staff, "administer"],
   teacher: staff,
-  parent: ["payBills"],
-  student: ["payBills"],
-};
+  parent: learner,
+  student: learner,
+} satisfies Record<UserRole, readonly Capability[]>;
 
-/** Whether `role` (null for a signed-out visitor or one with no role) holds `capability`. */
-export function roleCan(role: string | null | undefined, capability: Capability): boolean {
-  return role != null && (policy[role]?.includes(capability) ?? false);
+const freeMember: readonly Capability[] = ["messageStaff"];
+
+/** An account as the policy reads it: a null role is a free member. */
+export type PolicySubject = { readonly role: UserRole | null };
+
+/** Whether `user` holds `capability`. A signed-out visitor (no user) holds none. */
+export function userCan(user: PolicySubject | null | undefined, capability: Capability): boolean {
+  if (!user) return false;
+  return (user.role === null ? freeMember : policy[user.role]).includes(capability);
 }
 
 /** The shape pages read from `useAuth().can`. */
