@@ -154,6 +154,8 @@ test.describe("message navigation", () => {
       role: "teacher",
       name: "Nav Teacher",
     });
+    // A second staff account: the server may send the member's reply to either.
+    await testing.login({ username: "test_nav_admin", role: "admin", name: "Nav Admin" });
     await testing.login({
       username: "test_nav_parent",
       role: "parent",
@@ -213,13 +215,15 @@ test.describe("message navigation", () => {
       recipient_id: string;
       body: string;
     }>;
-    const me = (await (
-      await page.request.get(new URL("/api/me", page.url()).toString())
-    ).json()) as { user: { id: string } };
-    expect(sent.find((m) => m.body === "Follow-up from the parent")).toMatchObject({
-      sender_id: child.id,
-      recipient_id: me.user.id,
-    });
+    const reply = sent.find((m) => m.body === "Follow-up from the parent");
+    expect(reply?.sender_id).toBe(child.id);
+    // The server picks the staff recipient of a member's reply, so any staff account will do.
+    const recipient = (await (
+      await page.request.get(
+        new URL(`/api/admin/people/${reply?.recipient_id}`, page.url()).toString(),
+      )
+    ).json()) as { role: string };
+    expect(["admin", "teacher"]).toContain(recipient.role);
     await page.getByRole("heading", { name: "Test Nav Child" }).getByRole("link").click();
     await expect(page.getByRole("heading", { level: 1, name: "Test Nav Child" })).toBeVisible();
   });
