@@ -261,6 +261,16 @@ export const Message = S.Struct({
 
 export type Message = S.Schema.Type<typeof Message>;
 
+/** An account on one side of a message: its role decides which side, its name labels it. */
+export const MessageParticipant = S.Struct({
+  id: S.String,
+  username: S.String,
+  name: S.NullOr(S.String),
+  role: UserRole,
+});
+
+export type MessageParticipant = S.Schema.Type<typeof MessageParticipant>;
+
 export const Family = S.Struct({
   id: S.String,
   slug: S.String,

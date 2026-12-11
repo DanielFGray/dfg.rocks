@@ -8,16 +8,15 @@ import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { api } from "../../lib/api.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
-import { roleCan } from "../../lib/capabilities.js";
+import { userCan } from "../../lib/capabilities.js";
 import { Button } from "../../components/ui/Button.js";
 import { EmptyState } from "../../components/ui/EmptyState.js";
-import { groupByPartner } from "../../components/messages/helpers.js";
+import { conversationView, groupByMember } from "../../components/messages/helpers.js";
 import { MessageThread } from "../../components/messages/MessageThread.js";
 import { ConversationList } from "../../components/messages/ConversationList.js";
 import { runServerEffect } from "../../lib/serverEffect.js";
 import { Messages } from "../../../server/services/messages.js";
-import { People } from "../../../server/services/people.js";
-import { serializeMessage, normalizeStudents } from "../../../shared/responseMappers.js";
+import { serializeMessage } from "../../../shared/responseMappers.js";
 import { Sessions, resolveEffectiveStudent } from "../../../server/services/sessions.js";
 
 const getMessagesPageData = createServerFn({ method: "GET" }).handler(() =>
@@ -39,18 +38,14 @@ const getMessagesPageData = createServerFn({ method: "GET" }).handler(() =>
           },
           filterStudentId,
         );
-        const serializedMessages: ReturnType<typeof serializeMessage>[] =
-          messages.map(serializeMessage);
-
-        let students: ReturnType<typeof normalizeStudents> | null = null;
-        if (roleCan(session.user.role, "messageStudents")) {
-          const peopleSvc = yield* People;
-          students = normalizeStudents(yield* peopleSvc.listPeople("student"));
-        }
+        const participantIds = new Set(messages.flatMap((m) => [m.sender_id, m.recipient_id]));
+        const participants = yield* messageService.participants([...participantIds]);
 
         return {
-          messages: serializedMessages,
-          students,
+          messages: messages.map(serializeMessage),
+          participants,
+          /** The member whose conversation a viewer outside staff reads and writes in. */
+          ownMemberId: effective.studentId,
         };
       }).pipe(withAuthContext(session.session.id));
     }),
@@ -128,34 +123,34 @@ function MessagesPage() {
   const { user, can } = useAuth();
   const staffInbox = can("messageStudents");
   const [sidebarWidth, setSidebarWidth] = useState(288);
-  const { messages: allMessages, students } = Route.useLoaderData();
+  const { messages: allMessages, participants, ownMemberId } = Route.useLoaderData();
 
-  const nameMap = new Map<string, string>();
-  if (staffInbox && students) {
-    students.forEach((s: { id: string; name: string }) => {
-      nameMap.set(s.id, s.name);
-    });
-  }
-
-  const getName = (partnerId: string): string => {
-    if (staffInbox) return nameMap.get(partnerId) ?? "Unknown Student";
-    return "Teacher";
+  const people = new Map(participants.map((p) => [p.id, p]));
+  const isStaff = (id: string) => userCan(people.get(id), "messageStudents");
+  const getName = (memberId: string): string => {
+    const person = people.get(memberId);
+    return person ? (person.name ?? person.username) : "Unknown member";
   };
 
   if (!user) return null;
 
-  const conversations = groupByPartner(allMessages, user.id);
-  const partnerIds = Array.from(conversations.keys());
+  const allConversations = groupByMember(allMessages, isStaff);
+  // Staff read every member's conversation; anyone else reads only their own.
+  const ownThread = allConversations.get(ownMemberId);
+  const conversations = staffInbox
+    ? allConversations
+    : new Map(ownThread ? [[ownMemberId, ownThread]] : []);
+  const memberIds = Array.from(conversations.keys());
 
-  const [selectedPartner, setSelectedPartner] = useState<string | null>(null);
+  const [selectedMember, setSelectedMember] = useState<string | null>(null);
   const [composeText, setComposeText] = useState("");
 
   // Auto-select first conversation if none selected
-  const activePartner =
-    selectedPartner && conversations.has(selectedPartner)
-      ? selectedPartner
-      : partnerIds.length > 0
-        ? partnerIds[0]!
+  const activeMember =
+    selectedMember && conversations.has(selectedMember)
+      ? selectedMember
+      : memberIds.length > 0
+        ? memberIds[0]!
         : null;
 
   // ---- Mutations ----
@@ -236,7 +231,7 @@ function MessagesPage() {
     );
   }
 
-  const activeThread = activePartner ? (conversations.get(activePartner) ?? []) : [];
+  const activeThread = activeMember ? (conversations.get(activeMember) ?? []) : [];
 
   return (
     <main data-testid="messages" className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 md:px-8">
@@ -248,11 +243,11 @@ function MessagesPage() {
           <ResizableSidebar width={sidebarWidth} onWidthChange={setSidebarWidth}>
             <ConversationList
               conversations={conversations}
-              activePartner={activePartner}
+              activeMember={activeMember}
               myId={user.id}
               getName={getName}
               onSelect={(id) => {
-                setSelectedPartner(id);
+                setSelectedMember(id);
                 setComposeText("");
               }}
             />
@@ -261,13 +256,14 @@ function MessagesPage() {
 
         {/* Thread panel */}
         <div className="flex-1 overflow-hidden rounded-xl border border-overlay/6 bg-card">
-          {activePartner ? (
+          {activeMember ? (
             <MessageThread
               thread={activeThread}
-              myId={user.id}
-              partnerName={getName(activePartner)}
-              partnerId={activePartner}
-              linkPartner={can("viewPeople")}
+              view={conversationView(activeMember, getName(activeMember), {
+                staffSide: staffInbox,
+                viewPeople: can("viewPeople"),
+              })}
+              readerId={user.id}
               composeText={composeText}
               setComposeText={setComposeText}
               sendMessageMutation={sendMessageMutation}

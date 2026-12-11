@@ -1,22 +1,67 @@
 import type { Message } from "../../../shared/schemas.js";
 
-/** Group messages by conversation partner (the other user's ID). */
-export function groupByPartner(messages: readonly Message[], myId: string): Map<string, Message[]> {
+/**
+ * Groups messages into conversations, one per member (a student, parent or free member). Staff
+ * share the other side, so a conversation holds every staff member's messages with that member.
+ * A message belongs to its sender's conversation, unless staff sent it; then it belongs to its
+ * recipient's. Each conversation is sorted oldest first.
+ */
+export function groupByMember(
+  messages: readonly Message[],
+  isStaff: (accountId: string) => boolean,
+): Map<string, Message[]> {
   const groups = new Map<string, Message[]>();
   messages.forEach((msg) => {
-    const partnerId = msg.sender_id === myId ? msg.recipient_id : msg.sender_id;
-    const thread = groups.get(partnerId);
+    const memberId = isStaff(msg.sender_id) ? msg.recipient_id : msg.sender_id;
+    const thread = groups.get(memberId);
     if (thread) {
       thread.push(msg);
     } else {
-      groups.set(partnerId, [msg]);
+      groups.set(memberId, [msg]);
     }
   });
-  // Sort each thread oldest-first for display
   groups.forEach((thread) => {
     thread.sort((a, b) => a.created_at.getTime() - b.created_at.getTime());
   });
   return groups;
+}
+
+/** How one conversation shows to its viewer, who reads it from one of its two sides. */
+export type ConversationView = {
+  /** The thread heading. */
+  title: string;
+  /** The person page the heading links to, or null when the viewer may not open it. */
+  linkedPersonId: string | null;
+  /** The recipient of a reply; undefined lets the server choose a staff member. */
+  replyTo: string | undefined;
+  /** Whether the viewer's side sent the message, which places it on the right. */
+  fromViewerSide: (msg: Message) => boolean;
+};
+
+/**
+ * The view of `memberId`'s conversation. Staff see the member by name and reply to them; the
+ * member's side sees "Teacher" and replies to staff. The heading links to the member only for a
+ * viewer who may open people pages.
+ */
+export function conversationView(
+  memberId: string,
+  memberName: string,
+  viewer: { staffSide: boolean; viewPeople: boolean },
+): ConversationView {
+  const fromMember = (msg: Message) => msg.sender_id === memberId;
+  return viewer.staffSide
+    ? {
+        title: memberName,
+        linkedPersonId: viewer.viewPeople ? memberId : null,
+        replyTo: memberId,
+        fromViewerSide: (msg) => !fromMember(msg),
+      }
+    : {
+        title: "Teacher",
+        linkedPersonId: null,
+        replyTo: undefined,
+        fromViewerSide: fromMember,
+      };
 }
 
 /** Counts the messages to `myId` that are unread: one conversation's, or all of them. */
