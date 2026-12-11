@@ -260,7 +260,7 @@ function MessagesPage() {
           {activeMember ? (
             <MessageThread
               thread={activeThread}
-              view={conversationView(activeMember, getName(activeMember), {
+              view={conversationView(activeMember, activeThread, getName(activeMember), {
                 staffSide: staffInbox,
                 viewPeople: can("viewPeople"),
               })}

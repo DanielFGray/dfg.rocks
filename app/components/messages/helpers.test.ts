@@ -40,38 +40,44 @@ describe("conversationView", () => {
   const fromAdmin = msg("admin", "child");
 
   it("shows staff the member by name, linked, and replies to the member", () => {
-    const view = conversationView("child", "Ada", {
+    const view = conversationView("child", [fromChild, fromAdmin], "Ada", {
       staffSide: true,
       viewPeople: true,
     });
-    expect(view).toMatchObject({
-      title: "Ada",
-      linkedPersonId: "child",
-      replyTo: "child",
-    });
+    expect(view).toMatchObject({ title: "Ada", linkedPersonId: "child", replyTo: "child" });
     expect(view.fromViewerSide(fromAdmin)).toBe(true);
     expect(view.fromViewerSide(fromChild)).toBe(false);
   });
 
   it("links the member only for a viewer who may open people pages", () => {
-    const view = conversationView("child", "Ada", {
+    const view = conversationView("child", [fromChild], "Ada", {
       staffSide: true,
       viewPeople: false,
     });
     expect(view.linkedPersonId).toBeNull();
   });
 
-  it("shows the member's side the teacher, unlinked, and lets the server choose the staff recipient", () => {
-    const view = conversationView("child", "Ada", {
+  it("shows the member's side the teacher, unlinked", () => {
+    const view = conversationView("child", [fromChild, fromAdmin], "Ada", {
       staffSide: false,
       viewPeople: false,
     });
-    expect(view).toMatchObject({
-      title: "Teacher",
-      linkedPersonId: null,
-      replyTo: undefined,
-    });
+    expect(view).toMatchObject({ title: "Teacher", linkedPersonId: null });
     expect(view.fromViewerSide(fromChild)).toBe(true);
     expect(view.fromViewerSide(fromAdmin)).toBe(false);
   });
+
+  it.each([
+    ["staff wrote last", [msg("child", "teacher"), msg("admin", "child")], "admin"],
+    ["the member wrote last", [msg("admin", "child"), msg("child", "teacher")], "teacher"],
+  ])(
+    "sends the member's reply to the staff account in the latest message when %s",
+    (_, thread, staff) => {
+      const view = conversationView("child", thread, "Ada", {
+        staffSide: false,
+        viewPeople: false,
+      });
+      expect(view.replyTo).toBe(staff);
+    },
+  );
 });

@@ -39,29 +39,34 @@ export type ConversationView = {
 };
 
 /**
- * The view of `memberId`'s conversation. Staff see the member by name and reply to them; the
- * member's side sees "Teacher" and replies to staff. The heading links to the member only for a
- * viewer who may open people pages.
+ * The view of `memberId`'s conversation, whose messages are `thread` (oldest first). Staff see the
+ * member by name and reply to them. The member's side sees "Teacher" and replies to the staff
+ * account in the latest message, so the staff member being answered gets the reply, its unread
+ * count and its notice. The heading links to the member only for a viewer who may open people
+ * pages.
  */
 export function conversationView(
   memberId: string,
+  thread: readonly Message[],
   memberName: string,
   viewer: { staffSide: boolean; viewPeople: boolean },
 ): ConversationView {
   const fromMember = (msg: Message) => msg.sender_id === memberId;
-  return viewer.staffSide
-    ? {
-        title: memberName,
-        linkedPersonId: viewer.viewPeople ? memberId : null,
-        replyTo: memberId,
-        fromViewerSide: (msg) => !fromMember(msg),
-      }
-    : {
-        title: "Teacher",
-        linkedPersonId: null,
-        replyTo: undefined,
-        fromViewerSide: fromMember,
-      };
+  if (viewer.staffSide) {
+    return {
+      title: memberName,
+      linkedPersonId: viewer.viewPeople ? memberId : null,
+      replyTo: memberId,
+      fromViewerSide: (msg) => !fromMember(msg),
+    };
+  }
+  const latest = thread.at(-1);
+  return {
+    title: "Teacher",
+    linkedPersonId: null,
+    replyTo: latest && (fromMember(latest) ? latest.recipient_id : latest.sender_id),
+    fromViewerSide: fromMember,
+  };
 }
 
 /** Counts the messages to `myId` that are unread: one conversation's, or all of them. */

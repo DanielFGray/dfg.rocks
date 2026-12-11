@@ -1,4 +1,26 @@
+import type { Page } from "@playwright/test";
 import { test, expect, loginViaUi } from "./helpers.js";
+
+type StoredMessage = { sender_id: string; recipient_id: string; body: string };
+
+/**
+ * Sends `body` from the open thread and returns the message the server stored. Text typed before
+ * hydration is reset by it, so this types until Send is enabled. The returned row, not the
+ * thread's text (the compose box holds the same words), proves the message was sent.
+ */
+const sendFromThread = async (page: Page, body: string): Promise<StoredMessage> => {
+  await expect(async () => {
+    await page.getByTestId("compose-input").fill(body);
+    await expect(page.getByTestId("send-btn")).toBeEnabled({ timeout: 500 });
+  }).toPass();
+  const posted = page.waitForResponse(
+    (r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/messages",
+  );
+  await page.getByTestId("send-btn").click();
+  const response = await posted;
+  expect(response.ok()).toBe(true);
+  return (await response.json()) as StoredMessage;
+};
 
 type Role = "admin" | "teacher" | "parent" | "student";
 
@@ -150,17 +172,42 @@ test.describe("message navigation", () => {
     await expect(page.getByText("Hello student")).toBeVisible();
   });
 
+  test("a student's reply goes to the staff member who wrote, not another staff account", async ({
+    page,
+    testing,
+  }) => {
+    // The admin exists first, so a server-chosen recipient would likely be the admin.
+    await testing.login({ username: "test_nav_admin", role: "admin", name: "Nav Admin" });
+    await testing.login({ username: "test_nav_teacher", role: "teacher", name: "Nav Teacher" });
+    await testing.login({ username: "test_nav_student", role: "student", name: "Nav Student" });
+    await testing.seedMessage({
+      sender_username: "test_nav_teacher",
+      recipient_username: "test_nav_student",
+      body: "Practice the scale this week",
+    });
+    await loginViaUi(page, "test_nav_student", "testpassword123");
+    await page.goto("/messages");
+    const inbox = (await (
+      await page.request.get(new URL("/api/messages", page.url()).toString())
+    ).json()) as StoredMessage[];
+    const teacherId = inbox.find((m) => m.body === "Practice the scale this week")?.sender_id;
+    expect(teacherId).toBeDefined();
+
+    const reply = await sendFromThread(page, "Will do");
+    expect(reply.recipient_id).toBe(teacherId);
+  });
+
   test("a parent acting for a child sees the child's thread and replies to staff", async ({
     page,
     testing,
   }) => {
+    // The admin exists first, so a server-chosen recipient would likely be the admin.
+    await testing.login({ username: "test_nav_admin", role: "admin", name: "Nav Admin" });
     await testing.login({
       username: "test_nav_teacher",
       role: "teacher",
       name: "Nav Teacher",
     });
-    // A second staff account: the server may send the member's reply to either.
-    await testing.login({ username: "test_nav_admin", role: "admin", name: "Nav Admin" });
     await testing.login({
       username: "test_nav_parent",
       role: "parent",
@@ -200,9 +247,8 @@ test.describe("message navigation", () => {
     await expect(page.getByText("Question from the child")).toBeVisible();
     await expect(page.getByText("Answer from the teacher")).toBeVisible();
 
-    await page.getByTestId("compose-input").fill("Follow-up from the parent");
-    await page.getByTestId("send-btn").click();
-    await expect(page.getByText("Follow-up from the parent")).toBeVisible();
+    const reply = await sendFromThread(page, "Follow-up from the parent");
+    expect(reply.sender_id).toBe(child.id);
 
     // The reply goes from the child to staff, so the teacher sees it in the child's conversation.
     await loginViaUi(page, "test_nav_teacher", "testpassword123");
@@ -220,15 +266,14 @@ test.describe("message navigation", () => {
       recipient_id: string;
       body: string;
     }>;
-    const reply = sent.find((m) => m.body === "Follow-up from the parent");
-    expect(reply?.sender_id).toBe(child.id);
-    // The server picks the staff recipient of a member's reply, so any staff account will do.
-    const recipient = (await (
-      await page.request.get(
-        new URL(`/api/admin/people/${reply?.recipient_id}`, page.url()).toString(),
-      )
-    ).json()) as { role: string };
-    expect(["admin", "teacher"]).toContain(recipient.role);
+    const me = (await (
+      await page.request.get(new URL("/api/me", page.url()).toString())
+    ).json()) as { user: { id: string } };
+    // The teacher answered last, so the reply goes to the teacher, not to the other staff account.
+    expect(sent.find((m) => m.body === "Follow-up from the parent")).toMatchObject({
+      sender_id: child.id,
+      recipient_id: me.user.id,
+    });
     await page.getByRole("heading", { name: "Test Nav Child" }).getByRole("link").click();
     await expect(page.getByRole("heading", { level: 1, name: "Test Nav Child" })).toBeVisible();
   });
