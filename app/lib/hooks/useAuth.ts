@@ -1,15 +1,14 @@
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { authUserQuery } from "../queries.js";
 import type { AuthState } from "../auth.js";
+import { userCan, type CanFn } from "../capabilities.js";
 
-export function useAuth(): AuthState & { isAdmin: boolean; isStaff: boolean } {
+export function useAuth(): AuthState & { can: CanFn } {
   const { data } = useSuspenseQuery(authUserQuery);
 
   return {
     user: data.user,
-    isAdmin: data.user?.role === "admin",
-    // Staff are admins and teachers; the Staff API guard admits the same two roles.
-    isStaff: data.user?.role === "admin" || data.user?.role === "teacher",
+    can: (capability) => userCan(data.user, capability),
     needsOnboarding: data.needsOnboarding,
     isParent: data.isParent,
     isPayer: data.isPayer,

@@ -46,10 +46,11 @@ export const Route = createFileRoute("/_authed/courses/")({
 });
 
 function CoursesPage() {
-  const { isAdmin } = useAuth();
+  const { can } = useAuth();
+  const canAdminister = can("administer");
   const courses = Route.useLoaderData();
 
-  return isAdmin ? <AdminCourses courses={courses} /> : <StudentCourses courses={courses} />;
+  return canAdminister ? <AdminCourses courses={courses} /> : <StudentCourses courses={courses} />;
 }
 
 export function AdminCourses({ courses }: { courses: readonly Course[] }) {

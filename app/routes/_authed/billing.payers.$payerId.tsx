@@ -14,15 +14,16 @@ export const Route = createFileRoute("/_authed/billing/payers/$payerId")({
 
 function PayerBillingPage() {
   const { payerId } = Route.useParams();
-  const { isAdmin } = useAuth();
+  const { can } = useAuth();
+  const canAdminister = can("administer");
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["admin", "billing", "payer", payerId],
     queryFn: () => Effect.runPromise(api.payersAdmin.billingPayer({ params: { payerId } })),
-    enabled: isAdmin,
+    enabled: canAdminister,
   });
 
-  if (!isAdmin) return null;
+  if (!canAdminister) return null;
 
   return (
     <Main>

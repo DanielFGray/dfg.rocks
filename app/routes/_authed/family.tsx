@@ -18,7 +18,7 @@ export const Route = createFileRoute("/_authed/family")({
 });
 
 function FamilyPage() {
-  const { user, isParent } = useAuth();
+  const { user, can, isParent } = useAuth();
   const queryClient = useQueryClient();
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteError, setInviteError] = useState<string | null>(null);
@@ -122,8 +122,7 @@ function FamilyPage() {
     );
   }
 
-  const isOwner =
-    user?.role === "admin" || data?.members.some((m) => m.id === user?.id && m.is_owner);
+  const isOwner = can("administer") || data?.members.some((m) => m.id === user?.id && m.is_owner);
 
   return (
     <main data-testid="family-page" className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 md:px-8">

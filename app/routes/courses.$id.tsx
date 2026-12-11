@@ -16,6 +16,7 @@ import { getCookie } from "@tanstack/react-start/server";
 import { useForm } from "@tanstack/react-form";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/hooks/useAuth.js";
+import { userCan } from "../lib/capabilities.js";
 import { requiredValidator } from "../lib/validators.js";
 import { fieldError } from "../lib/form.js";
 import type { CourseDetail, Module, ModuleWithMaterials, User } from "../../shared/schemas.js";
@@ -67,7 +68,7 @@ const getCourseDetailData = createServerFn({ method: "GET" })
         const session = yield* Sessions.use((sessions) =>
           sessions.validateSessionToken(getCookie("session")),
         );
-        const isAdmin = session?.user.role === "admin";
+        const canAdminister = userCan(session?.user, "administer");
         const signedIn = session !== null;
         // A course id that is not a uuid names no course, so it is missing without a query.
         return yield* Option.match(S.decodeOption(CourseId)(data.courseId), {
@@ -91,7 +92,7 @@ const getCourseDetailData = createServerFn({ method: "GET" })
                       courseService.courseExists(courseId),
                     );
                     return (
-                      !exists || isAdmin
+                      !exists || canAdminister
                         ? { kind: "missing" }
                         : signedIn
                           ? { kind: "locked", signedIn: true }
@@ -100,7 +101,7 @@ const getCourseDetailData = createServerFn({ method: "GET" })
                   }),
                 onSome: (loadedCourse) =>
                   Effect.gen(function* () {
-                    if (!isAdmin) {
+                    if (!canAdminister) {
                       return {
                         kind: "loaded",
                         signedIn,
@@ -189,7 +190,8 @@ function CourseDetailView({
   const { id } = Route.useParams();
   const navigate = useNavigate();
   const router = useRouter();
-  const { isAdmin } = useAuth();
+  const { can } = useAuth();
+  const canAdminister = can("administer");
 
   const enrolledIds = new Set((enrolledStudents ?? []).map((s: User) => s.id));
   const availableStudents = (allStudents ?? []).filter((s: User) => !enrolledIds.has(s.id));
@@ -318,7 +320,7 @@ function CourseDetailView({
         ) : null}
         <div className="flex items-center gap-4">
           <h1 className="text-3xl font-bold tracking-tight">{course.title}</h1>
-          {isAdmin ? (
+          {canAdminister ? (
             <Button variant="ghost" onClick={openEditCourse} data-testid="edit-course" size="sm">
               Edit Course
             </Button>
@@ -331,7 +333,7 @@ function CourseDetailView({
       </div>
 
       {/* ---- Admin: Add Module button ---- */}
-      {isAdmin ? (
+      {canAdminister ? (
         <div className="mb-6 flex justify-end">
           <Button variant="outline" onClick={openAddModule} data-testid="add-module">
             + Add Module
@@ -341,7 +343,7 @@ function CourseDetailView({
 
       {/* ---- Modules list ---- */}
       {course.modules.length === 0 ? (
-        isAdmin ? (
+        canAdminister ? (
           <EmptyState
             message="No modules yet."
             action={{ label: "Add Module", onClick: openAddModule }}
@@ -356,7 +358,7 @@ function CourseDetailView({
               key={mod.id}
               mod={mod}
               courseId={id}
-              isAdmin={isAdmin}
+              isAdmin={canAdminister}
               onDelete={openDeleteModule}
             />
           ))}
@@ -364,7 +366,7 @@ function CourseDetailView({
       )}
 
       {/* ---- Enrolled Students (admin) ---- */}
-      {isAdmin ? (
+      {canAdminister ? (
         <EnrolledStudents
           enrolledStudents={enrolledStudents ? [...enrolledStudents] : []}
           availableStudents={availableStudents}
@@ -374,7 +376,7 @@ function CourseDetailView({
       ) : null}
 
       {/* ---- Enroll Student Modal ---- */}
-      {isAdmin ? (
+      {canAdminister ? (
         <Modal open={enrollStudentOpen} onClose={closeEnrollStudent} title="Enroll Student">
           <form
             onSubmit={(e) => {
@@ -409,7 +411,7 @@ function CourseDetailView({
       ) : null}
 
       {/* ---- Unenroll Student Confirm ---- */}
-      {isAdmin ? (
+      {canAdminister ? (
         <ConfirmDialog
           open={unenrollStudentTarget !== null}
           title="Unenroll Student"
@@ -424,7 +426,7 @@ function CourseDetailView({
       ) : null}
 
       {/* ---- Edit Course Modal ---- */}
-      {isAdmin ? (
+      {canAdminister ? (
         <CourseFormModal
           open={editCourseOpen}
           onClose={closeEditCourse}
@@ -434,7 +436,7 @@ function CourseDetailView({
       ) : null}
 
       {/* ---- Add Module Modal ---- */}
-      {isAdmin ? (
+      {canAdminister ? (
         <Modal open={addModuleOpen} onClose={closeAddModule} title="Add Module">
           <form
             onSubmit={(e) => {
@@ -471,7 +473,7 @@ function CourseDetailView({
       ) : null}
 
       {/* ---- Delete Module Confirm Dialog ---- */}
-      {isAdmin ? (
+      {canAdminister ? (
         <ConfirmDialog
           open={deleteModuleTarget !== null}
           onConfirm={confirmDeleteModule}

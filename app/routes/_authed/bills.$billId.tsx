@@ -2,7 +2,6 @@ import { Effect } from "effect";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api.js";
-import { useAuth } from "../../lib/hooks/useAuth.js";
 import { Main } from "../../components/ui/Container.js";
 import { Card } from "../../components/ui/Card.js";
 import { Button } from "../../components/ui/Button.js";
@@ -25,16 +24,12 @@ export const Route = createFileRoute("/_authed/bills/$billId")({
 
 function BillDetailPage() {
   const { billId } = Route.useParams();
-  const { user } = useAuth();
   const [tab, setTab] = useState<string | number>("lineItems");
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["my-bills", "bill", billId],
     queryFn: () => Effect.runPromise(api.myBills.billDetail({ params: { id: billId } })),
-    enabled: !!user && user.role !== "admin",
   });
-
-  if (!user || user.role === "admin") return null;
 
   if (isLoading) {
     return (
