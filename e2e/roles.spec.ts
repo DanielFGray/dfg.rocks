@@ -60,7 +60,7 @@ test.describe("role matrix", () => {
 
 test.describe("message navigation", () => {
   for (const staffRole of ["admin", "teacher"] as const) {
-    test(`a ${staffRole}'s thread header links to the student`, async ({
+    test(`${staffRole} sees a link to the student in the thread header`, async ({
       page,
       testing,
     }) => {
