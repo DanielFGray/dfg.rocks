@@ -121,7 +121,9 @@ function ResizableSidebar({
 function MessagesPage() {
   const router = useRouter();
   const { user, can } = useAuth();
+  // Staff read every member's conversation; a member reads and writes only their own.
   const staffInbox = can("messageStudents");
+  const writesToStaff = can("messageStaff");
   const [sidebarWidth, setSidebarWidth] = useState(288);
   const { messages: allMessages, participants, ownMemberId } = Route.useLoaderData();
 
@@ -135,8 +137,7 @@ function MessagesPage() {
   if (!user) return null;
 
   const allConversations = groupByMember(allMessages, isStaff);
-  // Staff read every member's conversation; anyone else reads only their own.
-  const ownThread = allConversations.get(ownMemberId);
+  const ownThread = writesToStaff ? allConversations.get(ownMemberId) : undefined;
   const conversations = staffInbox
     ? allConversations
     : new Map(ownThread ? [[ownMemberId, ownThread]] : []);
@@ -177,7 +178,7 @@ function MessagesPage() {
 
   // ---- No conversations: empty or compose ----
   if (conversations.size === 0) {
-    if (staffInbox) {
+    if (!writesToStaff) {
       return (
         <main data-testid="messages" className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 md:px-8">
           <h1 className="mb-8 text-3xl font-bold tracking-tight">Messages</h1>
@@ -186,7 +187,7 @@ function MessagesPage() {
       );
     }
 
-    // Student with no messages: show compose form
+    // A member with no messages yet: the first one goes to staff.
     const onSend = () => {
       const body = composeText.trim();
       if (!body) return;

@@ -48,12 +48,17 @@ test.describe("role matrix", () => {
     });
   }
 
-  test("teacher reaches the people page but not billing", async ({ page, testing }) => {
+  test("teacher reaches the people page but not billing or a payer's bills", async ({
+    page,
+    testing,
+  }) => {
     await testing.login({ username: "test_guard_teacher", role: "teacher" });
     await loginViaUi(page, "test_guard_teacher", "testpassword123");
     await page.goto("/people");
     await expect(page).toHaveURL(/\/people/);
     await page.goto("/billing");
+    await expect(page).toHaveURL(/\/dashboard/);
+    await page.goto("/bills");
     await expect(page).toHaveURL(/\/dashboard/);
   });
 });
