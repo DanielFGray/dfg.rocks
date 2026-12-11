@@ -105,43 +105,8 @@ function makeLocalStore(fileSystem: FileSystem.FileSystem, uploadsDir: string): 
   };
 }
 
-const memoryStorage = Effect.sync(() => {
-  const files = new Map<string, Uint8Array>();
-  const keyOf = (location: StorageLocation) => `${location.storageBackend}:${location.storageKey}`;
-
-  return {
-    ...makeLocations("local"),
-    exists: (location) => Effect.sync(() => files.has(keyOf(location))),
-    put: (location, bytes) =>
-      Effect.sync(() => {
-        files.set(keyOf(location), bytes.slice());
-      }),
-    delete: (location) =>
-      Effect.sync(() => {
-        files.delete(keyOf(location));
-      }),
-    open: (location) =>
-      Effect.suspend(() => {
-        const bytes = files.get(keyOf(location));
-        if (bytes === undefined) {
-          return Effect.die(
-            new StorageError({ message: `Stored file not found: ${location.storageKey}` }),
-          );
-        }
-        return Effect.succeed(
-          new ReadableStream<Uint8Array>({
-            start(controller) {
-              controller.enqueue(bytes.slice());
-              controller.close();
-            },
-          }),
-        );
-      }),
-  } satisfies StorageServiceShape;
-});
-
 /**
- * Replaceable storage I/O. Provide either layer or layerTest at the application boundary.
+ * Storage I/O: the local filesystem, and S3 when it is configured.
  */
 export class Storage extends Context.Service<Storage, StorageServiceShape>()("dfg-rocks/storage", {
   make: Effect.gen(function* () {
@@ -188,7 +153,6 @@ export class Storage extends Context.Service<Storage, StorageServiceShape>()("df
   }),
 }) {
   static readonly layer = Layer.effect(this, this.make);
-  static readonly layerTest = Layer.effect(this, memoryStorage);
 
   static hashBytes(bytes: Uint8Array): string {
     return createHash("sha256").update(bytes).digest("hex");

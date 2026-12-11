@@ -9,7 +9,8 @@ import { planPrices } from "../../shared/pricing.js";
  * makes with the shapes Stripe returns, and sends no request off the test server. Checkout answers
  * with the success URL it was given, as if paid at once; expiring a session always succeeds; the
  * portal answers with its return URL marked `portal=opened`. A browser test can so see which page
- * the app asked for and that the app followed it. A refund answers with an id made from its payment
+ * the app asked for and that the app followed it. Each Checkout Session keeps its metadata, which
+ * the testing API repeats in the session's paid event, as Stripe does. A refund answers with an id made from its payment
  * intent, so a test can tell that the app asked Stripe for it.
  */
 
@@ -23,6 +24,14 @@ const prices = Object.values(planPrices).map((price) => ({
   currency: price.currency,
 }));
 
+// The metadata of each Checkout Session the fake opened, by session id. Stripe keeps a session's
+// metadata and repeats it in the session's events.
+const checkoutSessions = new Map<string, Record<string, string>>();
+
+/** The metadata a Checkout Session opened through the fake carries in its events. */
+export const checkoutSessionMetadata = (sessionId: string): Record<string, string> =>
+  checkoutSessions.get(sessionId) ?? {};
+
 const formFields = (request: HttpClientRequest.HttpClientRequest) =>
   request.body._tag === "Uint8Array"
     ? new URLSearchParams(new TextDecoder().decode(request.body.body))
@@ -35,12 +44,19 @@ export const stripeFakeHttp = Layer.succeed(
       HttpClientResponse.fromWeb(request, Response.json(body, { status }));
 
     if (request.method === "POST" && url.pathname === "/v1/checkout/sessions") {
-      const successUrl = formFields(request).get("success_url");
-      return Effect.succeed(
-        successUrl === null
-          ? json(400, { error: { message: "success_url is required" } })
-          : json(200, { id: `cs_e2e_${crypto.randomUUID()}`, url: successUrl }),
-      );
+      const fields = formFields(request);
+      const successUrl = fields.get("success_url");
+      if (successUrl === null) {
+        return Effect.succeed(json(400, { error: { message: "success_url is required" } }));
+      }
+      const id = `cs_e2e_${crypto.randomUUID()}`;
+      const metadata: Record<string, string> = {};
+      for (const [name, value] of fields) {
+        const key = /^metadata\[(.+)\]$/.exec(name)?.[1];
+        if (key !== undefined) metadata[key] = value;
+      }
+      checkoutSessions.set(id, metadata);
+      return Effect.succeed(json(200, { id, url: successUrl }));
     }
     const expire = /^\/v1\/checkout\/sessions\/([^/]+)\/expire$/.exec(url.pathname);
     if (request.method === "POST" && expire !== null) {

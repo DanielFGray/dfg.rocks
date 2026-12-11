@@ -487,6 +487,17 @@ describe("Admin Billing API", () => {
     expect(payment.amount_cents).toBe(18000);
     expect(payment.method).toBe("check");
     expect(payment.reference).toBe("CK-1001");
+
+    // The payer's lists hold the bill and the payment just recorded.
+    const listIds = async (path: string) => {
+      const res = await req("GET", `/api/admin/billing/payers/${payerId}/${path}`, {
+        cookie: adminCookie,
+      });
+      expect(res.status).toBe(200);
+      return ((await resJson(res)) as Array<{ id: string }>).map((row) => row.id);
+    };
+    expect(await listIds("bills")).toContain(bill.id);
+    expect(await listIds("payments")).toContain(payment.id);
   });
 
   it("prevents future payment dates", async () => {
@@ -950,32 +961,5 @@ describe("Admin Billing API", () => {
     expect(cancelRes.status).toBe(200);
     const cancelled = await resJson(cancelRes);
     expect(cancelled.status).toBe("cancelled");
-  });
-
-  // ==================================================================
-  // Payer bills list
-  // ==================================================================
-
-  it("lists bills for a payer", async () => {
-    const res = await req("GET", `/api/admin/billing/payers/${payerId}/bills`, {
-      cookie: adminCookie,
-    });
-    expect(res.status).toBe(200);
-    const bills = await resJson(res);
-    expect(Array.isArray(bills)).toBe(true);
-    expect(bills.length).toBeGreaterThanOrEqual(1);
-  });
-
-  // ==================================================================
-  // Payer payments list
-  // ==================================================================
-
-  it("lists payments for a payer", async () => {
-    const res = await req("GET", `/api/admin/billing/payers/${payerId}/payments`, {
-      cookie: adminCookie,
-    });
-    expect(res.status).toBe(200);
-    const payments = await resJson(res);
-    expect(Array.isArray(payments)).toBe(true);
   });
 });

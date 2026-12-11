@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import fs from "fs/promises";
 import { Clock, Config, Effect, Option, Context, Layer, Redacted, Schema } from "effect";
-import { sql } from "kysely";
+import { sql, type NotNull } from "kysely";
 import type {
   BillingModel,
   ContentVisibility,
@@ -9,6 +9,7 @@ import type {
   LocationType,
 } from "../../shared/schemas.js";
 import { CalendarFake } from "./googleCalendarFake.js";
+import { checkoutSessionMetadata } from "./stripeFake.js";
 import type { ContactMethod } from "../../shared/contactOptions.js";
 import type { SubscriptionPlan } from "../../shared/api/subscriptions.js";
 import { extractNotationTracksFromBytes, resolveAssignedTrackIndex } from "./notationService.js";
@@ -21,6 +22,8 @@ import type { DB } from "../../generated/db.js";
 /** This file's owner queries; the seeding API runs outside any request transaction. */
 
 const IdColumns = Schema.Struct({ id: Schema.String });
+// A hold the app opened a Checkout Session for.
+const CheckoutHoldRow = Schema.Struct({ id: Schema.String, checkout_session_id: Schema.String });
 
 /** The settings a connected calendar holds, with a token the fake accepts. */
 const fakeCalendarSettings = [
@@ -236,11 +239,16 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
        */
       paidDepositEvent: Effect.fnUntraced(function* (username: string) {
         const payer = yield* queries.userIdByUsername(username);
-        const hold = yield* owner.one(IdColumns, (k) =>
+        // Only a hold with a Checkout Session can be paid. The event repeats the metadata the app
+        // gave that session, as Stripe does, so a session opened without the hold's id confirms
+        // nothing.
+        const hold = yield* owner.one(CheckoutHoldRow, (k) =>
           k
             .selectFrom("app_public.booking_holds")
-            .select("id")
+            .select(["id", "checkout_session_id"])
             .where("booked_by", "=", payer.id)
+            .where("checkout_session_id", "is not", null)
+            .$narrowType<{ checkout_session_id: NotNull }>()
             .orderBy("created_at", "desc")
             .limit(1),
         );
@@ -250,10 +258,10 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
           type: "checkout.session.completed",
           data: {
             object: {
-              id: `cs_test_${hold.id}`,
+              id: hold.checkout_session_id,
               payment_status: "paid",
               payment_intent: `pi_test_${hold.id}`,
-              metadata: { booking_hold_id: hold.id },
+              metadata: checkoutSessionMetadata(hold.checkout_session_id),
             },
           },
         });

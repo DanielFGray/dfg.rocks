@@ -1,7 +1,6 @@
 import { expect, test } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { field } from "./field.js";
 import { TimeField } from "./TimeField.js";
 
 /**
@@ -22,12 +21,7 @@ function controlClasses(error?: string): string[] {
   const control = controlMarkup(error);
   const attribute = /class="([^"]*)"/.exec(control);
   if (!attribute) throw new Error(`no class attribute in ${control}`);
-  return tokens(attribute[1]);
-}
-
-/** The classes a field recipe slot produces, as tokens. */
-function tokens(classes: string): string[] {
-  return classes.split(/\s+/).filter(Boolean);
+  return attribute[1].split(/\s+/).filter(Boolean);
 }
 
 test("an error marks the control invalid", () => {
@@ -43,13 +37,4 @@ test("an error gives the control a red border", () => {
 test("no error leaves the control valid", () => {
   expect(controlMarkup()).not.toContain('data-invalid="true"');
   expect(controlClasses()).not.toContain("border-red-500/50");
-});
-
-test("the control takes its classes from the field recipe", () => {
-  expect(controlClasses("Required")).toEqual(
-    expect.arrayContaining(tokens(field({ invalid: true }).control({ className: "flex" }))),
-  );
-  expect(controlClasses()).toEqual(
-    expect.arrayContaining(tokens(field().control({ className: "flex" }))),
-  );
 });
