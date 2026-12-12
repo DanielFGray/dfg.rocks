@@ -98,6 +98,13 @@ export interface AppPrivateSessions {
   user_id: string;
 }
 
+export interface AppPrivateSignInLinks {
+  created_at: Generated<Timestamp>;
+  expires_at: Timestamp;
+  token_hash: string;
+  user_id: string;
+}
+
 export interface AppPrivateStripeEvents {
   id: string;
   received_at: Generated<Timestamp>;
@@ -1159,6 +1166,7 @@ export interface DB {
   "app_private.push_subscriptions": AppPrivatePushSubscriptions;
   "app_private.realtime_events": AppPrivateRealtimeEvents;
   "app_private.sessions": AppPrivateSessions;
+  "app_private.sign_in_links": AppPrivateSignInLinks;
   "app_private.stripe_events": AppPrivateStripeEvents;
   "app_private.unregistered_email_password_resets": AppPrivateUnregisteredEmailPasswordResets;
   "app_private.user_authentication_secrets": AppPrivateUserAuthenticationSecrets;

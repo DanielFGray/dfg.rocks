@@ -1480,31 +1480,22 @@ describe("DFG Portal API", () => {
         ),
       );
       expect(confirmed.rows).toHaveLength(1);
-      const obligation = yield* Effect.tryPromise(() =>
+      // The deposit is held and the lesson has no bill: the bill is made when staff complete it.
+      const booked = yield* Effect.tryPromise(() =>
         testDb.query(
-          `select b.payer_id, b.status, b.total_cents, bli.line_type, d.amount_cents, d.status as deposit_status
-             from app_public.bill_line_items bli
-             join app_public.bills b on b.id = bli.bill_id
-             join app_public.lesson_deposits d on d.lesson_id = bli.lesson_id
-            where bli.lesson_id = $1`,
+          `select d.amount_cents, d.status as deposit_status,
+                  (select count(*)::int from app_public.bill_line_items where lesson_id = d.lesson_id) as bills
+             from app_public.lesson_deposits d
+            where d.lesson_id = $1`,
           [confirmed.rows[0].lesson_id],
         ),
       );
-      expect(obligation.rows).toEqual([
-        {
-          payer_id: studentId,
-          status: "issued",
-          total_cents: 12000,
-          line_type: "single_booking",
-          amount_cents: 2000,
-          deposit_status: "held",
-        },
-      ]);
+      expect(booked.rows).toEqual([{ amount_cents: 2000, deposit_status: "held", bills: 0 }]);
     }),
   );
 
   it.effect(
-    "admin-scheduled single-booking lessons are billed, and cancel or delete cancels the bill",
+    "a lesson has no bill until staff complete it, and deleting a completed lesson cancels its bill",
     Effect.fnUntraced(function* () {
       const created = yield* Effect.tryPromise(() =>
         testDb.query(
@@ -1554,17 +1545,24 @@ describe("DFG Portal API", () => {
       const deleted = yield* schedule("2027-02-09T22:00:00.000Z", "studio");
       const prepaid = yield* schedule("2027-02-16T22:00:00.000Z", "online");
 
-      expect(yield* billFor(cancelled)).toEqual([
-        { payer_id: bookedStudentId, status: "issued", total_cents: 9000, deposits: 0 },
-      ]);
-      expect(yield* billFor(prepaid)).toEqual([]);
-
+      // Scheduling bills nothing, and a cancel owes nothing.
+      expect(yield* billFor(cancelled)).toEqual([]);
       const cancel = yield* reqEffect("POST", `/api/admin/lessons/${cancelled}/cancel`, {
         cookie: adminCookie,
         body: {},
       });
       expect(cancel.status).toBe(200);
-      expect((yield* billFor(cancelled))[0].status).toBe("cancelled");
+      expect(yield* billFor(cancelled)).toEqual([]);
+
+      const complete = (lessonId: string) =>
+        reqEffect("POST", `/api/admin/lessons/${lessonId}/complete`, { cookie: adminCookie });
+      // A pay-per-lesson lesson is billed at completion; a lesson inside a monthly plan is not.
+      expect((yield* complete(deleted)).status).toBe(200);
+      expect(yield* billFor(deleted)).toEqual([
+        { payer_id: bookedStudentId, status: "issued", total_cents: 9000, deposits: 0 },
+      ]);
+      expect((yield* complete(prepaid)).status).toBe(200);
+      expect(yield* billFor(prepaid)).toEqual([]);
 
       const deletedBill = yield* Effect.tryPromise(() =>
         testDb.query(`select bill_id from app_public.bill_line_items where lesson_id = $1`, [
@@ -1641,16 +1639,15 @@ describe("DFG Portal API", () => {
     const rows = (text: string, values: unknown[]) =>
       Effect.tryPromise(() => testDb.query(text, values)).pipe(Effect.map((result) => result.rows));
 
-    /** The lesson, its deposit and its bill, and the credit the payer holds. */
+    /** The lesson, its deposit, how many bills name it (none until it is completed), and the payer's credit. */
     const state = (lessonId: string, student: string) =>
       Effect.gen(function* () {
         const [lesson] = yield* rows(
           `select l.status, l.scheduled_at,
                   d.status as deposit_status, d.refund_method, d.stripe_refund_id,
                   (select count(*)::int from app_public.lesson_deposits where lesson_id = l.id) as deposits,
-                  (select b.status from app_public.bill_line_items bli
-                     join app_public.bills b on b.id = bli.bill_id
-                    where bli.lesson_id = l.id) as bill_status
+                  (select count(*)::int from app_public.bill_line_items bli
+                    where bli.lesson_id = l.id) as bills
              from app_public.lessons l
              join app_public.lesson_deposits d on d.lesson_id = l.id
             where l.id = $1`,
@@ -1678,7 +1675,7 @@ describe("DFG Portal API", () => {
           deposit_status: "refunded",
           refund_method: "credit",
           stripe_refund_id: null,
-          bill_status: "cancelled",
+          bills: 0,
         });
         expect(after.credits).toEqual([2000]);
       }),
@@ -1698,7 +1695,7 @@ describe("DFG Portal API", () => {
           status: "cancelled",
           deposit_status: "captured",
           refund_method: null,
-          bill_status: "cancelled",
+          bills: 0,
         });
         expect(after.credits).toEqual([]);
       }),
@@ -1723,7 +1720,7 @@ describe("DFG Portal API", () => {
           status: "scheduled",
           deposit_status: "held",
           deposits: 1,
-          bill_status: "issued",
+          bills: 0,
         });
         expect(after.lesson.scheduled_at.toISOString()).toBe(target.toISOString());
         expect(
@@ -1786,7 +1783,7 @@ describe("DFG Portal API", () => {
           deposit_status: "refunded",
           refund_method: "card",
           stripe_refund_id: `re_fake_${paid.paymentIntent}`,
-          bill_status: "cancelled",
+          bills: 0,
         });
         expect(after.credits).toEqual([]);
       }),
@@ -1807,7 +1804,7 @@ describe("DFG Portal API", () => {
           deposit_status: "refunded",
           refund_method: "credit",
           stripe_refund_id: null,
-          bill_status: "cancelled",
+          bills: 0,
         });
         expect(after.credits).toEqual([2000]);
       }),

@@ -94,6 +94,16 @@ export const unreadMessages = mailKind("unread_messages.mjml", {
   unsubscribeLink: Schema.String,
 });
 
+/** A bill's invoice or reminder: what is owed, the lines, and a button that opens the bill. */
+export const billEmail = mailKind("bill_email.mjml", {
+  displayName: Schema.String,
+  heading: Schema.String,
+  intro: Schema.String,
+  amountDue: Schema.String,
+  rows: Schema.Array(Schema.Struct({ description: Schema.String, amount: Schema.String })),
+  billLink: Schema.String,
+});
+
 const kinds = [
   verifyEmail,
   passwordReset,
@@ -106,6 +116,7 @@ const kinds = [
   testimonialReminder,
   contactSubmission,
   unreadMessages,
+  billEmail,
 ];
 
 /** The payload of a `send_email` job. */

@@ -21,6 +21,7 @@ import { RecurringSchedule, PrepaidPeriod } from "../server/services/recurringSc
 import { Invitations, SendInvitation } from "../server/services/invitations.js";
 import { TestimonialReminder } from "../server/services/testimonialReminder.js";
 import { HomeAddresses, MilesJob } from "../server/services/homeAddresses.js";
+import { BillEmail, BillEmails } from "../server/services/billEmails.js";
 import { OwnerPool } from "../server/pools.js";
 import {
   MessageNotices,
@@ -42,6 +43,7 @@ export class WorkerJobs extends Context.Service<WorkerJobs>()("dfg-rocks/worker/
     // The application's instance, so E2E jobs call the same OpenRouteService fake the API uses.
     const homeAddresses = yield* HomeAddresses;
     const messageNotices = yield* MessageNotices;
+    const billEmails = yield* BillEmails;
     const context = yield* Effect.context<OwnerPool>();
     const task = effectTask(context);
     const empty = Schema.Struct({});
@@ -58,6 +60,7 @@ export class WorkerJobs extends Context.Service<WorkerJobs>()("dfg-rocks/worker/
       user__send_delete_account_email: task(DeleteAccount, mail.sendDeleteAccount),
       user_emails__send_verification: task(SendVerification, mail.sendVerification),
       family_invitations__send_invite: task(SendInvitation, invitations.sendInvitation),
+      bills__email: task(BillEmail, billEmails.send),
       bills__issue_monthly: task(empty, () => billing.issueMonthly().pipe(Effect.asVoid)),
       lessons__generate_prepaid_period: task(PrepaidPeriod, recurring.generatePrepaidPeriod),
       testimonials__reminder_sweep: task(empty, () => reminders.sweep()),
@@ -82,6 +85,7 @@ export class WorkerJobs extends Context.Service<WorkerJobs>()("dfg-rocks/worker/
         Invitations.layer,
         TestimonialReminder.layer,
         MessageNotices.layer,
+        BillEmails.layer,
       ),
     ),
     Layer.provide(Mailer.layerConfig({ defaultFrom: packageJson.fromEmail })),

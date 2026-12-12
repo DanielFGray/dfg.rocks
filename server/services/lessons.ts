@@ -4,7 +4,7 @@ import { Schema } from "effect";
 import { BillingModel, LessonLength, LessonStatus, LocationType } from "../../shared/schemas.js";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
 import type { DB } from "../../generated/db.js";
-import { settleSingleBookingCancellation, singleBookingObligation } from "./singleBookingBills.js";
+import { billCompletedLesson, cancelLessonBill } from "./lessonBills.js";
 import { bookingDepositCents } from "../../shared/pricing.js";
 import { LessonPolicy } from "./lessonPolicy.js";
 import { Conflict, NotFound } from "@danielfgray/stompbox/http";
@@ -116,34 +116,9 @@ const LessonLockRow = Schema.Struct({
   status: LessonStatus,
 });
 
-const LessonForCompleteRow = Schema.Struct({
-  id: Schema.String,
-  student_id: Schema.String,
-  location_type: LocationType,
-  duration_minutes: Schema.Finite,
-  status: LessonStatus,
-});
-
-const RateRow = Schema.Struct({
-  /** The lesson's price at its length (app_public.lesson_price_cents). */
-  price_cents: Schema.Finite,
-  billing_model: BillingModel,
-});
-
 const DepositRow = Schema.Struct({
   id: Schema.String,
   amount_cents: Schema.Finite,
-});
-
-const ObligationRow = Schema.Struct({
-  bill_id: Schema.String,
-  payer_id: Schema.String,
-  status: Schema.Literals(["cancelled", "draft", "issued", "paid", "void"]),
-  total_cents: Schema.Finite,
-});
-
-const ActorRow = Schema.Struct({
-  user_id: Schema.String,
 });
 
 /** The lesson app_public.book_hold_with_credit booked, or null when the credit was too little. */
@@ -308,8 +283,6 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
             })
             .returning(lessonColumns),
         );
-        // A lesson the admin schedules is billed like a booked one, but holds no deposit.
-        yield* visitor.exec((k) => singleBookingObligation(k, created.id));
         return created;
       }),
 
@@ -378,7 +351,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         }
         // Deleting a lesson keeps its bill line (lesson_id becomes null), so
         // cancel the open bill while the line still names the lesson.
-        yield* visitor.exec((k) => settleSingleBookingCancellation(k, id));
+        yield* visitor.exec((k) => cancelLessonBill(k, id));
         const row = yield* visitor.maybe(
           Schema.Struct({ id: Schema.String, gcal_event_id: Schema.NullOr(Schema.String) }),
           (k) =>
@@ -487,7 +460,6 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         const settled = Option.isSome(held)
           ? yield* settleDeposit(lock.id, options.deposit === "card" ? "card" : "credit")
           : Option.none();
-        yield* visitor.exec((k) => settleSingleBookingCancellation(k, lock.id));
         const lesson = yield* visitor.one(LessonRow, (k) =>
           k
             .updateTable("app_public.lessons")
@@ -528,12 +500,17 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         );
       }),
 
+      /**
+       * Marks a scheduled lesson completed and bills it (`app_public.bill_completed_lesson`), in
+       * the one visitor transaction: a lesson that cannot be billed (no rate, unknown mileage)
+       * stays scheduled.
+       */
       completeLesson: Effect.fn("completeLesson")(function* (id: string) {
         const now = new Date();
-        const existing = yield* visitor.maybe(LessonForCompleteRow, (k) =>
+        const existing = yield* visitor.maybe(LessonLockRow, (k) =>
           k
             .selectFrom("app_public.lessons")
-            .select(["id", "student_id", "location_type", "duration_minutes", "status"])
+            .select(["id", "status"])
             .where("id", "=", id)
             .forUpdate(),
         );
@@ -547,104 +524,15 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
             reason: "related_data",
           });
         }
-        const rate = yield* visitor.maybe(RateRow, (k) =>
-          k
-            .selectFrom("app_public.student_rates")
-            .select([
-              "billing_model",
-              sql<number>`app_public.lesson_price_cents(rate_cents, lesson_duration_minutes, ${lock.duration_minutes})`.as(
-                "price_cents",
-              ),
-            ])
-            .where("student_id", "=", lock.student_id)
-            .where("location_type", "=", lock.location_type),
-        );
-        const lessonRate = yield* Effect.fromOption(
-          rate,
-          () =>
-            new Conflict({
-              message: "Set a student rate before completing this lesson",
-              reason: "related_data",
-            }),
-        );
-        const deposit = yield* visitor.maybe(DepositRow, (k) =>
-          k
-            .selectFrom("app_public.lesson_deposits")
-            .select(["id", "amount_cents"])
-            .where("lesson_id", "=", lock.id)
-            .where("status", "=", "held")
-            .forUpdate(),
-        );
-        const heldDeposit = Option.getOrNull(deposit);
-        if (heldDeposit) {
-          yield* visitor.exec((k) =>
-            k
-              .updateTable("app_public.lesson_deposits")
-              .set({ status: "captured" })
-              .where("id", "=", heldDeposit.id),
-          );
-
-          const obligation = yield* visitor.maybe(ObligationRow, (k) =>
-            k
-              .selectFrom("app_public.bill_line_items as bli")
-              .innerJoin("app_public.bills as b", "b.id", "bli.bill_id")
-              .select(["b.id as bill_id", "b.payer_id", "b.status", "b.total_cents"])
-              .where("bli.lesson_id", "=", lock.id),
-          );
-          if (Option.isSome(obligation) && obligation.value.status === "issued") {
-            const actor = yield* visitor.one(ActorRow, (k) =>
-              k
-                .selectFrom(
-                  k.selectNoFrom(() => sql<string>`app_public.current_user_id()`.as("uid")).as("t"),
-                )
-                .select(sql<string>`t.uid`.as("user_id")),
-            );
-            const credit = yield* visitor.one(IdRow, (k) =>
-              k
-                .insertInto("app_public.credits")
-                .values({
-                  payer_id: obligation.value.payer_id,
-                  student_id: lock.student_id,
-                  amount_cents: heldDeposit.amount_cents,
-                  reason: `Captured deposit for single booking ${lock.id}`,
-                  created_by: actor.user_id,
-                  expires_at: null,
-                })
-                .returning("id"),
-            );
-            yield* visitor.exec((k) =>
-              k.insertInto("app_public.credit_applications").values({
-                credit_id: credit.id,
-                bill_id: obligation.value.bill_id,
-                // A lesson priced under the deposit leaves the rest of the deposit as credit.
-                amount_cents: Math.min(heldDeposit.amount_cents, obligation.value.total_cents),
-              }),
-            );
-            if (obligation.value.total_cents <= heldDeposit.amount_cents) {
-              yield* visitor.exec((k) =>
-                k
-                  .updateTable("app_public.bills")
-                  .set({ status: "paid", paid_at: sql`now()` })
-                  .where("id", "=", obligation.value.bill_id),
-              );
-            }
-          }
-        }
-        const remainderDue =
-          lessonRate.billing_model === "single_booking"
-            ? Math.max(0, lessonRate.price_cents - (heldDeposit?.amount_cents ?? 0))
-            : 0;
-        return yield* visitor.one(LessonRow, (k) =>
+        yield* visitor.exec((k) =>
           k
             .updateTable("app_public.lessons")
-            .set({
-              status: "completed",
-              completed_at: now,
-              cancellation_fee_cents: 0,
-              remainder_due_cents: remainderDue,
-            })
-            .where("id", "=", lock.id)
-            .returning(lessonColumns),
+            .set({ status: "completed", completed_at: now, cancellation_fee_cents: 0 })
+            .where("id", "=", lock.id),
+        );
+        yield* visitor.exec((k) => billCompletedLesson(k, lock.id));
+        return yield* visitor.one(LessonRow, (k) =>
+          k.selectFrom("app_public.lessons").select(lessonColumns).where("id", "=", lock.id),
         );
       }),
 
@@ -939,14 +827,13 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         });
         if (lesson.billing_model === "single_booking") {
           // A student's deposit becomes credit 24 h or more ahead; later, the teacher keeps it.
-          // Either way the rest of the lesson is not owed, so its bill is cancelled.
+          // Either way the rest of the lesson is not owed: it has no bill until it is completed.
           if (heldDeposit) {
             yield* settleDeposit(
               lesson.id,
               policy.deposit_outcome === "captured" ? "kept" : "credit",
             );
           }
-          yield* visitor.exec((k) => settleSingleBookingCancellation(k, lesson.id));
         }
         return yield* visitor.one(LessonRow, (k) =>
           k

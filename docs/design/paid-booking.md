@@ -87,12 +87,16 @@ A reschedule, a staff booking and a staff edit of the time or length check the s
 
 ## Bill and invoice
 
-A single-booking lesson's bill is created when staff mark the lesson complete, not at booking:
+A lesson's bill is made when staff mark it complete, not when it is booked. `completeLesson` marks the lesson completed and calls `app_public.bill_completed_lesson` in the same transaction, under the lesson's row lock:
 
 - pay-per-lesson: lesson price + mileage − deposit;
-- monthly plan: extra minutes + mileage, when either is above zero.
+- monthly plan: extra minutes + mileage, when either is above zero. The extra minutes are the lesson's length less the plan's length, priced with `app_public.lesson_price_cents` at the plan rate in effect on the lesson's date (`student_rate_history`).
 
-Creating the bill queues an invoice email to the payer. Its link signs the payer in once and opens their bill on the "My bills" page, which serves every payer (parent or adult student).
+The bill's lines are the price (`single_booking`, one per lesson) and the mileage (`fee`). Its total is the full charge; the deposit is a credit applied to it, so the open balance is price + mileage − deposit. The held deposit is captured at this step: it becomes a credit for the payer, applied up to the bill's total, and the rest stays as credit. A bill the deposit covers is paid, and nothing is owed or emailed. A lesson with null mileage (a home visit booked while the miles were unknown) is refused until staff set the miles, and the lesson stays scheduled. A second completion finds the first one's bill, so a lesson never has two.
+
+A bill with an open balance queues a `bills__email` job. The job (`server/services/billEmails.ts`) emails the payer the lines and the amount due, and records a `bill_notifications` row. Bill emails always go: payers cannot switch them off, and they are not in the notice settings.
+
+The email's button signs the payer in once and opens the bill at `/bills/<id>`. Its token lives in `app_private.sign_in_links`, which keeps only the token's SHA-256 hash and an expiry (30 days). The 15-minute magic link keeps one token per user, and several bill emails can be unread together, so the two do not share a slot. `app_private.verify_magic_link` consumes either kind, so `/magic-login` serves both. An address the payer has not verified gets a plain link to the bill instead: it opens after a normal sign-in.
 
 ## Paying a bill
 

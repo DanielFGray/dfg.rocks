@@ -244,7 +244,6 @@ begin
   insert into app_public.lesson_deposits (lesson_id, amount_cents, status, stripe_payment_intent_id)
   values (v_lesson_id, v_hold.deposit_cents, 'held', p_payment_intent_id);
 
-  perform app_private.create_single_booking_obligation(v_lesson_id);
   return query select v_lesson_id, null::uuid;
 end;
 $$ language plpgsql volatile security definer set search_path to pg_catalog, pg_temp;

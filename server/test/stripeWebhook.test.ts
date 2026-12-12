@@ -644,7 +644,7 @@ describe("Stripe webhook: booking deposits", () => {
     expect(await slotIsFree(start)).toBe(false);
   });
 
-  it("bills a paid 90-minute hold at the rate's price per minute", async () => {
+  it("books a paid 90-minute hold with its deposit and no bill, which completion makes", async () => {
     const start = slotStart();
     slotStart(); // the lesson runs into the next hour, which no other test may book
     const holdId = await hold(start, 31, 90);
@@ -654,17 +654,15 @@ describe("Stripe webhook: booking deposits", () => {
     );
 
     expect(response.status).toBe(200);
-    const billed = await ownerPool.query(
-      `select bli.description, bli.amount_cents, b.total_cents
+    const booked = await ownerPool.query(
+      `select l.duration_minutes, d.amount_cents,
+              (select count(*)::int from app_public.bill_line_items where lesson_id = l.id) as bills
          from app_public.lessons l
-         join app_public.bill_line_items bli on bli.lesson_id = l.id
-         join app_public.bills b on b.id = bli.bill_id
+         join app_public.lesson_deposits d on d.lesson_id = l.id
         where l.student_id = $1 and l.scheduled_at = $2`,
       [studentId, start],
     );
-    expect(billed.rows).toEqual([
-      { description: "90-minute lesson", amount_cents: 9000, total_cents: 9000 },
-    ]);
+    expect(booked.rows).toEqual([{ duration_minutes: 90, amount_cents: 2000, bills: 0 }]);
   });
 
   it("turns a payment that arrives after its time was taken into credit, once", async () => {

@@ -6,6 +6,7 @@ import { ConfigProvider, Effect, Layer } from "effect";
 import {
   accountActivity,
   accountInvitation,
+  billEmail,
   contactSubmission,
   deleteAccount,
   EmailDeliveryLive,
@@ -153,6 +154,21 @@ const jobs: ReadonlyArray<readonly [job: QueuedEmail, expected: string]> = [
       },
     },
     "Dan to Sam",
+  ],
+  [
+    {
+      options,
+      template: billEmail.template,
+      variables: {
+        displayName: "Pat",
+        heading: "Invoice #12",
+        intro: "here is your invoice.",
+        amountDue: "$70.00",
+        rows: [{ description: "90-minute lesson", amount: "$90.00" }],
+        billLink: "https://x.invalid/magic-login?token=t&redirect=%2Fbills%2F1",
+      },
+    },
+    "90-minute lesson: $90.00",
   ],
 ];
 
