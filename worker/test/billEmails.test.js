@@ -118,7 +118,7 @@ describe("the invoice email", () => {
     expect(await verify(token)).toBeNull();
   });
 
-  test("stores only a hash of the token, and the link stops working after 30 days", async () => {
+  test("stores only a hash of the token, and the link works for 8 days", async () => {
     const pat = await payer(true);
     const bill = await issuedBill(pat.id);
     const [mail] = await runEmail(bill.id, pat.email);
@@ -132,13 +132,39 @@ describe("the invoice email", () => {
     );
     expect(stored.rows).toHaveLength(1);
     expect(stored.rows[0].token_hash).not.toContain(token);
-    expect(stored.rows[0].valid_for.days).toBeGreaterThanOrEqual(29);
+    // A day longer than the 7 days between reminders, so the newest email's link is always live.
+    expect(stored.rows[0].valid_for.days).toBe(7);
 
     await pool.query(
       "update app_private.sign_in_links set expires_at = now() - interval '1 second' where user_id = $1",
       [pat.id],
     );
     expect(await verify(token)).toBeNull();
+  });
+
+  test("a bill's links stop working when the bill is paid or voided, and other bills' links stay", async () => {
+    const pat = await payer(true);
+    const paid = await issuedBill(pat.id);
+    const voided = await issuedBill(pat.id);
+    const open = await issuedBill(pat.id);
+    const tokens = [];
+    for (const bill of [paid, voided, open]) {
+      const [mail] = await runEmail(bill.id, pat.email);
+      tokens.push(
+        /** @type {string} */ (new URL(mail.variables.billLink).searchParams.get("token")),
+      );
+    }
+
+    await pool.query("update app_public.bills set status = 'paid', paid_at = now() where id = $1", [
+      paid.id,
+    ]);
+    await pool.query("update app_public.bills set status = 'void', voided_at = now() where id = $1", [
+      voided.id,
+    ]);
+
+    expect(await verify(tokens[0])).toBeNull();
+    expect(await verify(tokens[1])).toBeNull();
+    expect(await verify(tokens[2])).toBe(pat.id);
   });
 
   test("opens the bill without a sign-in token when the payer's address is not verified", async () => {

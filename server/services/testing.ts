@@ -802,6 +802,22 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         return token;
       }),
 
+      /** Makes a 15-minute magic link token for the user, as the login page's request would. */
+      seedMagicLink: Effect.fnUntraced(function* (username: string) {
+        const user = yield* queries.userIdByUsername(username);
+        const token = crypto.randomBytes(16).toString("hex");
+        yield* owner.exec((k) =>
+          k
+            .updateTable("app_private.user_secrets")
+            .set({
+              magic_link_token: token,
+              magic_link_token_expires_at: sql<Date>`now() + interval '15 minutes'`,
+            })
+            .where("user_id", "=", user.id),
+        );
+        return token;
+      }),
+
       /** The link the invitation email to this address carries, as the worker would build it. */
       invitationLink: Effect.fnUntraced(function* (email: string) {
         const row = yield* owner.one(InvitationLinkColumns, (k) =>

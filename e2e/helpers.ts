@@ -77,6 +77,8 @@ type TestingApi = {
     expires_at?: string;
   }): Promise<string>;
   seedDeleteAccountLink(data: { username: string }): Promise<string>;
+  /** The magic link a login page would email this user: a /magic-login URL with a live token. */
+  magicLink(username: string): Promise<string>;
   /** The login link in the account invitation emailed to this address. */
   invitationLink(email: string): Promise<string>;
   /** Moves the account invitation to this address past its expiry. */
@@ -365,6 +367,11 @@ export const test = base.extend<{
         const res = await get("seed-delete-account", {
           username: data.username,
         });
+        return redirectUrl(res);
+      },
+
+      async magicLink(username) {
+        const res = await get("magic-link", { username });
         return redirectUrl(res);
       },
 

@@ -75,6 +75,35 @@ export const requestMagicLink = createServerFn({ method: "POST" })
     });
   });
 
+const MagicLoginSchema = S.Struct({
+  token: S.String.pipe(S.check(S.isNonEmpty())),
+  redirect: S.optional(S.String),
+});
+
+/**
+ * Spends a sign-in link's token. The /magic-login page posts here from a button, never from
+ * its GET request, so a mail scanner that opens the link does not use the token up.
+ */
+export const signInWithMagicLink = createServerFn({ method: "POST" })
+  .validator((data) => {
+    if (!(data instanceof FormData)) throw new Error("FormData expected");
+    return validateFormData(MagicLoginSchema, data);
+  })
+  .handler(async ({ data }) => {
+    await callApi((api) => api.auth.verifyMagicLink({ payload: { token: data.token } })).catch(
+      (error) => {
+        throw redirect({
+          to: "/magic-login",
+          search: {
+            redirect: normalizeLoginRedirect(data.redirect),
+            error: getErrorMessage(error, "Link expired"),
+          },
+        });
+      },
+    );
+    throw redirect({ to: normalizeLoginRedirect(data.redirect) ?? "/dashboard" });
+  });
+
 const ForgotPasswordSchema = S.Struct({
   email: S.String.pipe(S.check(S.isNonEmpty())),
 });

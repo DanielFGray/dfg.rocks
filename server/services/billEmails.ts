@@ -11,8 +11,8 @@ export const BillEmail = Schema.Struct({
   kind: Schema.Literals(["invoice", "reminder", "payment_failed"]),
 });
 
-/** How long a bill email's sign-in link works. Reminders mail a fresh link every 7 days. */
-const linkValidDays = 30;
+/** How long a bill email's sign-in link works: a day longer than the 7 days between reminders. */
+const linkValidDays = 8;
 
 const copy = {
   invoice: {
@@ -134,7 +134,7 @@ export class BillEmails extends Context.Service<BillEmails>()("dfg-rocks/billEma
           if (value.is_verified) {
             const token = yield* owner.one(TokenRow, (k) =>
               k.selectNoFrom(
-                sql<string>`app_private.create_sign_in_link(${value.payer_id}::uuid, make_interval(days => ${linkValidDays}))`.as(
+                sql<string>`app_private.create_sign_in_link(${value.payer_id}::uuid, ${bill_id}::uuid, make_interval(days => ${linkValidDays}))`.as(
                   "token",
                 ),
               ),

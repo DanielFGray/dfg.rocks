@@ -39,4 +39,33 @@ test.describe("account link flows", () => {
     await page.getByTestId("confirm-delete-account-submit").click();
     await expect(page).toHaveURL(/\/$/);
   });
+
+  test("a sign-in link signs in when its button is pressed, and opening it spends nothing", async ({
+    page,
+    testing,
+  }) => {
+    await testing.login({ username: "test_link_user", role: "student", name: "Link User" });
+    await page.context().clearCookies();
+    const url = await testing.magicLink("test_link_user");
+    const signedIn = async () =>
+      ((await (await page.request.get("/api/me")).json()) as { user: unknown }).user != null;
+
+    // A mail scanner opens the link: the page offers the button and nobody is signed in.
+    await page.goto(url);
+    await expect(page.getByTestId("magic-login-submit")).toBeVisible();
+    expect(await signedIn()).toBe(false);
+
+    // The same link, opened again, still works: the first visit spent nothing.
+    await page.goto(url);
+    await page.getByTestId("magic-login-submit").click();
+    await expect(page).toHaveURL(/\/dashboard/);
+    expect(await signedIn()).toBe(true);
+
+    // Now the token is spent.
+    await page.context().clearCookies();
+    await page.goto(url);
+    await page.getByTestId("magic-login-submit").click();
+    await expect(page.getByTestId("magic-login-error")).toBeVisible();
+    expect(await signedIn()).toBe(false);
+  });
 });

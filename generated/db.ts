@@ -48,6 +48,11 @@ export interface AppPrivateAdminSettings {
   value: Json;
 }
 
+export interface AppPrivateBillReminderSettings {
+  singleton: Generated<boolean>;
+  starts_at: Generated<Timestamp>;
+}
+
 export interface AppPrivatePushKeys {
   created_at: Generated<Timestamp>;
   private_key: string;
@@ -99,6 +104,7 @@ export interface AppPrivateSessions {
 }
 
 export interface AppPrivateSignInLinks {
+  bill_id: string;
   created_at: Generated<Timestamp>;
   expires_at: Timestamp;
   token_hash: string;
@@ -1162,6 +1168,7 @@ export interface GraphileWorkerPrivateTasks {
 
 export interface DB {
   "app_private.admin_settings": AppPrivateAdminSettings;
+  "app_private.bill_reminder_settings": AppPrivateBillReminderSettings;
   "app_private.push_keys": AppPrivatePushKeys;
   "app_private.push_subscriptions": AppPrivatePushSubscriptions;
   "app_private.realtime_events": AppPrivateRealtimeEvents;

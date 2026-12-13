@@ -134,6 +134,10 @@ const TestingSeedDeleteAccountQuery = S.Struct({
   username: S.String,
 });
 
+const TestingMagicLinkQuery = S.Struct({
+  username: S.String,
+});
+
 const TestingInvitationLinkQuery = S.Struct({
   email: S.String,
 });
@@ -235,6 +239,11 @@ export const testingGroup = HttpApiGroup.make("testing")
   .add(
     HttpApiEndpoint.get("seedDeleteAccount", "/testing/seed-delete-account", {
       query: TestingSeedDeleteAccountQuery,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("magicLink", "/testing/magic-link", {
+      query: TestingMagicLinkQuery,
     }),
   )
   .add(
@@ -449,6 +458,15 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
           testingService.seedDeleteAccount(query.username),
         );
         return HttpServerResponse.redirect(`/confirm-delete-account?token=${token}`);
+      }, dieUnexpected),
+    )
+    .handle(
+      "magicLink",
+      Effect.fnUntraced(function* ({ query }) {
+        const token = yield* Testing.use((testingService) =>
+          testingService.seedMagicLink(query.username),
+        );
+        return HttpServerResponse.redirect(`/magic-login?token=${token}`);
       }, dieUnexpected),
     )
     .handle(
