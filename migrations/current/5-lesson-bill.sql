@@ -8,46 +8,42 @@ drop function if exists app_private.create_single_booking_obligation(uuid);
  * One-time sign-in links for emails that open a bill (an invoice and its reminders). The 15-minute
  * magic link keeps one token per user in user_secrets; a bill email is read days later and several
  * can be unread together, so these tokens live in their own table with their own expiry. Only the
- * token's hash is stored, so a copy of the table cannot sign anyone in. A link belongs to its bill
- * and dies with the bill's open state: see tg_bills__drop_sign_in_links.
+ * token's hash is stored, so a copy of the table cannot sign anyone in. A payment deletes the
+ * payer's links: see tg_bills__drop_sign_in_links.
  */
-drop table if exists app_private.sign_in_links;
-create table app_private.sign_in_links (
+create table if not exists app_private.sign_in_links (
   token_hash text primary key,
   user_id uuid not null references app_public.users (id) on delete cascade,
-  bill_id uuid not null references app_public.bills (id) on delete cascade,
   expires_at timestamptz not null,
   created_at timestamptz not null default now()
 );
-create index sign_in_links_expires_at on app_private.sign_in_links (expires_at);
-create index sign_in_links_bill_id on app_private.sign_in_links (bill_id);
+create index if not exists sign_in_links_expires_at on app_private.sign_in_links (expires_at);
 
 comment on table app_private.sign_in_links is
   'One-time sign-in tokens for links in bill emails. verify_magic_link consumes them.';
 
-/* Makes a link for a bill valid for p_valid, deletes the expired ones, and returns the token to mail. */
-drop function if exists app_private.create_sign_in_link(uuid, interval);
-create or replace function app_private.create_sign_in_link(
-  p_user_id uuid, p_bill_id uuid, p_valid interval
-) returns text as $$
+/* Makes a link valid for p_valid, deletes the expired ones, and returns the token to mail. */
+create or replace function app_private.create_sign_in_link(p_user_id uuid, p_valid interval)
+returns text as $$
 declare
   v_token text := encode(gen_random_bytes(32), 'hex');
 begin
   delete from app_private.sign_in_links where expires_at < now();
-  insert into app_private.sign_in_links (token_hash, user_id, bill_id, expires_at)
-  values (encode(digest(v_token, 'sha256'), 'hex'), p_user_id, p_bill_id, now() + p_valid);
+  insert into app_private.sign_in_links (token_hash, user_id, expires_at)
+  values (encode(digest(v_token, 'sha256'), 'hex'), p_user_id, now() + p_valid);
   return v_token;
 end;
 $$ language plpgsql volatile strict security definer set search_path to pg_catalog, public, pg_temp;
 
 /*
- * A bill that is paid or voided has no use for its links. Whatever pays it (a webhook, staff, a
- * credit) changes its status, so the trigger sees every path; a copy of an old email can no
- * longer sign anyone in.
+ * A link signs the payer in, so a paid bill takes the payer's links with it: a copy of an old
+ * email can no longer sign anyone in. Whatever pays the bill (a webhook, staff, a credit) changes
+ * its status, so the trigger sees every path. The payer's other open bills lose their links
+ * too; the payer opens them by signing in, or from the next reminder, which mails a fresh link.
  */
 create or replace function app_private.tg_bills__drop_sign_in_links() returns trigger as $$
 begin
-  delete from app_private.sign_in_links where bill_id = new.id;
+  delete from app_private.sign_in_links where user_id = new.payer_id;
   return null;
 end;
 $$ language plpgsql volatile security definer set search_path to pg_catalog, public, pg_temp;
@@ -56,7 +52,7 @@ drop trigger if exists _drop_sign_in_links on app_public.bills;
 create trigger _drop_sign_in_links
   after update of status on app_public.bills
   for each row
-  when (new.status <> 'issued' and old.status is distinct from new.status)
+  when (new.status = 'paid' and old.status is distinct from new.status)
   execute function app_private.tg_bills__drop_sign_in_links();
 
 /* Consumes a magic link token or an email's sign-in link token. Returns the user, or null. */

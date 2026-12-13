@@ -55,10 +55,11 @@ test.describe("account link flows", () => {
     await expect(page.getByTestId("magic-login-submit")).toBeVisible();
     expect(await signedIn()).toBe(false);
 
-    // The same link, opened again, still works: the first visit spent nothing.
-    await page.goto(url);
+    // The same link, opened again, still works: the first visit spent nothing. A bill email's
+    // link also names the page to open once signed in.
+    await page.goto(`${url}&redirect=${encodeURIComponent("/messages")}`);
     await page.getByTestId("magic-login-submit").click();
-    await expect(page).toHaveURL(/\/dashboard/);
+    await expect(page).toHaveURL(/\/messages/);
     expect(await signedIn()).toBe(true);
 
     // Now the token is spent.

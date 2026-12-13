@@ -104,7 +104,6 @@ export interface AppPrivateSessions {
 }
 
 export interface AppPrivateSignInLinks {
-  bill_id: string;
   created_at: Generated<Timestamp>;
   expires_at: Timestamp;
   token_hash: string;

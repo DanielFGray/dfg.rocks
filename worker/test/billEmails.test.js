@@ -142,14 +142,19 @@ describe("the invoice email", () => {
     expect(await verify(token)).toBeNull();
   });
 
-  test("a bill's links stop working when the bill is paid or voided, and other bills' links stay", async () => {
+  test("paying a bill deletes the payer's sign-in links, and nobody else's", async () => {
     const pat = await payer(true);
+    const other = await payer(true);
     const paid = await issuedBill(pat.id);
-    const voided = await issuedBill(pat.id);
-    const open = await issuedBill(pat.id);
+    const stillOpen = await issuedBill(pat.id);
+    const othersBill = await issuedBill(other.id);
     const tokens = [];
-    for (const bill of [paid, voided, open]) {
-      const [mail] = await runEmail(bill.id, pat.email);
+    for (const [bill, address] of [
+      [paid, pat.email],
+      [stillOpen, pat.email],
+      [othersBill, other.email],
+    ]) {
+      const [mail] = await runEmail(bill.id, address);
       tokens.push(
         /** @type {string} */ (new URL(mail.variables.billLink).searchParams.get("token")),
       );
@@ -158,13 +163,10 @@ describe("the invoice email", () => {
     await pool.query("update app_public.bills set status = 'paid', paid_at = now() where id = $1", [
       paid.id,
     ]);
-    await pool.query("update app_public.bills set status = 'void', voided_at = now() where id = $1", [
-      voided.id,
-    ]);
 
     expect(await verify(tokens[0])).toBeNull();
     expect(await verify(tokens[1])).toBeNull();
-    expect(await verify(tokens[2])).toBe(pat.id);
+    expect(await verify(tokens[2])).toBe(other.id);
   });
 
   test("opens the bill without a sign-in token when the payer's address is not verified", async () => {
