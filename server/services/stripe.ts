@@ -480,6 +480,42 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
       }),
 
       /**
+       * A Checkout Session that collects a payment toward one bill: its id, and the page to send the
+       * browser to. The session carries the bill's id, which the webhook uses to record the payment.
+       * Card, Cash App Pay and US bank account are offered; a bank payment settles days later, and
+       * the webhook hears of it then. Call it outside the visitor transaction.
+       */
+      createBillCheckout: Effect.fn("createBillCheckout")(function* (values: {
+        billId: string;
+        billNumber: number;
+        payerId: string;
+        amountCents: number;
+      }) {
+        const key = yield* secretKey;
+        const root = yield* rootUrl;
+        return yield* postForm(
+          key,
+          "/checkout/sessions",
+          [
+            ["mode", "payment"],
+            ["line_items[0][price_data][currency]", "usd"],
+            ["line_items[0][price_data][unit_amount]", String(values.amountCents)],
+            ["line_items[0][price_data][product_data][name]", `Bill #${values.billNumber}`],
+            ["line_items[0][quantity]", "1"],
+            ["payment_method_types[0]", "card"],
+            ["payment_method_types[1]", "cashapp"],
+            ["payment_method_types[2]", "us_bank_account"],
+            ["client_reference_id", values.payerId],
+            ["metadata[bill_id]", values.billId],
+            ["payment_intent_data[metadata][bill_id]", values.billId],
+            ["success_url", `${root}/bills/${values.billId}?paid=1`],
+            ["cancel_url", `${root}/bills/${values.billId}`],
+          ],
+          CheckoutSession,
+        );
+      }),
+
+      /**
        * Refunds a deposit to the card that paid it, and returns the Stripe refund's id. The
        * idempotency key is the deposit's id, so a retry after a lost answer asks for the same refund
        * and never a second one. Call it outside the visitor transaction.

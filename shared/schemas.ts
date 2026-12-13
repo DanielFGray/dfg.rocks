@@ -1,3 +1,4 @@
+import { PaymentHandles } from "./api/paymentHandles.js";
 import * as S from "effect/Schema";
 import { StudentInstrument } from "./studentProfile.js";
 import { ContactMethod } from "./contactOptions.js";
@@ -763,6 +764,10 @@ export const MyBillDetailResponse = S.Struct({
       created_at: S.DateFromString,
     }),
   ),
+  // What the payer still owes: the total and adjustments less credits and payments. Zero unless
+  // the bill is issued.
+  outstanding_cents: S.Finite,
+  payment_handles: PaymentHandles,
 });
 export type MyBillDetailResponse = S.Schema.Type<typeof MyBillDetailResponse>;
 

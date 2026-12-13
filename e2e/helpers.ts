@@ -92,6 +92,8 @@ type TestingApi = {
   connectCalendar(): Promise<void>;
   /** Sends the webhook a paid Checkout event for this account's newest booking hold. */
   payBookingDeposit(username: string): Promise<void>;
+  /** Sends the webhook a paid Checkout event for the Checkout Session of this account's newest bill. */
+  payBill(username: string, amount_cents: number): Promise<void>;
   seedRate(data: {
     username: string;
     location_type: string;
@@ -388,6 +390,10 @@ export const test = base.extend<{
 
       async payBookingDeposit(username) {
         await get("pay-booking-deposit", { username });
+      },
+
+      async payBill(username, amount_cents) {
+        await get("pay-bill", { username, amount_cents: amount_cents.toString() });
       },
 
       async seedRate(data) {

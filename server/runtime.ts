@@ -56,6 +56,8 @@ import { Stripe } from "./services/stripe.js";
 import { StripeWebhook } from "./services/stripeWebhook.js";
 import { GoogleCalendar } from "./services/googleCalendar.js";
 import { HomeAddresses } from "./services/homeAddresses.js";
+import { PaymentHandles } from "./services/paymentHandles.js";
+import { PaymentHandlesAdminApiGroupLive } from "./api/paymentHandles.js";
 import { DrivingRoutes } from "./services/drivingRoutes.js";
 import { LessonPolicy } from "./services/lessonPolicy.js";
 import { Contact } from "./services/contact.js";
@@ -167,6 +169,7 @@ const servicesLayer = Layer.mergeAll(
   LessonPolicy.layer,
   Auth.layer,
   MyBills.layer,
+  PaymentHandles.layer,
   stripeLayer,
   StripeWebhook.layer,
   Pdf.layer,
@@ -244,6 +247,7 @@ const GroupHandlersLive = Layer.mergeAll(
   HomeAddressesApiGroupLive,
   HomeAddressesStaffApiGroupLive,
   MileageSettingsAdminApiGroupLive,
+  PaymentHandlesAdminApiGroupLive,
 );
 
 const ApiLive = HttpApiBuilder.layer(Contract).pipe(

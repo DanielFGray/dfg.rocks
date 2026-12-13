@@ -8,7 +8,7 @@ import { OwnerPool } from "../pools.js";
 /** The `bills__email` job: which bill to email about, and why. */
 export const BillEmail = Schema.Struct({
   bill_id: Schema.String,
-  kind: Schema.Literals(["invoice"]),
+  kind: Schema.Literals(["invoice", "payment_failed"]),
 });
 
 /** How long a bill email's sign-in link works. Reminders mail a fresh link every 7 days. */
@@ -20,6 +20,12 @@ const copy = {
     heading: (billNumber: number) => `Invoice #${billNumber}`,
     intro:
       "Here is your invoice. You can pay it online with a card, Cash App Pay or a bank account.",
+  },
+  payment_failed: {
+    subject: (billNumber: number) => `Payment on invoice #${billNumber} did not go through`,
+    heading: (billNumber: number) => `Payment on invoice #${billNumber} did not go through`,
+    intro:
+      "Your bank payment toward this bill failed, so it has not been applied. The bill is still open. You can try again with a card or another bank account.",
   },
 } as const;
 

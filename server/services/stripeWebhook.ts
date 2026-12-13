@@ -11,6 +11,7 @@ import {
 } from "effect";
 import { sql } from "kysely";
 import { Hex } from "effect/encoding";
+import { makeAddJob } from "../addJob.js";
 import { OwnerPool } from "../pools.js";
 import { runnerOn, toDatabaseError } from "@danielfgray/stompbox/db";
 import type { DB } from "../../generated/db.js";
@@ -38,9 +39,16 @@ const SubscriptionEvent = S.Struct({
   data: S.Struct({ object: StripeSubscription }),
 });
 
-// The Checkout events the webhook applies to bookings: a paid session confirms its hold, and an
-// expired one releases it. Sessions without a booking_hold_id (subscriptions) are only recorded.
-const CheckoutEventType = S.Literals(["checkout.session.completed", "checkout.session.expired"]);
+// The Checkout events the webhook applies. A booking deposit's session (booking_hold_id) confirms
+// its hold when paid and releases it when expired. A bill's session (bill_id) records a payment
+// when it settles: at once for a card, days later for a bank account (the async events). Other
+// sessions (subscriptions) are only recorded.
+const CheckoutEventType = S.Literals([
+  "checkout.session.completed",
+  "checkout.session.expired",
+  "checkout.session.async_payment_succeeded",
+  "checkout.session.async_payment_failed",
+]);
 
 const CheckoutEvent = S.Struct({
   id: S.String,
@@ -51,6 +59,8 @@ const CheckoutEvent = S.Struct({
       // Only a booking deposit's session needs these; a subscription's session is only recorded.
       payment_status: S.optional(S.String),
       payment_intent: S.optional(S.NullOr(S.String)),
+      // What Stripe charged, in cents.
+      amount_total: S.optional(S.NullOr(S.Finite)),
       metadata: S.optional(S.NullOr(S.Record(S.String, S.String))),
     }),
   }),
@@ -138,6 +148,7 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
     const owner = runnerOn<DB, never>(Effect.succeed(pool));
     const inOwnerTransaction = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       pool.withTransaction(effect).pipe(toDatabaseError);
+    const addJob = makeAddJob(pool);
     const stripe = yield* Stripe;
 
     // The row takes the subscription as Stripe holds it now, not the copy inside the event. A
@@ -283,6 +294,46 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
       }
     });
 
+    /**
+     * A bill's Checkout Session. Once it is paid the payment is recorded, through the SQL function
+     * that is idempotent on the payment intent. A bank payment is unpaid when the session
+     * completes: nothing is recorded until `async_payment_succeeded`. A failed bank payment
+     * records nothing and emails the payer. An expired session changes nothing.
+     */
+    const applyBillCheckout = Effect.fnUntraced(function* (event: CheckoutEvent, billId: string) {
+      const session = event.data.object;
+      if (event.type === "checkout.session.expired") return;
+      if (event.type === "checkout.session.async_payment_failed") {
+        yield* addJob(
+          "bills__email",
+          { bill_id: billId, kind: "payment_failed" },
+          { jobKey: `bills__email:payment_failed:${session.id}` },
+        );
+        return;
+      }
+      if (session.payment_status !== "paid") {
+        return yield* Effect.logInfo("Stripe bill session completed unpaid; waiting for the bank", {
+          event: event.id,
+          session: session.id,
+        });
+      }
+      const paymentIntent = session.payment_intent;
+      const amountCents = session.amount_total;
+      if (paymentIntent == null || amountCents == null || amountCents <= 0) {
+        return yield* Effect.logError("Stripe bill session is paid with no payment to record", {
+          event: event.id,
+          session: session.id,
+        });
+      }
+      yield* owner.maybe(RecordedPaymentRow, (k) =>
+        k.selectNoFrom(
+          sql<string>`app_private.record_checkout_payment(${billId}::uuid, ${paymentIntent}, ${amountCents}::integer)`.as(
+            "id",
+          ),
+        ),
+      );
+    });
+
     return {
       /**
        * Verifies and applies one delivery. The event id is inserted in the same transaction as the
@@ -359,7 +410,10 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
               yield* applySubscription(write.value);
             }
             if (Option.isSome(checkout)) {
-              yield* applyBookingCheckout(checkout.value);
+              const billId = checkout.value.data.object.metadata?.bill_id;
+              yield* billId === undefined
+                ? applyBookingCheckout(checkout.value)
+                : applyBillCheckout(checkout.value, billId);
             }
           }),
         );
@@ -371,6 +425,8 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
 }
 
 const SubscriptionWrittenRow = Schema.Struct({ id: Schema.String });
+
+const RecordedPaymentRow = Schema.Struct({ id: Schema.String });
 
 const ConfirmedHoldRow = Schema.Struct({
   lesson_id: Schema.NullOr(Schema.String),

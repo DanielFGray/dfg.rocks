@@ -28,6 +28,10 @@ const prices = Object.values(planPrices).map((price) => ({
 // metadata and repeats it in the session's events.
 const checkoutSessions = new Map<string, Record<string, string>>();
 
+/** The newest Checkout Session the fake opened with `metadata[key] = value`, if any. */
+export const checkoutSessionWith = (key: string, value: string): string | undefined =>
+  [...checkoutSessions].reverse().find(([, metadata]) => metadata[key] === value)?.[0];
+
 /** The metadata a Checkout Session opened through the fake carries in its events. */
 export const checkoutSessionMetadata = (sessionId: string): Record<string, string> =>
   checkoutSessions.get(sessionId) ?? {};

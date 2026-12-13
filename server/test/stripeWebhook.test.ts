@@ -765,3 +765,250 @@ describe("Stripe webhook: booking deposits", () => {
     expect(await slotIsFree(start)).toBe(true);
   });
 });
+
+describe("Stripe webhook: bill payments", () => {
+  type BillSessionType =
+    | "checkout.session.completed"
+    | "checkout.session.expired"
+    | "checkout.session.async_payment_succeeded"
+    | "checkout.session.async_payment_failed";
+
+  async function issuedBill(totalCents: number): Promise<string> {
+    const result = await ownerPool.query(
+      `insert into app_public.bills
+         (payer_id, bill_number, status, billing_period_start, billing_period_end,
+          subtotal_cents, total_cents, issued_at)
+       values ($1, app_public.next_bill_number(), 'issued', current_date, current_date, $2, $2, now())
+       returning id`,
+      [payerId, totalCents],
+    );
+    return result.rows[0].id;
+  }
+
+  /** The event Stripe sends for a bill's session; `paid` is the session's payment_status. */
+  function billEvent(
+    type: BillSessionType,
+    billId: string,
+    options: { intent: string; amountCents: number; paid: boolean; eventId?: string },
+  ): string {
+    return JSON.stringify({
+      id: options.eventId ?? `evt_${randomUUID()}`,
+      type,
+      created: nowSeconds(),
+      data: {
+        object: {
+          id: `cs_${randomUUID()}`,
+          payment_status: options.paid ? "paid" : "unpaid",
+          payment_intent: options.intent,
+          amount_total: options.amountCents,
+          metadata: { bill_id: billId },
+        },
+      },
+    });
+  }
+
+  const receive = async (body: string) => handleApiRequest(signedRequest(body));
+  const intent = () => `pi_${randomUUID()}`;
+
+  async function billStatus(billId: string) {
+    const result = await ownerPool.query(`select status from app_public.bills where id = $1`, [
+      billId,
+    ]);
+    return result.rows[0].status;
+  }
+
+  async function paymentsFor(reference: string) {
+    const result = await ownerPool.query(
+      `select p.id, p.amount_cents, p.method, p.payer_id,
+              coalesce((select sum(amount_cents) from app_public.payment_allocations
+                         where payment_id = p.id), 0)::int as allocated_cents,
+              coalesce((select sum(amount_cents) from app_public.credits
+                         where source_payment_id = p.id), 0)::int as credited_cents
+         from app_public.payments p where p.reference = $1`,
+      [reference],
+    );
+    return result.rows;
+  }
+
+  const paymentEmails = async (billId: string) =>
+    (
+      await ownerPool.query(
+        `select j.payload from graphile_worker._private_jobs j
+           join graphile_worker._private_tasks t on t.id = j.task_id
+          where t.identifier = 'bills__email' and j.payload ->> 'bill_id' = $1
+            and j.payload ->> 'kind' = 'payment_failed'`,
+        [billId],
+      )
+    ).rows.map((row) => row.payload);
+
+  it("records a paid card session as a payment toward its bill", async () => {
+    const billId = await issuedBill(6000);
+    const paymentIntent = intent();
+
+    const response = await receive(
+      billEvent("checkout.session.completed", billId, {
+        intent: paymentIntent,
+        amountCents: 3000,
+        paid: true,
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await paymentsFor(paymentIntent)).toEqual([
+      expect.objectContaining({
+        amount_cents: 3000,
+        method: "card",
+        payer_id: payerId,
+        allocated_cents: 3000,
+        credited_cents: 0,
+      }),
+    ]);
+    expect(await billStatus(billId)).toBe("issued");
+  });
+
+  it("marks the bill paid when the payment covers what was open", async () => {
+    const billId = await issuedBill(4500);
+    const paymentIntent = intent();
+
+    await receive(
+      billEvent("checkout.session.completed", billId, {
+        intent: paymentIntent,
+        amountCents: 4500,
+        paid: true,
+      }),
+    );
+
+    expect(await billStatus(billId)).toBe("paid");
+  });
+
+  it("records a payment once when its event is redelivered or arrives under another event id", async () => {
+    const billId = await issuedBill(6000);
+    const paymentIntent = intent();
+    const first = billEvent("checkout.session.completed", billId, {
+      intent: paymentIntent,
+      amountCents: 3000,
+      paid: true,
+    });
+
+    await receive(first);
+    await receive(first);
+    await receive(
+      billEvent("checkout.session.async_payment_succeeded", billId, {
+        intent: paymentIntent,
+        amountCents: 3000,
+        paid: true,
+      }),
+    );
+
+    expect(await paymentsFor(paymentIntent)).toHaveLength(1);
+  });
+
+  it("records nothing for a bank payment that is still unpaid, then records it when it succeeds", async () => {
+    const billId = await issuedBill(6000);
+    const paymentIntent = intent();
+
+    await receive(
+      billEvent("checkout.session.completed", billId, {
+        intent: paymentIntent,
+        amountCents: 6000,
+        paid: false,
+      }),
+    );
+    expect(await paymentsFor(paymentIntent)).toEqual([]);
+
+    await receive(
+      billEvent("checkout.session.async_payment_succeeded", billId, {
+        intent: paymentIntent,
+        amountCents: 6000,
+        paid: true,
+      }),
+    );
+    expect(await paymentsFor(paymentIntent)).toHaveLength(1);
+    expect(await billStatus(billId)).toBe("paid");
+  });
+
+  it("records nothing and emails the payer when a bank payment fails", async () => {
+    const billId = await issuedBill(6000);
+    const paymentIntent = intent();
+    const failed = billEvent("checkout.session.async_payment_failed", billId, {
+      intent: paymentIntent,
+      amountCents: 6000,
+      paid: false,
+    });
+
+    const response = await receive(failed);
+    await receive(failed);
+
+    expect(response.status).toBe(200);
+    expect(await paymentsFor(paymentIntent)).toEqual([]);
+    expect(await billStatus(billId)).toBe("issued");
+    expect(await paymentEmails(billId)).toEqual([{ bill_id: billId, kind: "payment_failed" }]);
+  });
+
+  it("records nothing when a bill's session expires", async () => {
+    const billId = await issuedBill(6000);
+    const paymentIntent = intent();
+
+    await receive(
+      billEvent("checkout.session.expired", billId, {
+        intent: paymentIntent,
+        amountCents: 3000,
+        paid: false,
+      }),
+    );
+
+    expect(await paymentsFor(paymentIntent)).toEqual([]);
+  });
+
+  it("turns what exceeds the open balance into credit, when the balance shrank before a bank payment settled", async () => {
+    const billId = await issuedBill(6000);
+    // Staff took a manual payment of 5000 while the bank payment was settling.
+    const manual = await ownerPool.query(
+      `insert into app_public.payments (payer_id, payment_number, amount_cents, method)
+       values ($1, app_public.next_payment_number(), 5000, 'cash') returning id`,
+      [payerId],
+    );
+    await ownerPool.query(
+      `insert into app_public.payment_allocations (payment_id, bill_id, amount_cents)
+       values ($1, $2, 5000)`,
+      [manual.rows[0].id, billId],
+    );
+    const paymentIntent = intent();
+
+    const response = await receive(
+      billEvent("checkout.session.async_payment_succeeded", billId, {
+        intent: paymentIntent,
+        amountCents: 3000,
+        paid: true,
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await paymentsFor(paymentIntent)).toEqual([
+      expect.objectContaining({ amount_cents: 3000, allocated_cents: 1000, credited_cents: 2000 }),
+    ]);
+    expect(await billStatus(billId)).toBe("paid");
+  });
+
+  it("turns the whole payment into credit when its bill is no longer issued", async () => {
+    const billId = await issuedBill(6000);
+    await ownerPool.query(
+      `update app_public.bills set status = 'void', voided_at = now() where id = $1`,
+      [billId],
+    );
+    const paymentIntent = intent();
+
+    await receive(
+      billEvent("checkout.session.completed", billId, {
+        intent: paymentIntent,
+        amountCents: 3000,
+        paid: true,
+      }),
+    );
+
+    expect(await paymentsFor(paymentIntent)).toEqual([
+      expect.objectContaining({ amount_cents: 3000, allocated_cents: 0, credited_cents: 3000 }),
+    ]);
+    expect(await billStatus(billId)).toBe("void");
+  });
+});

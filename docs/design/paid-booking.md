@@ -102,10 +102,12 @@ The email's button signs the payer in once and opens the bill at `/bills/<id>`. 
 
 ## Paying a bill
 
-- A Pay button opens Stripe Checkout in payment mode for an amount the payer chooses, from half the open balance up to the whole balance. Card, Cash App Pay and US bank account are offered. A bank payment settles days later, through `checkout.session.async_payment_succeeded` or `checkout.session.async_payment_failed`.
-- The webhook records each settled payment once, in the ledger, through `BillingLedger.recordPayment`.
+- A Pay button opens Stripe Checkout in payment mode for an amount the payer chooses, from half the open balance up to the whole balance (`shared/billPayment.ts`). Stripe cannot charge under 50 cents, so half of a small balance is raised to 50 cents, and a balance under 50 cents has no online payment. The server refuses any other amount before it calls Stripe. Card, Cash App Pay and US bank account are offered. A bank payment settles days later, through `checkout.session.async_payment_succeeded` or `checkout.session.async_payment_failed`.
+- The session carries the bill's id in its metadata. The webhook records a settled payment, once, through `app_private.record_checkout_payment`: on `checkout.session.completed` with `payment_status=paid`, and on `async_payment_succeeded`. A completed session that is still unpaid (a bank payment) and an expired session record nothing. The payment intent id is the payment's reference, and a unique index on it makes a replay, or the same payment arriving under two events, change nothing.
+- The webhook has no signed-in user, so it cannot use `BillingLedger.recordPayment`, which runs as one. The SQL function does the same work: it records the whole amount Stripe charged, allocates up to the bill's open balance, and marks the bill paid when nothing is open. What the bill cannot take becomes the payer's credit (the way `recordPayment` treats an excess). That happens when the balance shrank before a bank payment settled, or when the bill was voided or paid meanwhile.
+- A failed bank payment (`async_payment_failed`) records nothing and emails the payer (`bills__email`, kind `payment_failed`), who can pay again.
 - The studio absorbs the Stripe fee. Card surcharges are banned on debit cards and banned or limited in some US states, and the Checkout page cannot tell a debit card from a credit card before it charges.
-- The bill page also shows the studio's Venmo, Zelle and PayPal handles (admin settings) and asks the payer to put the bill number in the note. Staff record those payments by hand.
+- The bill page also shows the studio's Venmo, Zelle and PayPal handles and asks the payer to put the bill number in the note. Staff save the handles in admin settings (`payment_handles` in `app_private.admin_settings`) and record those payments by hand.
 
 ## Reminders
 

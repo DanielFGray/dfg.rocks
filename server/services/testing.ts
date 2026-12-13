@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import fs from "fs/promises";
 import { Clock, Config, Effect, Option, Context, Layer, Redacted, Schema } from "effect";
-import { sql, type NotNull } from "kysely";
+import { sql, type Kysely, type NotNull } from "kysely";
 import type {
   BillingModel,
   ContentVisibility,
@@ -9,7 +9,7 @@ import type {
   LocationType,
 } from "../../shared/schemas.js";
 import { CalendarFake } from "./googleCalendarFake.js";
-import { checkoutSessionMetadata } from "./stripeFake.js";
+import { checkoutSessionMetadata, checkoutSessionWith } from "./stripeFake.js";
 import type { ContactMethod } from "../../shared/contactOptions.js";
 import type { SubscriptionPlan } from "../../shared/api/subscriptions.js";
 import { extractNotationTracksFromBytes, resolveAssignedTrackIndex } from "./notationService.js";
@@ -276,6 +276,51 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         };
       }),
 
+      /**
+       * The signed Stripe event that a paid bill payment sends for the account's newest bill whose
+       * Checkout Session the fake opened, for the caller to pass to the webhook.
+       */
+      paidBillEvent: Effect.fnUntraced(function* (username: string, amountCents: number) {
+        const payer = yield* queries.userIdByUsername(username);
+        const bills = yield* owner.all(Schema.Struct({ id: Schema.String }), (k) =>
+          k
+            .selectFrom("app_public.bills")
+            .select("id")
+            .where("payer_id", "=", payer.id)
+            .orderBy("created_at", "desc"),
+        );
+        const opened = bills.flatMap((bill) => {
+          const session = checkoutSessionWith("bill_id", bill.id);
+          return session === undefined ? [] : [{ session }];
+        })[0];
+        if (opened === undefined) {
+          return yield* Effect.die(new Error(`${username} has no bill with a Checkout Session`));
+        }
+        const secret = yield* Config.Redacted("STRIPE_WEBHOOK_SECRET");
+        const body = JSON.stringify({
+          id: `evt_test_${crypto.randomUUID()}`,
+          type: "checkout.session.completed",
+          data: {
+            object: {
+              id: opened.session,
+              payment_status: "paid",
+              payment_intent: `pi_test_${crypto.randomUUID()}`,
+              amount_total: amountCents,
+              metadata: checkoutSessionMetadata(opened.session),
+            },
+          },
+        });
+        const timestamp = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+        const signature = crypto
+          .createHmac("sha256", Redacted.value(secret))
+          .update(`${timestamp}.${body}`)
+          .digest("hex");
+        return {
+          body: new TextEncoder().encode(body),
+          signature: `t=${timestamp},v1=${signature}`,
+        };
+      }),
+
       seedRate: Effect.fnUntraced(function* (values: {
         username: string;
         locationType: LocationType;
@@ -421,13 +466,20 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
               k.deleteFrom("app_public.refunds").where("payment_id", "in", payments),
             );
           }
-          for (const table of [
-            "app_public.credits",
-            "app_public.payments",
-            "app_public.bills",
-          ] as const) {
-            yield* owner.exec((k) => k.deleteFrom(table).where("payer_id", "in", testUserIds));
-          }
+          // A trigger refuses to delete a payment, so it is lifted while the test payers' go, and
+          // put back whether or not the deletes succeed.
+          const alterTrigger = (action: "disable" | "enable") => (k: Kysely<DB>) => ({
+            compile: () =>
+              sql`alter table app_public.payments ${sql.raw(action)} trigger _billing_payments_immutable`.compile(
+                k,
+              ),
+          });
+          yield* owner.exec(alterTrigger("disable"));
+          yield* Effect.forEach(
+            ["app_public.credits", "app_public.payments", "app_public.bills"] as const,
+            (table) => owner.exec((k) => k.deleteFrom(table).where("payer_id", "in", testUserIds)),
+            { discard: true },
+          ).pipe(Effect.ensuring(owner.exec(alterTrigger("enable")).pipe(Effect.orDie)));
         }
         yield* owner.exec((k) =>
           k.deleteFrom("app_public.users").where("username", "like", "test_%"),

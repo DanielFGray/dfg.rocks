@@ -118,6 +118,11 @@ const TestingSeedCreditQuery = S.Struct({
   amount_cents: S.FiniteFromString,
 });
 
+const TestingPayBillQuery = S.Struct({
+  username: S.String,
+  amount_cents: S.FiniteFromString,
+});
+
 const TestingSeedInvitationQuery = S.Struct({
   email: S.String,
   family_slug: S.optional(S.String),
@@ -256,6 +261,11 @@ export const testingGroup = HttpApiGroup.make("testing")
   .add(
     HttpApiEndpoint.get("payBookingDeposit", "/testing/pay-booking-deposit", {
       query: S.Struct({ username: S.String }),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("payBill", "/testing/pay-bill", {
+      query: TestingPayBillQuery,
     }),
   )
   .add(
@@ -499,6 +509,17 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
         // Through the real webhook, as Stripe would deliver the paid Checkout Session.
         const event = yield* Testing.use((testingService) =>
           testingService.paidDepositEvent(query.username),
+        );
+        yield* StripeWebhook.use((webhook) => webhook.receive(event.body, event.signature));
+        return HttpServerResponse.jsonUnsafe({ success: true });
+      }, dieUnexpected),
+    )
+    .handle(
+      "payBill",
+      Effect.fnUntraced(function* ({ query }) {
+        // Through the real webhook, as Stripe would deliver the paid Checkout Session.
+        const event = yield* Testing.use((testingService) =>
+          testingService.paidBillEvent(query.username, query.amount_cents),
         );
         yield* StripeWebhook.use((webhook) => webhook.receive(event.body, event.signature));
         return HttpServerResponse.jsonUnsafe({ success: true });
