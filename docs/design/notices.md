@@ -17,7 +17,7 @@ A notice tells a user that something happened in the portal: a new message, and 
 
 A message is read by the member it is addressed to, the effective reader: a child with their own login, or, while a parent acts for a child, the parent. `app_public.current_effective_user_id()` names that member in SQL (`useAuth().effectiveUserId` in the app), and the policy `update_recipient` lets the effective reader mark a message read. Only the active child in the parent's own family counts, so a sibling's messages stay out of reach. The visitor role may update only `is_read` on a message.
 
-`unreadMessages` (`app/components/messages/helpers.ts`) is the one unread rule: the messages to the effective reader that are not read. The nav count, a conversation's badge, the dashboard and the thread that marks messages read all use it, so they agree. Marking a message read refreshes the nav count itself, because a realtime event reaches the page only once its event stream is open.
+`unreadMessages` (`app/components/messages/helpers.ts`) is the one unread rule: the messages to the effective reader that are not read. The nav count, a conversation's badge, the dashboard and the thread that marks messages read all use it, so they agree. The nav's messages query is keyed by the active child, so switching student refreshes it, and marking a message read refreshes it too.
 
 ## Message email: one per burst
 

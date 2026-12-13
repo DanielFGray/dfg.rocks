@@ -174,8 +174,7 @@ function MessagesPage() {
       ),
     onSettled: () => {
       void router.invalidate();
-      // The nav's unread count is a query of its own. A realtime event refreshes it only when the
-      // event stream is already open, so a thread opened straight after page load refreshes it here.
+      // The nav's unread count is a query of its own, and marking a message read changes it.
       void queryClient.invalidateQueries({ queryKey: ["messages"] });
     },
   });

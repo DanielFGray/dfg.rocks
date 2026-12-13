@@ -77,9 +77,13 @@ export function PortalNav() {
     await navigate({ to: "/login", search: { redirect: undefined } });
   };
 
-  // Realtime invalidates the messages query, so the count follows new and read messages. It counts
-  // the messages to the effective reader, the ones opening their thread marks read.
-  const { data: messages } = useQuery({ ...messagesQuery(), enabled: Boolean(user) });
+  // The server lists the acting child's messages, so the query is keyed by that child: switching
+  // student refreshes it. The count is of the messages to the effective reader, the ones opening
+  // their thread marks read.
+  const { data: messages } = useQuery({
+    ...messagesQuery(activeStudentId ?? undefined),
+    enabled: Boolean(user),
+  });
   const unreadMessages = effectiveUserId ? unreadCount(messages ?? [], effectiveUserId) : 0;
   const label = (it: (typeof navItems)[number], text: string) =>
     it.id === "nav-messages" && unreadMessages > 0 ? (

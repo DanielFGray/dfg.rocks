@@ -217,6 +217,11 @@ test.describe("active-student switching parity", () => {
       recipient_username: one.username,
       body: "Practise your scales",
     });
+    await testing.seedMessage({
+      sender_username: "test_teacher_parity",
+      recipient_username: two.username,
+      body: "Bring your book",
+    });
     const navUnread = page.getByTestId("portal-nav").getByTestId("nav-messages-unread");
 
     // The nav count and the dashboard both count the child's message, not the parent's.
@@ -235,8 +240,10 @@ test.describe("active-student switching parity", () => {
     await page.goto("/dashboard");
     await expect(page.getByText("New Messages")).not.toBeVisible();
 
-    // The message was Ada's: Ben has none.
+    // Switching to Ben shows Ben's unread message, not Ada's cleared count, with no reload.
     await switchViaNav(page, two, "Ben Parity");
+    await expect(navUnread).toHaveText("1");
+    await switchViaNav(page, one, "Ada Parity");
     await expect(navUnread).toHaveCount(0);
   });
 

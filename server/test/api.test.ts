@@ -2140,6 +2140,57 @@ describe("DFG Portal API", () => {
       const msgList = yield* resJson(msgs);
       expect(msgList.some((m: any) => m.sender_id === childId)).toBe(true);
 
+      // The teacher writes to the child. The parent, acting for the child, reads and clears it.
+      const teacherResult = yield* Effect.tryPromise(() =>
+        testDb.query(
+          `select * from app_private.really_create_user($1::citext, $2, null, true, $3::citext, $4)`,
+          ["teacher1", "Test Teacher", "teacher1@test.com", "teacher123"],
+        ),
+      );
+      const teacherId = teacherResult.rows[0].id;
+      yield* Effect.tryPromise(() =>
+        testDb.query(`update app_public.users set role = 'teacher' where id = $1`, [teacherId]),
+      );
+      const sendToChild = (body: string) =>
+        Effect.tryPromise(() =>
+          testDb.query(
+            `insert into app_public.messages (sender_id, recipient_id, body) values ($1, $2, $3) returning id`,
+            [teacherId, childId, body],
+          ),
+        ).pipe(Effect.map((result) => result.rows[0].id as string));
+      const isRead = (messageId: string) =>
+        Effect.tryPromise(() =>
+          testDb.query(`select is_read from app_public.messages where id = $1`, [messageId]),
+        ).pipe(Effect.map((result) => result.rows[0].is_read as boolean));
+
+      const toChild = yield* sendToChild("Practise your scales");
+      const listed = yield* resJson(
+        yield* reqEffect("GET", "/api/messages", { cookie: parentCookie }),
+      );
+      expect(listed.find((m: any) => m.id === toChild)?.is_read).toBe(false);
+      const readByParent = yield* reqEffect("PATCH", `/api/messages/${toChild}`, {
+        body: { is_read: true },
+        cookie: parentCookie,
+      });
+      expect(readByParent.status).toBe(200);
+      expect(yield* isRead(toChild)).toBe(true);
+
+      // Acting for no one, the same parent no longer clears the child's messages.
+      const notActing = yield* sendToChild("Bring your book");
+      yield* Effect.tryPromise(() =>
+        testDb.query(`update app_private.sessions set active_student_id = null where id = $1`, [
+          sessionResult.rows[0].id,
+        ]),
+      );
+      yield* reqEffect("PATCH", `/api/messages/${notActing}`, {
+        body: { is_read: true },
+        cookie: parentCookie,
+      });
+      expect(yield* isRead(notActing)).toBe(false);
+
+      yield* Effect.tryPromise(() =>
+        testDb.query("delete from app_public.users where id = $1", [teacherId]),
+      );
       yield* Effect.tryPromise(() =>
         testDb.query("delete from app_public.student_materials where material_id = $1", [
           materialId,
