@@ -111,4 +111,4 @@ The email's button signs the payer in once and opens the bill at `/bills/<id>`. 
 
 ## Reminders
 
-A worker job emails a reminder every 7 days for each issued bill with an open balance, until it is paid or voided. Each email is a row in `app_public.bill_notifications`.
+A daily worker job (`bills__remind`, in `worker/crontab`) emails a reminder for each issued bill with an open balance that nobody has emailed about for 7 days, until it is paid or voided. `app_private.bills_due_reminder` names those bills: the last email's time counts, and a bill never emailed counts from the day it was issued, so monthly bills and bills of payers with no usable address get their first email 7 days after issue. Each bill's reminder is one `bills__email` job (kind `reminder`), so a sweep that runs twice queues one email; the email carries a fresh sign-in link. Each email sent about a bill, whatever its kind, is a row in `app_public.bill_notifications`, so a failed-payment notice also delays the next reminder.

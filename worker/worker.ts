@@ -61,6 +61,7 @@ export class WorkerJobs extends Context.Service<WorkerJobs>()("dfg-rocks/worker/
       user_emails__send_verification: task(SendVerification, mail.sendVerification),
       family_invitations__send_invite: task(SendInvitation, invitations.sendInvitation),
       bills__email: task(BillEmail, billEmails.send),
+      bills__remind: task(empty, () => billEmails.remindDue()),
       bills__issue_monthly: task(empty, () => billing.issueMonthly().pipe(Effect.asVoid)),
       lessons__generate_prepaid_period: task(PrepaidPeriod, recurring.generatePrepaidPeriod),
       testimonials__reminder_sweep: task(empty, () => reminders.sweep()),

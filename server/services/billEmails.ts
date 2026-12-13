@@ -8,7 +8,7 @@ import { OwnerPool } from "../pools.js";
 /** The `bills__email` job: which bill to email about, and why. */
 export const BillEmail = Schema.Struct({
   bill_id: Schema.String,
-  kind: Schema.Literals(["invoice", "payment_failed"]),
+  kind: Schema.Literals(["invoice", "reminder", "payment_failed"]),
 });
 
 /** How long a bill email's sign-in link works. Reminders mail a fresh link every 7 days. */
@@ -20,6 +20,12 @@ const copy = {
     heading: (billNumber: number) => `Invoice #${billNumber}`,
     intro:
       "Here is your invoice. You can pay it online with a card, Cash App Pay or a bank account.",
+  },
+  reminder: {
+    subject: (billNumber: number) => `Reminder: invoice #${billNumber}`,
+    heading: (billNumber: number) => `Reminder: invoice #${billNumber} is still open`,
+    intro:
+      "This bill is still open. You can pay it online with a card, Cash App Pay or a bank account. If you have already paid, thank you: it can take a few days to show here.",
   },
   payment_failed: {
     subject: (billNumber: number) => `Payment on invoice #${billNumber} did not go through`,
@@ -42,7 +48,36 @@ export class BillEmails extends Context.Service<BillEmails>()("dfg-rocks/billEma
     const rootUrl = Config.NonEmptyString("VITE_ROOT_URL");
 
     return {
-      /** The worker task `app_public.bill_completed_lesson` queues. */
+      /**
+       * The daily sweep: queues a reminder email for each bill that is due one. A bill's reminder
+       * is one job, so a sweep that runs again before the email goes out queues nothing new; once
+       * the email is sent, its `bill_notifications` row makes the bill not due for 7 days.
+       */
+      remindDue: Effect.fn("BillEmails.remindDue")(
+        function* () {
+          const due = yield* owner.all(Schema.Struct({ id: Schema.String }), (k) =>
+            k
+              .selectFrom(
+                sql<{ id: string }>`(select app_private.bills_due_reminder() as id)`.as("due"),
+              )
+              .select("due.id"),
+          );
+          yield* Effect.forEach(
+            due,
+            ({ id }) =>
+              addJob(
+                "bills__email",
+                { bill_id: id, kind: "reminder" },
+                { jobKey: `bills__email:reminder:${id}` },
+              ),
+            { discard: true },
+          );
+          yield* Effect.logInfo("Bill reminders queued", { count: due.length });
+        },
+        (effect) => pool.withTransaction(effect).pipe(toDatabaseError),
+      ),
+
+      /** The worker task for one bill email: an invoice, a reminder or a failed-payment notice. */
       send: Effect.fn("BillEmails.send")(
         function* ({ bill_id, kind }: typeof BillEmail.Type) {
           const bill = yield* owner.maybe(BillRow, (k) =>
