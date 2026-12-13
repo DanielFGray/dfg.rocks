@@ -69,9 +69,18 @@ export function conversationView(
   };
 }
 
-/** Counts the messages to `myId` that are unread: one conversation's, or all of them. */
-export function unreadCount(thread: readonly Message[], myId: string): number {
-  return thread.filter((m) => m.recipient_id === myId && !m.is_read).length;
+/**
+ * The messages to `readerId` that are unread: one conversation's, or all of them. The one unread
+ * rule for the nav count, a conversation's badge, the dashboard and the thread that marks them
+ * read. `readerId` is the effective reader (`useAuth().effectiveUserId`): the child while a parent
+ * acts for them, the signed-in user otherwise.
+ */
+export function unreadMessages(thread: readonly Message[], readerId: string): Message[] {
+  return thread.filter((m) => m.recipient_id === readerId && !m.is_read);
+}
+
+export function unreadCount(thread: readonly Message[], readerId: string): number {
+  return unreadMessages(thread, readerId).length;
 }
 
 /** Format a timestamp for display. */

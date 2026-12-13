@@ -206,6 +206,40 @@ test.describe("active-student switching parity", () => {
     await expect(page.getByText("A message I sent")).toBeVisible();
   });
 
+  test("a parent acting for a child reads and clears the child's unread message", async ({
+    page,
+    testing,
+  }) => {
+    await testing.login({ username: "test_teacher_parity", role: "teacher", name: "Test Teacher" });
+    const { one, two } = await loginAsParentWithTwoChildren(page);
+    await testing.seedMessage({
+      sender_username: "test_teacher_parity",
+      recipient_username: one.username,
+      body: "Practise your scales",
+    });
+    const navUnread = page.getByTestId("portal-nav").getByTestId("nav-messages-unread");
+
+    // The nav count and the dashboard both count the child's message, not the parent's.
+    await switchViaCard(page, one, "Ada Parity");
+    await page.goto("/dashboard");
+    await expect(page.getByText("New Messages")).toBeVisible();
+    await expect(navUnread).toHaveText("1");
+
+    // Opening the thread marks it read for the child, and it stays read.
+    await page.goto("/messages");
+    await expect(page.getByText("Practise your scales")).toBeVisible();
+    await expect(navUnread).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByText("Practise your scales")).toBeVisible();
+    await expect(navUnread).toHaveCount(0);
+    await page.goto("/dashboard");
+    await expect(page.getByText("New Messages")).not.toBeVisible();
+
+    // The message was Ada's: Ben has none.
+    await switchViaNav(page, two, "Ben Parity");
+    await expect(navUnread).toHaveCount(0);
+  });
+
   test("practice log shows only on the dashboard of the child who logged it", async ({
     page,
     testing,

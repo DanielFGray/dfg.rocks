@@ -3,7 +3,7 @@ import { useMove, useSeparator, mergeProps } from "react-aria";
 import { Effect } from "effect";
 import { withAuthContext } from "../../../server/visitor.js";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { api } from "../../lib/api.js";
@@ -120,7 +120,8 @@ function ResizableSidebar({
 
 function MessagesPage() {
   const router = useRouter();
-  const { user, can } = useAuth();
+  const queryClient = useQueryClient();
+  const { user, can, effectiveUserId } = useAuth();
   // Staff read every member's conversation; a member reads and writes only their own.
   const staffInbox = can("messageStudents");
   const writesToStaff = can("messageStaff");
@@ -134,7 +135,7 @@ function MessagesPage() {
     return person ? (person.name ?? person.username) : "Unknown member";
   };
 
-  if (!user) return null;
+  if (!user || !effectiveUserId) return null;
 
   const allConversations = groupByMember(allMessages, isStaff);
   const ownThread = writesToStaff ? allConversations.get(ownMemberId) : undefined;
@@ -173,6 +174,9 @@ function MessagesPage() {
       ),
     onSettled: () => {
       void router.invalidate();
+      // The nav's unread count is a query of its own. A realtime event refreshes it only when the
+      // event stream is already open, so a thread opened straight after page load refreshes it here.
+      void queryClient.invalidateQueries({ queryKey: ["messages"] });
     },
   });
 
@@ -245,7 +249,7 @@ function MessagesPage() {
             <ConversationList
               conversations={conversations}
               activeMember={activeMember}
-              myId={user.id}
+              myId={effectiveUserId}
               getName={getName}
               onSelect={(id) => {
                 setSelectedMember(id);
@@ -264,7 +268,7 @@ function MessagesPage() {
                 staffSide: staffInbox,
                 viewPeople: can("viewPeople"),
               })}
-              readerId={user.id}
+              readerId={effectiveUserId}
               composeText={composeText}
               setComposeText={setComposeText}
               sendMessageMutation={sendMessageMutation}

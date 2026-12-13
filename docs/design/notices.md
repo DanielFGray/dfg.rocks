@@ -13,6 +13,12 @@ A notice tells a user that something happened in the portal: a new message, and 
 
 `app_private.message_notified_users(recipient)` names the users told about a message: the recipient and, when the recipient is a student, each parent in the student's families. The message's sender is never told. Every one of these users can read the message (`select_own` on `app_public.messages`), so a notice never carries text its reader could not see in the portal.
 
+## Who reads a message
+
+A message is read by the member it is addressed to, the effective reader: a child with their own login, or, while a parent acts for a child, the parent. `app_public.current_effective_user_id()` names that member in SQL (`useAuth().effectiveUserId` in the app), and the policy `update_recipient` lets the effective reader mark a message read. Only the active child in the parent's own family counts, so a sibling's messages stay out of reach. The visitor role may update only `is_read` on a message.
+
+`unreadMessages` (`app/components/messages/helpers.ts`) is the one unread rule: the messages to the effective reader that are not read. The nav count, a conversation's badge, the dashboard and the thread that marks messages read all use it, so they agree. Marking a message read refreshes the nav count itself, because a realtime event reaches the page only once its event stream is open.
+
 ## Message email: one per burst
 
 1. An insert on `app_public.messages` queues `messages__notify` through `app_private.tg__add_job`.

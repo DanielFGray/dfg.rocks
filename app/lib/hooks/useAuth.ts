@@ -3,11 +3,13 @@ import { authUserQuery } from "../queries.js";
 import type { AuthState } from "../auth.js";
 import { userCan, type CanFn } from "../capabilities.js";
 
-export function useAuth(): AuthState & { can: CanFn } {
+export function useAuth(): AuthState & { can: CanFn; effectiveUserId: string | null } {
   const { data } = useSuspenseQuery(authUserQuery);
 
   return {
     user: data.user,
+    // The member the signed-in person acts as: the child a parent acts for, else themselves.
+    effectiveUserId: data.activeStudentId ?? data.user?.id ?? null,
     can: (capability) => userCan(data.user, capability),
     needsOnboarding: data.needsOnboarding,
     isParent: data.isParent,

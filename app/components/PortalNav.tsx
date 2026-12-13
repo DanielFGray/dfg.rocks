@@ -59,7 +59,8 @@ export function PortalNav() {
   const [menuOpen, setMenuOpen] = useState(false);
   // Scrolling down hides the nav; scrolling up or moving to another page shows it.
   const [scrolledAway, setScrolledAway] = useState(false);
-  const { can, user, isParent, isPayer, familyStudents, activeStudentId } = useAuth();
+  const { can, user, isParent, isPayer, familyStudents, activeStudentId, effectiveUserId } =
+    useAuth();
   const switchStudent = useSwitchActiveStudent();
   const navigate = useNavigate();
   const router = useRouter();
@@ -77,9 +78,9 @@ export function PortalNav() {
   };
 
   // Realtime invalidates the messages query, so the count follows new and read messages. It counts
-  // only messages to the signed-in user: those are the ones opening their thread marks read.
+  // the messages to the effective reader, the ones opening their thread marks read.
   const { data: messages } = useQuery({ ...messagesQuery(), enabled: Boolean(user) });
-  const unreadMessages = user ? unreadCount(messages ?? [], user.id) : 0;
+  const unreadMessages = effectiveUserId ? unreadCount(messages ?? [], effectiveUserId) : 0;
   const label = (it: (typeof navItems)[number], text: string) =>
     it.id === "nav-messages" && unreadMessages > 0 ? (
       <>

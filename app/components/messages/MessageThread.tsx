@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import type { useMutation } from "@tanstack/react-query";
 import type { Message } from "../../../shared/schemas.js";
 import { Button } from "../ui/Button.js";
-import { formatTime, type ConversationView } from "./helpers.js";
+import { formatTime, unreadMessages, type ConversationView } from "./helpers.js";
 import { Link } from "@tanstack/react-router";
 
 export function MessageThread({
@@ -17,8 +17,8 @@ export function MessageThread({
   thread: Message[];
   view: ConversationView;
   /**
-   * The signed-in account. Opening the thread marks its messages to this account read; RLS lets
-   * only the recipient's own login do that, so a parent acting for a child does not pass the child.
+   * The effective reader. Opening the thread marks the messages to this member read; RLS lets the
+   * recipient, or a parent acting for that child, do so.
    */
   readerId: string;
   composeText: string;
@@ -39,9 +39,7 @@ export function MessageThread({
 
   // Mark unread messages as read
   useEffect(() => {
-    const unread = thread.filter(
-      (m) => m.recipient_id === readerId && !m.is_read && !markedRef.current.has(m.id),
-    );
+    const unread = unreadMessages(thread, readerId).filter((m) => !markedRef.current.has(m.id));
     unread.forEach((m) => {
       markedRef.current.add(m.id);
       markReadMutation.mutate(m.id);

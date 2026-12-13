@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Message } from "../../../shared/schemas.js";
-import { conversationView, groupByMember } from "./helpers.js";
+import { conversationView, groupByMember, unreadCount, unreadMessages } from "./helpers.js";
 
 const staff = new Set(["admin", "teacher"]);
 const isStaff = (id: string) => staff.has(id);
@@ -80,4 +80,19 @@ describe("conversationView", () => {
       expect(view.replyTo).toBe(staff);
     },
   );
+});
+
+describe("unreadMessages", () => {
+  it("counts the unread messages to the reader, the child while a parent acts for them", () => {
+    const toChild = msg("teacher", "child");
+    const readToChild = { ...msg("teacher", "child"), is_read: true };
+    const toParent = msg("teacher", "parent");
+    const fromChild = msg("child", "teacher");
+    const thread = [toChild, readToChild, toParent, fromChild];
+
+    expect(unreadMessages(thread, "child")).toEqual([toChild]);
+    expect(unreadCount(thread, "child")).toBe(1);
+    expect(unreadCount(thread, "parent")).toBe(1);
+    expect(unreadCount(thread, "someone-else")).toBe(0);
+  });
 });
