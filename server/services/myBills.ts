@@ -136,9 +136,8 @@ export class MyBills extends Context.Service<MyBills>()("dfg-rocks/myBills", {
       const bill = yield* visitor.maybe(BillRow, (k) =>
         k.selectFrom("app_public.bills").selectAll().where("id", "=", billId),
       );
-      const found = yield* Effect.fromOption(
-        bill,
-        () => new NotFound({ message: "Bill not found" }),
+      const found = yield* Effect.fromOption(bill, () =>
+        new NotFound({ message: "Bill not found" }),
       );
 
       const lineItems = yield* visitor.all(BillLineItemRow, (k) =>
@@ -267,9 +266,8 @@ export class MyBills extends Context.Service<MyBills>()("dfg-rocks/myBills", {
         const payment = yield* visitor.maybe(PaymentRow, (k) =>
           k.selectFrom("app_public.payments").selectAll().where("id", "=", paymentId),
         );
-        const found = yield* Effect.fromOption(
-          payment,
-          () => new NotFound({ message: "Payment not found" }),
+        const found = yield* Effect.fromOption(payment, () =>
+          new NotFound({ message: "Payment not found" }),
         );
         const allocations = yield* visitor.all(PaymentAllocationRow, (k) =>
           k
@@ -303,16 +301,17 @@ export class MyBills extends Context.Service<MyBills>()("dfg-rocks/myBills", {
         const bill = yield* visitor.maybe(BillRow, (k) =>
           k.selectFrom("app_public.bills").selectAll().where("id", "=", billId),
         );
-        const found = yield* Effect.fromOption(
-          bill,
-          () => new NotFound({ message: "Bill not found" }),
+        const found = yield* Effect.fromOption(bill, () =>
+          new NotFound({ message: "Bill not found" }),
         );
         const payer = yield* Effect.fromOption(
-          yield* visitor.maybe(PayerRow, (k) =>
-            k
-              .selectFrom("app_public.users")
-              .select(["id", sql<string>`coalesce(name, username)`.as("name")])
-              .where("id", "=", found.payer_id),
+          yield* visitor.maybe(
+            PayerRow,
+            (k) =>
+              k
+                .selectFrom("app_public.users")
+                .select(["id", sql<string>`coalesce(name, username)`.as("name")])
+                .where("id", "=", found.payer_id),
           ),
           () => new NotFound({ message: "Payer not found" }),
         );
@@ -332,8 +331,12 @@ export class MyBills extends Context.Service<MyBills>()("dfg-rocks/myBills", {
           billingPeriodStart: found.billing_period_start,
           billingPeriodEnd: found.billing_period_end,
           dueDate: found.due_date,
-          issuedAt: found.issued_at ? found.issued_at.toISOString().slice(0, 10) : null,
-          paidAt: found.paid_at ? found.paid_at.toISOString().slice(0, 10) : null,
+          issuedAt: found.issued_at
+            ? found.issued_at.toISOString().slice(0, 10)
+            : null,
+          paidAt: found.paid_at
+            ? found.paid_at.toISOString().slice(0, 10)
+            : null,
           createdAt: found.created_at.toISOString().slice(0, 10),
           lineItems: lineItems.map((li) => ({
             description: li.description,
@@ -355,16 +358,17 @@ export class MyBills extends Context.Service<MyBills>()("dfg-rocks/myBills", {
         const payment = yield* visitor.maybe(PaymentRow, (k) =>
           k.selectFrom("app_public.payments").selectAll().where("id", "=", paymentId),
         );
-        const found = yield* Effect.fromOption(
-          payment,
-          () => new NotFound({ message: "Payment not found" }),
+        const found = yield* Effect.fromOption(payment, () =>
+          new NotFound({ message: "Payment not found" }),
         );
         const payer = yield* Effect.fromOption(
-          yield* visitor.maybe(PayerRow, (k) =>
-            k
-              .selectFrom("app_public.users")
-              .select(["id", sql<string>`coalesce(name, username)`.as("name")])
-              .where("id", "=", found.payer_id),
+          yield* visitor.maybe(
+            PayerRow,
+            (k) =>
+              k
+                .selectFrom("app_public.users")
+                .select(["id", sql<string>`coalesce(name, username)`.as("name")])
+                .where("id", "=", found.payer_id),
           ),
           () => new NotFound({ message: "Payer not found" }),
         );

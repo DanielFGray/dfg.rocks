@@ -2343,6 +2343,18 @@ describe("DFG Portal API", () => {
         }).pipe(Effect.flatMap(resJson));
         expect(otherBills).toEqual([]);
 
+        // Paying online needs the payBills capability: staff hold none, the payer does. An amount
+        // under half the open balance is refused with 400 before any payment page is made, so
+        // the 403s below are the role check alone.
+        const checkout = (cookie: string) =>
+          reqEffect("POST", `/api/my-bills/bills/${billId}/checkout`, {
+            cookie,
+            body: { amount_cents: 100 },
+          }).pipe(Effect.map((res) => res.status));
+        expect(yield* checkout(teacher.cookie)).toBe(403);
+        expect(yield* checkout(adminCookie)).toBe(403);
+        expect(yield* checkout(payer.cookie)).toBe(400);
+
         // The payer reads every one of the same URLs, so the refusals above come from access rules.
         expect(yield* statuses(all, payer.cookie)).toEqual(all.map((path) => [path, 200]));
         const payerBills = yield* reqEffect("GET", "/api/my-bills/bills", {

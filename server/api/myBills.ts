@@ -8,6 +8,7 @@ import { MyBill, MyPayment, type Bill, type Payment, type Credit } from "../../s
 import { MyBills } from "../services/myBills.js";
 import { PaymentHandles } from "../services/paymentHandles.js";
 import { Stripe } from "../services/stripe.js";
+import { userCan } from "../../app/lib/capabilities.js";
 import { Forbidden } from "@danielfgray/stompbox/http";
 import type { Schema } from "effect";
 import { BillRow, CreditRow, PaymentRow } from "../services/myBills.js";
@@ -139,7 +140,7 @@ export const MyBillsApiGroupLive = HttpApiBuilder.group(Contract, "myBills", (ha
       "payBill",
       Effect.fnUntraced(function* ({ params, payload }) {
         const auth = yield* CurrentSession;
-        if (auth.user.role === "teacher") {
+        if (!userCan(auth.user, "payBills")) {
           return yield* new Forbidden({ message: "Forbidden", reason: "access_denied" });
         }
         const bill = yield* MyBills.use((myBillsService) =>
