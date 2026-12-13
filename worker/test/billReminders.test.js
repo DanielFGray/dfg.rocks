@@ -7,7 +7,8 @@ import { jobRun, workerTestRuntime } from "./jobs.ts";
 import { testDatabaseEnv } from "../../scripts/testDatabase.ts";
 
 // The bills__remind job runs daily. It emails a reminder for each issued bill with an open balance
-// that nobody has written to about for 7 days.
+// that nobody has written to about for 7 days, if the bill was issued after reminders started, its
+// lesson (if it has one) is completed, and its payer has an address.
 
 const runtime = workerTestRuntime();
 const pool = new pg.Pool({ connectionString: testDatabaseEnv().DATABASE_URL });
@@ -15,12 +16,15 @@ const suffix = () => crypto.randomUUID().replaceAll("-", "").slice(0, 10);
 /** @type {string[]} */
 const userIds = [];
 
-/** A payer with a verified primary address. */
-async function payer() {
+/**
+ * A payer with a verified primary address, or with none.
+ * @param {{ withEmail?: boolean }} [options]
+ */
+async function payer({ withEmail = true } = {}) {
   const email = `remind-${suffix()}@example.invalid`;
   const created = await pool.query(
     "select id from app_private.really_create_user($1::citext, 'Pat Payer', null, true, $2::citext, 'testpass')",
-    [`remind_${suffix()}`, email],
+    [`remind_${suffix()}`, withEmail ? email : null],
   );
   userIds.push(created.rows[0].id);
   return { id: /** @type {string} */ (created.rows[0].id), email };
@@ -28,10 +32,11 @@ async function payer() {
 
 /**
  * A 9000-cent bill issued now. `notifiedDaysAgo` backdates an email already sent about it;
- * `creditCents` is a credit already applied. A bill cannot be issued in the past: its issue time
- * may not precede its creation, which the database sets.
+ * `creditCents` is a credit already applied; `lessonStatus` bills a lesson in that state, and no
+ * option means a bill with no lesson (a monthly bill). A bill cannot be issued in the past: its
+ * issue time may not precede its creation, which the database sets.
  * @param {string} payerId
- * @param {{ status?: string, notifiedDaysAgo?: number, creditCents?: number }} [options]
+ * @param {{ status?: string, notifiedDaysAgo?: number, creditCents?: number, lessonStatus?: string }} [options]
  */
 async function bill(payerId, options = {}) {
   const status = options.status ?? "issued";
@@ -46,11 +51,22 @@ async function bill(payerId, options = {}) {
     [payerId, status],
   );
   const id = /** @type {string} */ (created.rows[0].id);
+  const lesson =
+    options.lessonStatus === undefined
+      ? null
+      : (
+          await pool.query(
+            `insert into app_public.lessons
+               (student_id, scheduled_at, duration_minutes, location_type, status, mileage_cents)
+             values ($1, now(), 60, 'in_person_student_travels', $2::app_public.lesson_status, 0) returning id`,
+            [payerId, options.lessonStatus],
+          )
+        ).rows[0].id;
   await pool.query(
     `insert into app_public.bill_line_items
-       (bill_id, student_id, line_type, description, quantity, unit_price_cents, amount_cents)
-     values ($1, $2, 'single_booking', '60-minute lesson', 1, 9000, 9000)`,
-    [id, payerId],
+       (bill_id, student_id, line_type, description, quantity, unit_price_cents, amount_cents, lesson_id)
+     values ($1, $2, 'single_booking', '60-minute lesson', 1, 9000, 9000, $3)`,
+    [id, payerId, lesson],
   );
   if (options.notifiedDaysAgo !== undefined) {
     await pool.query(
@@ -108,6 +124,7 @@ afterAll(async () => {
   );
   await pool.query("delete from app_public.credits where payer_id = any($1::uuid[])", [userIds]);
   await pool.query("delete from app_public.bills where payer_id = any($1::uuid[])", [userIds]);
+  await pool.query("delete from app_public.lessons where student_id = any($1::uuid[])", [userIds]);
   await pool.query("delete from app_public.users where id = any($1)", [userIds]);
   await runtime.dispose();
   await pool.end();
@@ -163,6 +180,50 @@ describe("who is due a bill reminder", () => {
     expect(dueNow.has(draft)).toBe(false);
     expect(dueNow.has(covered)).toBe(false);
     expect(dueNow.has(partlyCovered)).toBe(true);
+  });
+});
+
+describe("which bills get reminders at all", () => {
+  test("a bill issued before reminders started is never due, however old", async () => {
+    const pat = await payer();
+    const id = await bill(pat.id, { notifiedDaysAgo: 30 });
+    const started = await pool.query("select starts_at from app_private.bill_reminder_settings");
+
+    // Reminders "start" an hour from now, so the bill above counts as one from before.
+    await pool.query(
+      "update app_private.bill_reminder_settings set starts_at = now() + interval '1 hour'",
+    );
+    try {
+      expect((await due(365)).has(id)).toBe(false);
+    } finally {
+      await pool.query("update app_private.bill_reminder_settings set starts_at = $1", [
+        started.rows[0].starts_at,
+      ]);
+    }
+    expect((await due(365)).has(id)).toBe(true);
+  });
+
+  test("a bill for a lesson that has not happened is not due; a completed lesson's bill is", async () => {
+    const pat = await payer();
+    const scheduled = await bill(pat.id, { notifiedDaysAgo: 30, lessonStatus: "scheduled" });
+    const completed = await bill(pat.id, { notifiedDaysAgo: 30, lessonStatus: "completed" });
+    const monthly = await bill(pat.id, { notifiedDaysAgo: 30 });
+
+    const dueNow = await due();
+
+    expect(dueNow.has(scheduled)).toBe(false);
+    expect(dueNow.has(completed)).toBe(true);
+    expect(dueNow.has(monthly)).toBe(true);
+  });
+
+  test("a payer with no address is skipped: no job is queued for them, today or tomorrow", async () => {
+    const mute = await payer({ withEmail: false });
+    const id = await bill(mute.id, { notifiedDaysAgo: 30 });
+
+    expect((await due()).has(id)).toBe(false);
+    await sweep();
+
+    expect(await queuedReminders([id])).toEqual([]);
   });
 });
 
