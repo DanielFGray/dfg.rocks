@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
+import { BillingLedger } from "../services/billingLedger.js";
 import { Lessons } from "../services/lessons.js";
 import { withAuthContext } from "../visitor.js";
 import { runApiEffect } from "./apiHandler.js";
@@ -332,5 +333,100 @@ describe("the bill is made at completion", () => {
       second.release();
     }
     expect(await bills(lessonId)).toHaveLength(1);
+  });
+});
+
+describe("a lesson booked before bills moved to completion", () => {
+  /** The state the old booking left: an issued bill for the price alone, and a held deposit. */
+  async function bookedUnderTheOldRule(): Promise<{ lessonId: string; billId: string }> {
+    const lessonId = await scheduledLesson(studentId, "online", 60, 0);
+    const bill = await ownerPool.query(
+      `insert into app_public.bills
+         (payer_id, bill_number, status, billing_period_start, billing_period_end, due_date,
+          subtotal_cents, total_cents, issued_at)
+       values ($1, app_public.next_bill_number(), 'issued', current_date, current_date,
+               current_date, 6000, 6000, now())
+       returning id`,
+      [studentId],
+    );
+    await ownerPool.query(
+      `insert into app_public.bill_line_items
+         (bill_id, student_id, line_type, description, quantity, unit_price_cents, amount_cents, lesson_id)
+       values ($1, $2, 'single_booking', '60-minute lesson', 1, 6000, 6000, $3)`,
+      [bill.rows[0].id, studentId, lessonId],
+    );
+    await ownerPool.query(
+      `insert into app_public.lesson_deposits (lesson_id, amount_cents, status)
+       values ($1, 2000, 'held')`,
+      [lessonId],
+    );
+    return { lessonId, billId: bill.rows[0].id };
+  }
+
+  it("applies the deposit to its existing bill instead of billing the lesson again", async () => {
+    const { lessonId, billId } = await bookedUnderTheOldRule();
+
+    const lesson = await complete(lessonId);
+
+    const made = await bills(lessonId);
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatchObject({ id: billId, status: "issued", total_cents: 6000 });
+    expect(lesson.remainder_due_cents).toBe(4000);
+    const deposit = await ownerPool.query(
+      `select status from app_public.lesson_deposits where lesson_id = $1`,
+      [lessonId],
+    );
+    expect(deposit.rows).toEqual([{ status: "captured" }]);
+    const credited = await ownerPool.query(
+      `select coalesce(sum(amount_cents), 0)::int as cents from app_public.credit_applications
+        where bill_id = $1`,
+      [billId],
+    );
+    expect(credited.rows[0].cents).toBe(2000);
+    expect(await invoiceJobs(billId)).toEqual([{ bill_id: billId, kind: "invoice" }]);
+  });
+
+  it("cancels its bill when staff cancel the lesson", async () => {
+    const { lessonId, billId } = await bookedUnderTheOldRule();
+
+    await runApiEffect(
+      Lessons.use((lessons) =>
+        lessons.cancelLesson(lessonId, { reason: null, deposit: "credit" }),
+      ).pipe(withAuthContext(adminSession)),
+    );
+
+    const bill = await ownerPool.query(`select status from app_public.bills where id = $1`, [
+      billId,
+    ]);
+    expect(bill.rows).toEqual([{ status: "cancelled" }]);
+  });
+});
+
+describe("the month's lesson bills", () => {
+  const month = () => `${new Date().getUTCFullYear() + 2}-01-01`;
+  const listed = async (lessonId: string) =>
+    (
+      await runApiEffect(
+        BillingLedger.use((ledger) => ledger.listLessonBills(month())).pipe(
+          withAuthContext(adminSession),
+        ),
+      )
+    ).filter((row) => row.lesson_id === lessonId);
+
+  it("lists a price-plus-mileage bill once", async () => {
+    const lessonId = await scheduledLesson(studentId, "in_person_teacher_travels", 60, 1250);
+    await complete(lessonId);
+
+    const rows = await listed(lessonId);
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ total_cents: 7250, outstanding_cents: 7250 });
+  });
+
+  it("lists a monthly-plan bill that is mileage alone", async () => {
+    const lessonId = await scheduledLesson(planStudentId, "in_person_teacher_travels", 60, 800);
+    await complete(lessonId);
+
+    expect(await listed(lessonId)).toHaveLength(1);
   });
 });

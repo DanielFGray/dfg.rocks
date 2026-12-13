@@ -460,6 +460,8 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         const settled = Option.isSome(held)
           ? yield* settleDeposit(lock.id, options.deposit === "card" ? "card" : "credit")
           : Option.none();
+        // A lesson booked before bills moved to completion still has its booking-time bill.
+        yield* visitor.exec((k) => cancelLessonBill(k, lock.id));
         const lesson = yield* visitor.one(LessonRow, (k) =>
           k
             .updateTable("app_public.lessons")
@@ -827,13 +829,15 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         });
         if (lesson.billing_model === "single_booking") {
           // A student's deposit becomes credit 24 h or more ahead; later, the teacher keeps it.
-          // Either way the rest of the lesson is not owed: it has no bill until it is completed.
+          // Either way the rest of the lesson is not owed. A lesson has a bill only when it was
+          // booked before bills moved to completion; cancelling it cancels that bill.
           if (heldDeposit) {
             yield* settleDeposit(
               lesson.id,
               policy.deposit_outcome === "captured" ? "kept" : "credit",
             );
           }
+          yield* visitor.exec((k) => cancelLessonBill(k, lesson.id));
         }
         return yield* visitor.one(LessonRow, (k) =>
           k

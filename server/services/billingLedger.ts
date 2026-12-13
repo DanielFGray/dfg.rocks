@@ -318,7 +318,16 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         const rows = yield* visitor.all(LessonBillColumns, (k) =>
           k
             .selectFrom("app_public.bills as b")
-            .innerJoin("app_public.bill_line_items as bli", "bli.bill_id", "b.id")
+            // A bill can carry several lines for one lesson (its price and its mileage): join one.
+            .innerJoin("app_public.bill_line_items as bli", (join) =>
+              join.onRef("bli.bill_id", "=", "b.id").on(
+                "bli.id",
+                "=",
+                sql<string>`(select id from app_public.bill_line_items
+                              where bill_id = b.id and lesson_id is not null
+                              order by amount_cents desc, id limit 1)`,
+              ),
+            )
             .innerJoin("app_public.lessons as l", "l.id", "bli.lesson_id")
             .innerJoin("app_public.users as s", "s.id", "l.student_id")
             .innerJoin("app_public.users as p", "p.id", "b.payer_id")
