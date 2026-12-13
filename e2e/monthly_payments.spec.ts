@@ -104,6 +104,12 @@ test.describe("monthly payments", () => {
       },
     });
     expect(lesson.ok(), await lesson.text()).toBe(true);
+    // A lesson is billed when it is completed, so the Payments page has no row before then.
+    const { id: lessonId } = (await lesson.json()) as { id: string };
+    const completed = await page.request.post(`/api/admin/lessons/${lessonId}/complete`, {
+      headers: adminHeaders,
+    });
+    expect(completed.ok(), await completed.text()).toBe(true);
 
     await page.getByTestId("nav-payments").click();
     const row = page.getByTestId("lesson-bill-row").filter({ hasText: "Single Student" });
