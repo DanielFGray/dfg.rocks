@@ -5,6 +5,7 @@ import { api } from "../lib/api.js";
 import { authUserQuery } from "../lib/queries.js";
 import {
   formatPlanAmount,
+  formatPlanInterval,
   mySubscriptionQuery,
   planName,
   subscriptionPlansQuery,
@@ -90,7 +91,7 @@ function PlanCard({
       <h2 className="text-xl font-semibold tracking-tight">{planName[price.plan]}</h2>
       <p className="mt-2 text-3xl font-bold tracking-tight">
         <span data-testid={`price-${price.plan}`}>{formatPlanAmount(price)}</span>{" "}
-        <span className="text-base font-normal text-muted">per {price.interval}</span>
+        <span className="text-base font-normal text-muted">{formatPlanInterval(price)}</span>
       </p>
       <div className="mt-6">
         {blocked !== null ? (

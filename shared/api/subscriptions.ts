@@ -4,15 +4,18 @@ import { Csrf, Session } from "./guards.js";
 import { Schema as S } from "effect";
 
 /** The plans a payer can buy. Each is a price in shared/pricing.ts, found in Stripe by its lookup key. */
-export const SubscriptionPlan = S.Literals(["monthly"]);
+export const SubscriptionPlan = S.Literals(["monthly", "lifetime"]);
 export type SubscriptionPlan = typeof SubscriptionPlan.Type;
 
-/** One plan's price as Stripe states it: `amount` in the currency's smallest unit, billed every `interval`. */
+/**
+ * One plan's price as Stripe states it: `amount` in the currency's smallest unit, billed every
+ * `interval`, which is null for the one-time lifetime pass.
+ */
 export const PlanPrice = S.Struct({
   plan: SubscriptionPlan,
   amount: S.Finite,
   currency: S.String,
-  interval: S.String,
+  interval: S.NullOr(S.String),
 });
 export type PlanPrice = typeof PlanPrice.Type;
 
@@ -58,15 +61,26 @@ export const SubscriptionView = S.Struct({
 export type SubscriptionView = typeof SubscriptionView.Type;
 
 /**
+ * The reader's lifetime pass: when the reader bought it. Null when the reader holds no unrevoked
+ * one — a pass whose payment Stripe has refunded in full is no pass at all.
+ */
+export const LifetimePassView = S.Struct({
+  purchased_at: S.DateFromString,
+});
+export type LifetimePassView = typeof LifetimePassView.Type;
+
+/**
  * The reader's billing position. `own` is the reader's own subscription, which the reader manages in
  * the Customer Portal. `covering` is a live subscription that a family's billing contact holds for the
- * reader, which the contact manages. Either is null when there is none.
+ * reader, which the contact manages. Either is null when there is none. `pass` is the reader's
+ * lifetime pass, which no one manages: it opens the content for good.
  */
 export const MySubscriptionResponse = S.Struct({
   payer: PayerRelation,
   checkout: CheckoutEligibility,
   own: S.NullOr(SubscriptionView),
   covering: S.NullOr(SubscriptionView),
+  pass: S.NullOr(LifetimePassView),
 });
 export type MySubscriptionResponse = typeof MySubscriptionResponse.Type;
 

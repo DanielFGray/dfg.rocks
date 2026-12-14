@@ -20,6 +20,7 @@ import {
   CheckoutEligibility,
   PayerRelation,
   SubscriptionPlan,
+  type LifetimePassView,
   type MySubscriptionResponse,
   type PlanPrice,
   type SubscriptionView,
@@ -46,6 +47,9 @@ export const stripeApiVersion = "2026-10-28.endive";
 const HostedPage = S.Struct({ url: S.String });
 const CheckoutSession = S.Struct({ id: S.String, url: S.String });
 const ExpiredSession = S.Struct({ id: S.String });
+
+// The fields a subscription update answers with; only the id is used.
+const CancelledSubscription = S.Struct({ id: S.String });
 
 // The Refund object (docs.stripe.com/api/refunds/object): only its id is stored.
 const StripeRefund = S.Struct({ id: S.String });
@@ -213,8 +217,12 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
             ),
           onSome: Effect.succeed,
         });
-        if (price.unit_amount === null || price.recurring === null) {
-          yield* Effect.logWarning("Stripe price is not a recurring flat amount", { plan });
+        // The price must bill as the plan declares: a recurring price for the monthly plan, a
+        // one-time price (recurring null) for the lifetime pass. Anything else is a price the
+        // sync has made wrongly, which this app refuses to sell.
+        const interval = price.recurring === null ? null : price.recurring.interval;
+        if (price.unit_amount === null || interval !== planPrices[plan].interval) {
+          yield* Effect.logWarning("Stripe price does not bill as the plan declares", { plan });
           return yield* new BadGateway({ message: "Stripe price is not usable" });
         }
         return {
@@ -222,7 +230,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
           priceId: price.id,
           amount: price.unit_amount,
           currency: price.currency,
-          interval: price.recurring.interval,
+          interval,
         } satisfies ResolvedPrice;
       });
       return yield* Effect.forEach(SubscriptionPlan.literals, resolve);
@@ -247,6 +255,28 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
     const CustomerRow = S.Struct({
       stripe_customer_id: S.String,
     });
+
+    /**
+     * The reader's unrevoked lifetime pass, or none. Runs in the caller's visitor transaction, so
+     * row security shows the caller only its own pass.
+     */
+    const lifetimePassOf = Effect.fn("lifetimePassOf")(function* (userId: string) {
+      const row = yield* visitor.maybe(LifetimePassRow, (k) =>
+        k
+          .selectFrom("app_public.lifetime_passes")
+          .select(["purchased_at"])
+          .where("user_id", "=", userId)
+          .where("revoked_at", "is", null)
+          .orderBy("purchased_at", "desc")
+          .limit(1),
+      );
+      return Option.map(
+        row,
+        (pass): LifetimePassView => ({ purchased_at: pass.purchased_at }),
+      );
+    });
+
+    const LifetimePassRow = S.Struct({ purchased_at: S.Date });
 
     // The reader's payer relation and checkout eligibility, one row from SQL
     // (app_public.payer_relation and checkout_eligibility). A missing row or a value the schema does
@@ -351,20 +381,32 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
         const { payer, checkout } = yield* relationAndEligibility();
         const own = yield* subscriptionView(userId, "own");
         const covering = yield* subscriptionView(userId, "covering");
+        const pass = yield* lifetimePassOf(userId);
         return {
           payer,
           checkout,
           own: Option.getOrNull(own),
           covering: Option.getOrNull(covering),
+          pass: Option.getOrNull(pass),
         } satisfies MySubscriptionResponse;
       }),
 
       /**
        * The Stripe customer the caller subscribes through, or none before its first subscription.
        * Refused with 409 when a live subscription already covers the caller, and with 403 when the
-       * caller pays through a family's billing contact. Runs in the caller's visitor transaction.
+       * caller pays through a family's billing contact. The lifetime pass skips these rules, so
+       * `plan` decides whether they apply. Runs in the caller's visitor transaction.
        */
-      checkoutCustomer: Effect.fn("checkoutCustomer")(function* (userId: string) {
+      checkoutCustomer: Effect.fn("checkoutCustomer")(function* (
+        userId: string,
+        plan: SubscriptionPlan,
+      ) {
+        if (plan === "lifetime") {
+          // Anyone signed in without a live pass may buy one, so the subscription's eligibility
+          // rules do not apply: a family member and a reader a subscription already covers may
+          // still own their content for good. The pass check itself is `lifetimeCheckoutCustomer`.
+          return yield* customerOf(userId);
+        }
         const { checkout } = yield* relationAndEligibility();
         yield* Match.value(checkout).pipe(
           Match.when("allowed", () => Effect.void),
@@ -398,8 +440,27 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
       }),
 
       /**
-       * A Checkout Session that starts a subscription for the caller, and the page to send the
-       * browser to. Call it outside the visitor transaction: it makes an HTTP request.
+       * The Stripe customer the caller buys a lifetime pass through. Refused with 409 when the
+       * caller already holds an unrevoked pass; otherwise anyone signed in may buy one, so the
+       * subscription's eligibility rules do not apply. Runs in the caller's visitor transaction.
+       */
+      lifetimeCheckoutCustomer: Effect.fn("lifetimeCheckoutCustomer")(function* (
+        userId: string,
+      ) {
+        const pass = yield* lifetimePassOf(userId);
+        if (Option.isSome(pass)) {
+          return yield* new Conflict({
+            message: "You already have lifetime access",
+            reason: "already_exists",
+          });
+        }
+        return yield* customerOf(userId);
+      }),
+
+      /**
+       * A Checkout Session that starts the caller's purchase, and the page to send the browser to:
+       * a subscription for the monthly plan, a one-time payment for the lifetime pass. Call it
+       * outside the visitor transaction: it makes an HTTP request.
        */
       createCheckoutSession: Effect.fn("createCheckoutSession")(function* (
         userId: string,
@@ -426,16 +487,22 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
             ["customer_update[address]", "auto"],
           ],
         });
+        // The payer travels with the purchase, so the webhook learns who bought it. A subscription
+        // copies its metadata onto every customer.subscription.* event, whatever order they arrive
+        // in; a one-time payment names its buyer in the session's own metadata, which the
+        // checkout.session.completed event repeats.
+        const payerFields: ReadonlyArray<readonly [string, string]> =
+          plan === "lifetime"
+            ? [["metadata[buyer_id]", userId]]
+            : [["subscription_data[metadata][payer_id]", userId]];
         return yield* postForHostedPage(key, "/checkout/sessions", [
-          ["mode", "subscription"],
+          ["mode", plan === "lifetime" ? "payment" : "subscription"],
           ["line_items[0][price]", price],
           ["line_items[0][quantity]", "1"],
           ["automatic_tax[enabled]", "true"],
           ["allow_promotion_codes", "true"],
           ["client_reference_id", userId],
-          // Stripe copies this onto every customer.subscription.* event, so the webhook learns the
-          // payer from the subscription itself, whatever order the events arrive in.
-          ["subscription_data[metadata][payer_id]", userId],
+          ...payerFields,
           ["success_url", `${root}/subscribe/success`],
           ["cancel_url", `${root}/pricing`],
           ...customerFields,
@@ -591,6 +658,23 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
           ),
         );
         return Option.some(subscription);
+      }),
+
+      /**
+       * Asks Stripe to cancel a subscription at its period's end, so it stops renewing while the
+       * buyer keeps what they paid for. The webhook calls it outside any database transaction: a
+       * failed call fails the delivery, so Stripe retries the event and the call.
+       */
+      cancelSubscriptionAtPeriodEnd: Effect.fn("cancelSubscriptionAtPeriodEnd")(function* (
+        id: string,
+      ) {
+        const key = yield* secretKey;
+        return yield* postForm(
+          key,
+          `/subscriptions/${encodeURIComponent(id)}`,
+          [["cancel_at_period_end", "true"]],
+          CancelledSubscription,
+        );
       }),
 
       /**
