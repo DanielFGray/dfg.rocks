@@ -69,8 +69,8 @@ const stripeAnswers = new Map<string, StripeAnswer>();
 const stripeCalls: { subscription: string; stripeVersion: string | null }[] = [];
 // Each cancellation the webhook asked for: the subscription id and the form fields it sent.
 const cancelCalls: { subscription: string; form: Record<string, string> }[] = [];
-// Turned on to make the cancellation fail, as Stripe refusing does.
-let cancelFails = false;
+// Subscriptions whose cancellation Stripe refuses, as it does for one it no longer has.
+const refusedCancellations = new Set<string>();
 
 interface SubscriptionOptions {
   subscriptionId: string;
@@ -162,7 +162,7 @@ beforeAll(async () => {
         subscription,
         form: Object.fromEntries(new URLSearchParams(await request.text())),
       });
-      if (cancelFails) {
+      if (refusedCancellations.has(subscription)) {
         return Response.json({ error: { message: "refused" } }, { status: 400 });
       }
       return Response.json({ id: subscription, cancel_at_period_end: true });
@@ -1048,7 +1048,7 @@ describe("Stripe webhook: lifetime passes", () => {
   });
 
   afterAll(async () => {
-    cancelFails = false;
+    refusedCancellations.clear();
   });
 
   /** A live monthly subscription of the buyer, whose id the test asserts the cancellation against. */
@@ -1120,6 +1120,30 @@ describe("Stripe webhook: lifetime passes", () => {
     });
   }
 
+  /**
+   * Waits until `count` backends wait behind the `blocker` backend, directly or through another
+   * waiter, or until `done` says to stop. pg_locks and pg_blocking_pids show every role's waits,
+   * which pg_stat_activity hides from a role that is not the waiter's.
+   */
+  async function waitForWaiters(blocker: number, count: number, done: () => boolean = () => false) {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      if (done()) return;
+      const waiting = await ownerPool.query(
+        `with recursive chain(pid) as (
+           select pid from pg_locks where not granted and $1 = any(pg_blocking_pids(pid))
+           union
+           select l.pid from pg_locks l join chain c on c.pid = any(pg_blocking_pids(l.pid))
+            where not l.granted
+         )
+         select count(*)::int as n from chain`,
+        [blocker],
+      );
+      if (waiting.rows[0].n >= count) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error(`${count} backends did not come to wait behind backend ${blocker}`);
+  }
+
   async function passRow(sessionId: string) {
     const result = await ownerPool.query(
       `select user_id, stripe_payment_intent_id, amount_cents, revoked_at, monthly_ended_at
@@ -1175,10 +1199,10 @@ describe("Stripe webhook: lifetime passes", () => {
     const subscriptionId = await monthlySubscription();
     const eventId = `evt_${randomUUID()}`;
     const event = lifetimeEvent({ sessionId, eventId });
-    cancelFails = true;
+    refusedCancellations.add(subscriptionId);
 
     const response = await handleApiRequest(signedRequest(event));
-    cancelFails = false;
+    refusedCancellations.delete(subscriptionId);
     const callsBefore = cancelCalls.length;
 
     // The delivery fails so Stripe retries it, but the buyer already holds what they paid for.
@@ -1193,6 +1217,23 @@ describe("Stripe webhook: lifetime passes", () => {
       form: { cancel_at_period_end: "true" },
     });
     expect(await passRow(sessionId)).toMatchObject({ monthly_ended_at: expect.any(Date) });
+  });
+
+  it("asks Stripe about every monthly subscription when it refuses one, and records none ended", async () => {
+    const refusedId = await monthlySubscription();
+    const acceptedId = await monthlySubscription();
+    const sessionId = `cs_${randomUUID()}`;
+    const callsBefore = cancelCalls.length;
+    refusedCancellations.add(refusedId);
+
+    const response = await handleApiRequest(signedRequest(lifetimeEvent({ sessionId })));
+    refusedCancellations.delete(refusedId);
+
+    expect(response.status).toBe(502);
+    const asked = cancelCalls.slice(callsBefore).map((c) => c.subscription);
+    expect(asked).toContain(refusedId);
+    expect(asked).toContain(acceptedId);
+    expect(await passRow(sessionId)).toMatchObject({ revoked_at: null, monthly_ended_at: null });
   });
 
   it("records no pass for a session that does not say it is a payment", async () => {
@@ -1226,6 +1267,41 @@ describe("Stripe webhook: lifetime passes", () => {
     expect((await passRow(sessionId)).revoked_at).toEqual(revokedAt);
     // A refunded pass does not end the buyer's monthly subscription.
     expect(cancelCalls.slice(callsBefore).map((c) => c.subscription)).not.toContain(subscriptionId);
+  });
+
+  it("revokes a pass whose full refund is delivered while the pass is being recorded", async () => {
+    const sessionId = `cs_${randomUUID()}`;
+    const intent = `pi_${randomUUID()}`;
+    // A second connection holds an uncommitted row for the session, so the completion's insert
+    // waits on it mid-transaction, the moment an overlapping refund would miss the pass.
+    const blocker = await ownerPool.connect();
+    try {
+      const blockerPid: number = (await blocker.query("select pg_backend_pid() as pid")).rows[0].pid;
+      await blocker.query("begin");
+      await blocker.query(
+        `insert into app_public.lifetime_passes
+           (user_id, stripe_checkout_session_id, stripe_payment_intent_id, amount_cents)
+         values ($1, $2, $3, 10000)`,
+        [buyerId, sessionId, intent],
+      );
+      const completion = handleApiRequest(signedRequest(lifetimeEvent({ sessionId, intent })));
+      await waitForWaiters(blockerPid, 1);
+      let refundSettled = false;
+      const refund = handleApiRequest(
+        signedRequest(refundEvent({ paymentIntent: intent, amount: 10000, amountRefunded: 10000 })),
+      ).finally(() => {
+        refundSettled = true;
+      });
+      // The refund either finishes while the completion waits, or waits on the completion itself.
+      await waitForWaiters(blockerPid, 2, () => refundSettled);
+      await blocker.query("rollback");
+
+      expect((await completion).status).toBe(200);
+      expect((await refund).status).toBe(200);
+    } finally {
+      blocker.release();
+    }
+    expect(await passRow(sessionId)).toMatchObject({ revoked_at: expect.any(Date) });
   });
 
   it("takes a pass back when its payment is refunded in full, and keeps it on a partial refund", async () => {

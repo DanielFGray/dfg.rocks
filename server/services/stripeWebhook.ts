@@ -400,8 +400,9 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
      * pass opens the content for good, so a renewal would only charge again for what the buyer now
      * owns. It runs after the pass is recorded and outside any database transaction, as the webhook
      * orders its Stripe calls. It does nothing for a revoked pass or one whose request was made.
-     * A failed call fails the delivery, so Stripe retries the event and this call, while the
-     * recorded pass keeps the buyer's access.
+     * When Stripe refuses any of them, the delivery fails after all were asked, so Stripe retries
+     * the event and these calls, while the recorded pass keeps the buyer's access. monthly_ended_at
+     * is set only when every call succeeded.
      */
     const endMonthlySubscriptions = Effect.fnUntraced(function* (payment: LifetimePayment) {
       const owed = yield* owner.all(PassWrittenRow, (k) =>
@@ -423,12 +424,29 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
           .where((eb) => eb.or([eb("plan", "=", "monthly"), eb("plan", "is", null)]))
           .where(sql<boolean>`app_public.subscription_is_live(status, current_period_end)`),
       );
-      for (const row of rows) {
-        yield* stripe.cancelSubscriptionAtPeriodEnd(row.stripe_subscription_id);
-        yield* Effect.logInfo("Lifetime pass buyer's subscription set to end at its period end", {
-          subscription: row.stripe_subscription_id,
-          buyer_id: payment.buyerId,
-        });
+      // Every subscription is asked on every attempt, so one that Stripe always refuses (deleted
+      // there while the local row still says live) cannot keep the others renewing.
+      const outcomes = yield* Effect.forEach(rows, (row) =>
+        stripe.cancelSubscriptionAtPeriodEnd(row.stripe_subscription_id).pipe(
+          Effect.tap(() =>
+            Effect.logInfo("Lifetime pass buyer's subscription set to end at its period end", {
+              subscription: row.stripe_subscription_id,
+              buyer_id: payment.buyerId,
+            }),
+          ),
+          Effect.tapError((error) =>
+            Effect.logWarning("Stripe refused to end a lifetime pass buyer's subscription", {
+              subscription: row.stripe_subscription_id,
+              buyer_id: payment.buyerId,
+              error,
+            }),
+          ),
+          Effect.result,
+        ),
+      );
+      const refused = outcomes.find(Result.isFailure);
+      if (refused !== undefined) {
+        return yield* refused.failure;
       }
       yield* owner.exec((k) =>
         k
@@ -441,11 +459,27 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
     const LiveMonthlyRow = Schema.Struct({ stripe_subscription_id: Schema.String });
 
     /**
+     * Holds one payment's pass and refund writers apart until the transaction ends. Under read
+     * committed, a pass insert and a refund that overlap each miss the other's uncommitted row, so
+     * both commit and the pass stays unrevoked. With this lock taken first, the later writer's
+     * statements start after the earlier one commits, and see its row.
+     */
+    const lockPayment = (paymentIntent: string) =>
+      owner.exec((k) =>
+        k.selectNoFrom(
+          sql`pg_advisory_xact_lock(hashtext('app_public.lifetime_passes'), hashtext(${paymentIntent}))`.as(
+            "locked",
+          ),
+        ),
+      );
+
+    /**
      * Records the pass once, by the session id: a redelivered event, or a second event for the same
      * session, matches the unique session id and changes nothing. The insert runs only while the
      * buyer still has a user, so a buyer deleted meanwhile cannot fail the foreign key.
      */
     const recordLifetimePass = Effect.fnUntraced(function* (payment: LifetimePayment) {
+      yield* lockPayment(payment.paymentIntent);
       const written = yield* owner.all(PassWrittenRow, (k) => {
         const source = k
           .selectNoFrom((eb) => [
@@ -522,6 +556,7 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
           charge: charge.id,
         });
       }
+      yield* lockPayment(paymentIntent);
       yield* owner.exec((k) =>
         k
           .insertInto("app_private.refunded_payments")
