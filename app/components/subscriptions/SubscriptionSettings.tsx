@@ -52,12 +52,22 @@ function SubscriptionBody({
   onManage: () => void;
   managing: boolean;
 }) {
-  const { own, covering } = status;
+  const { own, covering, pass } = status;
+  // The pass stands beside whatever subscriptions the reader holds: it opened the content for good
+  // when it was bought, and a full refund takes it back.
+  const passLine =
+    pass === null ? null : (
+      <p data-testid="lifetime-access" className="text-primary">
+        Lifetime access since{" "}
+        {pass.purchased_at.toLocaleDateString("en-US", { dateStyle: "long" })}.
+      </p>
+    );
   // The reader's own live subscription is shown and managed here, even when a family also covers
   // the reader. A covering family subscription is managed by its billing contact.
   if (own !== null && (own.live || covering === null)) {
     return (
       <div className="flex flex-col gap-4">
+        {passLine}
         <p data-testid="subscription-status" className="text-primary">
           {statusLine(own)}
         </p>
@@ -77,6 +87,7 @@ function SubscriptionBody({
   if (covering !== null) {
     return (
       <div className="flex flex-col gap-4">
+        {passLine}
         <p data-testid="subscription-status" className="text-primary">
           {statusLine(covering)}
         </p>
@@ -85,6 +96,9 @@ function SubscriptionBody({
         </p>
       </div>
     );
+  }
+  if (passLine !== null) {
+    return passLine;
   }
   if (status.checkout === "no_billing_contact") {
     return (

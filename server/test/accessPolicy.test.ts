@@ -1,4 +1,5 @@
 import { it, expect, describe, beforeAll, afterAll } from "vitest";
+import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { insertSubscription } from "./subscriptionRow.js";
 
@@ -436,6 +437,17 @@ describe("access policy for signed-in accounts", () => {
       reader.scheduledLearner = scheduledFamily.learner;
       reader.siblingOfScheduled = scheduledFamily.sibling;
 
+      // The lifetime pass covers its buyer only: the buyer reads every course, a revoked pass
+      // reads nothing, and a member of the buyer's family reads nothing through it.
+      reader.pass = await createUser("acc_pass", "student");
+      await lifetimePass(reader.pass, false);
+      reader.revokedPass = await createUser("acc_revoked_pass", "student");
+      await lifetimePass(reader.revokedPass, true);
+      const passFamily = await family("acc_pass_fam");
+      await lifetimePass(passFamily.learner, false);
+      reader.passHolder = passFamily.learner;
+      reader.passFamilyMember = passFamily.sibling;
+
       reader.admin = ids.admin;
 
       for (const userId of Object.values(reader)) {
@@ -463,6 +475,29 @@ describe("access policy for signed-in accounts", () => {
 
     it("a self-paying student with a past_due subscription keeps access", async () => {
       expect(await reachOf(reader.selfPastDue)).toEqual(FULL);
+    });
+
+    it("a lifetime pass buyer reaches every course, and a revoked pass grants nothing", async () => {
+      expect(await reachOf(reader.pass)).toEqual(FULL);
+      expect(await reachOf(reader.revokedPass)).toEqual(NONE);
+    });
+
+    it("a lifetime pass covers its buyer only: a member of the buyer's family reaches nothing", async () => {
+      expect(await reachOf(reader.passHolder)).toEqual(FULL);
+      expect(await reachOf(reader.passFamilyMember)).toEqual(NONE);
+    });
+
+    it("a buyer's pass is reported only to staff and to members of the buyer's family", async () => {
+      const probe = (sessionId: string, readerId: string) =>
+        asVisitor(sessionId, async (c) => {
+          const r = await c.query<{ ok: boolean }>(
+            `select app_public.can_read_course($1, $2) as ok`,
+            [courseId, readerId],
+          );
+          return r.rows[0].ok;
+        });
+      expect(await probe(sessionOf.get(reader.pass)!, reader.pass)).toBe(true);
+      expect(await probe(sessions.stranger, reader.pass)).toBe(false);
     });
 
     it("a stranger reaches no course content", async () => {
@@ -595,6 +630,16 @@ describe("access policy for signed-in accounts", () => {
         status,
         periodEndInDays,
       });
+    }
+
+    /** A lifetime pass the buyer bought, optionally revoked by the full refund that took it back. */
+    async function lifetimePass(userId: string, revoked: boolean) {
+      await owner(
+        `insert into app_public.lifetime_passes
+           (user_id, stripe_checkout_session_id, amount_cents, revoked_at)
+         values ($1, $2, 10000, $3)`,
+        [userId, `cs_${randomUUID()}`, revoked ? new Date() : null],
+      );
     }
   });
 
