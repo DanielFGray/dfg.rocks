@@ -68,7 +68,10 @@ export const extractNotationTracksFromBytes = Effect.fnUntraced(function* (
 class NotationParseError extends S.TaggedError<
   NotationParseError,
   { readonly brand: unique symbol }
->()("NotationParseError", { message: S.String }) {}
+>()("NotationParseError", {
+  message: S.String,
+  cause: S.Defect(),
+}) {}
 
 // The importer signals every unreadable input by throwing, so the throw becomes the typed failure here
 // and nothing else in the pipeline sees a defect.
@@ -76,7 +79,7 @@ const parseScore = (bytes: Uint8Array) =>
   Effect.try({
     try: () => importer.ScoreLoader.loadScoreFromBytes(bytes),
     catch: (cause) =>
-      new NotationParseError({ message: cause instanceof Error ? cause.message : String(cause) }),
+      new NotationParseError({ message: "Could not read the notation file", cause }),
   });
 
 export const resolveAssignedTrackIndex = Effect.fnUntraced(function* (
