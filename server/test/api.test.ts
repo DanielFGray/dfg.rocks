@@ -538,6 +538,31 @@ describe("DFG Portal API", () => {
   );
 
   it.effect(
+    "materials: a notation file the importer cannot read uploads without notation tracks",
+    Effect.fnUntraced(function* () {
+      // Cut off inside the score-partwise header, so the importer throws while it reads the version.
+      const truncated = Buffer.from(
+        '<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="3.1">\n  <part-list>\n',
+      );
+      const formData = new FormData();
+      formData.append(
+        "file",
+        new File([truncated], `truncated-${Date.now()}.musicxml`, { type: "application/xml" }),
+      );
+      formData.append("title", "Truncated Score");
+      formData.append("visibility", "global");
+      const upload = yield* reqEffect("POST", "/api/admin/materials/upload", {
+        body: formData,
+        cookie: adminCookie,
+      });
+      expect(upload.status).toBe(200);
+      const material = yield* resJson(upload);
+      expect(material.title).toBe("Truncated Score");
+      expect(material.notation_tracks).toBeNull();
+    }),
+  );
+
+  it.effect(
     "materials: upload dedupes by hash and repairs missing blobs",
     Effect.fnUntraced(function* () {
       const bytes = Buffer.from(`%PDF-1.4\n% dedupe test ${Date.now()}\n`);
