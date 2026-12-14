@@ -11,9 +11,9 @@ describe("extractNotationTracksFromBytes", () => {
   it.effect("returns the track metadata of a valid score", () =>
     Effect.gen(function* () {
       const tracks = yield* extractNotationTracksFromBytes(validScore, "fixture-score.musicxml");
-      // The fixture's first part name contains a no-break space (U+00A0) between "Guitar" and "1".
+      // The importer returns the space in "Guitar 1" as a no-break space (U+00A0).
       expect(tracks).toEqual([
-        { index: 0, name: "Guitar 1", short_name: "Guitar 1", is_percussion: false },
+        { index: 0, name: "Guitar\u00a01", short_name: "Guitar\u00a01", is_percussion: false },
         { index: 1, name: "Bass", short_name: "Bass", is_percussion: false },
         { index: 2, name: "Drums", short_name: "Drums", is_percussion: true },
       ]);
