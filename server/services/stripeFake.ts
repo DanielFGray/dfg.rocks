@@ -66,6 +66,11 @@ export const stripeFakeHttp = Layer.succeed(
     if (request.method === "POST" && expire !== null) {
       return Effect.succeed(json(200, { id: expire[1], status: "expired" }));
     }
+    // Ending a subscription at its period end, as a lifetime pass's webhook asks.
+    const subscription = /^\/v1\/subscriptions\/([^/]+)$/.exec(url.pathname);
+    if (request.method === "POST" && subscription !== null) {
+      return Effect.succeed(json(200, { id: subscription[1], cancel_at_period_end: true }));
+    }
     if (request.method === "POST" && url.pathname === "/v1/billing_portal/sessions") {
       const returnUrl = formFields(request).get("return_url");
       if (returnUrl === null) {

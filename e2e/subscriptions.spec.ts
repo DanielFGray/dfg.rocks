@@ -34,7 +34,7 @@ test.describe("subscriptions", () => {
     await page.goto("/pricing");
     await page.getByTestId("subscribe-monthly").click();
 
-    await expect(page).toHaveURL(/\/subscribe\/success$/);
+    await expect(page).toHaveURL(/\/subscribe\/success\?plan=monthly$/);
     await expect(page.getByTestId("subscription-pending")).toBeVisible();
 
     await testing.seedSubscription({ username: "test_sub_checkout", plan: "monthly" });
@@ -194,7 +194,7 @@ test.describe("subscriptions", () => {
 
       // Stripe is faked: Checkout answers with the success page at once, and the webhook has not
       // recorded the pass yet.
-      await expect(page).toHaveURL(/\/subscribe\/success$/);
+      await expect(page).toHaveURL(/\/subscribe\/success\?plan=lifetime$/);
       await expect(page.getByTestId("subscription-pending")).toBeVisible();
 
       // The webhook, as Stripe delivers the paid session.
@@ -237,9 +237,29 @@ test.describe("subscriptions", () => {
       await expect(page.getByTestId("checkout-blocked").first()).toContainText("already covers you");
       await page.getByTestId("subscribe-lifetime").click();
 
-      await expect(page).toHaveURL(/\/subscribe\/success$/);
+      await expect(page).toHaveURL(/\/subscribe\/success\?plan=lifetime$/);
       await testing.payLifetimePass("test_sub_pass_kid");
       await expect(page.getByTestId("lifetime-access")).toBeVisible({ timeout: 15_000 });
+    });
+
+    test("a monthly subscriber buying a pass waits for the pass, not their subscription", async ({
+      page,
+      testing,
+    }) => {
+      await testing.clear();
+      await testing.login({ username: "test_sub_pass_monthly", role: "student" });
+      await testing.seedSubscription({ username: "test_sub_pass_monthly", plan: "monthly" });
+
+      await page.goto("/pricing");
+      await page.getByTestId("subscribe-lifetime").click();
+
+      await expect(page).toHaveURL(/\/subscribe\/success\?plan=lifetime$/);
+      await expect(page.getByTestId("subscription-pending")).toBeVisible();
+      await expect(page.getByTestId("subscribed")).toHaveCount(0);
+
+      await testing.payLifetimePass("test_sub_pass_monthly");
+      await expect(page.getByTestId("lifetime-access")).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByRole("link", { name: "Go to my courses" })).toBeVisible();
     });
   });
 });

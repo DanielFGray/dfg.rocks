@@ -22,6 +22,20 @@ create table if not exists app_public.lifetime_passes (
   revoked_at timestamptz
 );
 
+-- Set once Stripe has been asked to end the buyer's monthly subscriptions at their period end.
+-- Null while that request is still owed: the webhook retries it without touching the pass.
+alter table app_public.lifetime_passes add column if not exists monthly_ended_at timestamptz;
+
+-- Stripe does not order its events, so a full refund can arrive before the payment's completion
+-- event. The webhook keeps the refunded payment here, and records a pass for it already revoked.
+create table if not exists app_private.refunded_payments (
+  stripe_payment_intent_id text primary key,
+  refunded_at timestamptz not null default now()
+);
+
+comment on table app_private.refunded_payments is
+  E'Payment intents Stripe has refunded in full. Written by the webhook as the owner role; no visitor reads it.';
+
 create index if not exists lifetime_passes_user_id on app_public.lifetime_passes(user_id);
 
 comment on table app_public.lifetime_passes is

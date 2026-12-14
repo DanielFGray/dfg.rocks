@@ -374,7 +374,7 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
         return Option.none();
       }
       // Only a one-time purchase is a pass; a session that says otherwise is not one of ours.
-      if (session.mode !== undefined && session.mode !== "payment") return Option.none();
+      if (session.mode !== "payment") return Option.none();
       if (session.payment_status !== "paid" || session.payment_intent == null) {
         return Option.none();
       }
@@ -396,17 +396,28 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
     };
 
     /**
-     * Asks Stripe to stop renewing every live monthly subscription the buyer holds: the pass opens
-     * the content for good, so a renewal would only charge again for what the buyer now owns.
-     * Called outside any database transaction, as the webhook orders its Stripe calls; a failed
-     * call fails the delivery, so Stripe retries the event and the call.
+     * Asks Stripe to stop renewing every live monthly subscription of a recorded pass's buyer: the
+     * pass opens the content for good, so a renewal would only charge again for what the buyer now
+     * owns. It runs after the pass is recorded and outside any database transaction, as the webhook
+     * orders its Stripe calls. It does nothing for a revoked pass or one whose request was made.
+     * A failed call fails the delivery, so Stripe retries the event and this call, while the
+     * recorded pass keeps the buyer's access.
      */
-    const cancelLiveMonthlySubscriptions = Effect.fnUntraced(function* (buyerId: string) {
+    const endMonthlySubscriptions = Effect.fnUntraced(function* (payment: LifetimePayment) {
+      const owed = yield* owner.all(PassWrittenRow, (k) =>
+        k
+          .selectFrom("app_public.lifetime_passes")
+          .select("id")
+          .where("stripe_checkout_session_id", "=", payment.sessionId)
+          .where("revoked_at", "is", null)
+          .where("monthly_ended_at", "is", null),
+      );
+      if (owed.length === 0) return;
       const rows = yield* owner.all(LiveMonthlyRow, (k) =>
         k
           .selectFrom("app_public.subscriptions")
           .select(["stripe_subscription_id"])
-          .where("payer_id", "=", buyerId)
+          .where("payer_id", "=", payment.buyerId)
           // plan is null on a row whose price carried no plan metadata; the app has sold only the
           // monthly plan, so such a row is monthly too.
           .where((eb) => eb.or([eb("plan", "=", "monthly"), eb("plan", "is", null)]))
@@ -416,9 +427,15 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
         yield* stripe.cancelSubscriptionAtPeriodEnd(row.stripe_subscription_id);
         yield* Effect.logInfo("Lifetime pass buyer's subscription set to end at its period end", {
           subscription: row.stripe_subscription_id,
-          buyer_id: buyerId,
+          buyer_id: payment.buyerId,
         });
       }
+      yield* owner.exec((k) =>
+        k
+          .updateTable("app_public.lifetime_passes")
+          .set({ monthly_ended_at: sql`now()` })
+          .where("id", "=", owed[0]!.id),
+      );
     });
 
     const LiveMonthlyRow = Schema.Struct({ stripe_subscription_id: Schema.String });
@@ -436,6 +453,9 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
             eb.val(payment.sessionId).as("stripe_checkout_session_id"),
             eb.val(payment.paymentIntent).as("stripe_payment_intent_id"),
             eb.val(payment.amountCents).as("amount_cents"),
+            // A full refund that arrived before this event leaves the pass revoked from the start.
+            sql<Date | null>`(select refunded_at from app_private.refunded_payments
+              where stripe_payment_intent_id = ${payment.paymentIntent})`.as("revoked_at"),
           ])
           .where((eb) =>
             eb.exists(eb.selectFrom("app_public.users").select("id").where("id", "=", payment.buyerId)),
@@ -447,6 +467,7 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
             "stripe_checkout_session_id",
             "stripe_payment_intent_id",
             "amount_cents",
+            "revoked_at",
           ])
           .expression(source)
           .onConflict((oc) => oc.column("stripe_checkout_session_id").doNothing())
@@ -483,8 +504,8 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
 
     /**
      * A refund of a pass's payment. A refund in full (amount_refunded = amount) takes the access
-     * back by setting revoked_at, once; a partial refund, or a charge that is no live pass's, changes
-     * nothing.
+     * back by setting revoked_at, once, and remembers the payment, so a pass recorded by a later
+     * event for the same payment is born revoked. A partial refund changes nothing.
      */
     const applyChargeRefund = Effect.fnUntraced(function* (event: ChargeEvent) {
       const charge = event.data.object;
@@ -495,40 +516,32 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
           charge: charge.id,
         });
       }
-      const pass = yield* owner.maybe(LivePassRow, (k) =>
-        k
-          .selectFrom("app_public.lifetime_passes")
-          .select("id")
-          .where("stripe_payment_intent_id", "=", paymentIntent)
-          .where("revoked_at", "is", null),
-      );
-      if (Option.isNone(pass)) {
-        return yield* Effect.logInfo("Stripe refund names no live pass", {
-          event: event.id,
-          charge: charge.id,
-        });
-      }
       if (charge.amount_refunded < charge.amount) {
         return yield* Effect.logInfo("Stripe refund is partial; the pass stands", {
           event: event.id,
           charge: charge.id,
         });
       }
-      yield* owner
-        .exec((k) =>
-          k
-            .updateTable("app_public.lifetime_passes")
-            .set({ revoked_at: sql`now()` })
-            .where("id", "=", pass.value.id),
-        )
-        .pipe(
-          Effect.tap(() =>
-            Effect.logInfo("Lifetime pass revoked by a full refund", {
-              event: event.id,
-              charge: charge.id,
-            }),
-          ),
-        );
+      yield* owner.exec((k) =>
+        k
+          .insertInto("app_private.refunded_payments")
+          .values({ stripe_payment_intent_id: paymentIntent })
+          .onConflict((oc) => oc.column("stripe_payment_intent_id").doNothing()),
+      );
+      const revoked = yield* owner.all(LivePassRow, (k) =>
+        k
+          .updateTable("app_public.lifetime_passes")
+          .set({ revoked_at: sql`now()` })
+          .where("stripe_payment_intent_id", "=", paymentIntent)
+          .where("revoked_at", "is", null)
+          .returning("id"),
+      );
+      yield* Effect.logInfo(
+        revoked.length > 0
+          ? "Lifetime pass revoked by a full refund"
+          : "Stripe refund names no live pass; the payment is remembered",
+        { event: event.id, charge: charge.id },
+      );
     });
 
     const LivePassRow = Schema.Struct({ id: Schema.String });
@@ -600,18 +613,11 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
           ? lifetimePaymentOf(checkout.value)
           : Option.none();
         if (Option.isSome(lifetimePayment)) {
-          // The cancellation belongs to recording the pass, so it runs only while this session has
-          // recorded none yet: a redelivered event, or a second event for a recorded session,
-          // skips it.
-          const recorded = yield* owner.all(PassWrittenRow, (k) =>
-            k
-              .selectFrom("app_public.lifetime_passes")
-              .select("id")
-              .where("stripe_checkout_session_id", "=", lifetimePayment.value.sessionId),
-          );
-          if (recorded.length === 0) {
-            yield* cancelLiveMonthlySubscriptions(lifetimePayment.value.buyerId);
-          }
+          // The paid pass is recorded before anything else is asked of Stripe, so an unrelated
+          // failure cannot leave a charged buyer without access. The record is idempotent by
+          // session id, which makes a retried delivery safe.
+          yield* inOwnerTransaction(recordLifetimePass(lifetimePayment.value));
+          yield* endMonthlySubscriptions(lifetimePayment.value);
         }
 
         yield* inOwnerTransaction(
@@ -635,11 +641,10 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
             if (Option.isSome(charge)) {
               yield* applyChargeRefund(charge.value);
             }
-            if (Option.isSome(checkout)) {
+            // A confirmed lifetime payment is already recorded, before the Stripe call above.
+            if (Option.isSome(checkout) && Option.isNone(lifetimePayment)) {
               const session = checkout.value.data.object;
-              if (Option.isSome(lifetimePayment)) {
-                yield* recordLifetimePass(lifetimePayment.value);
-              } else if (session.metadata?.buyer_id !== undefined) {
+              if (session.metadata?.buyer_id !== undefined) {
                 yield* Effect.logInfo(
                   "Stripe lifetime session is not a confirmed payment; nothing recorded",
                   { event: envelope.id, session: session.id, type: envelope.type },
@@ -657,7 +662,7 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
     };
   }),
 }) {
-  static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(Stripe.layer));
+  static readonly layer = Layer.effect(this, this.make);
 }
 
 const SubscriptionWrittenRow = Schema.Struct({ id: Schema.String });

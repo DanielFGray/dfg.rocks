@@ -171,7 +171,8 @@ const servicesLayer = Layer.mergeAll(
   MyBills.layer,
   PaymentHandles.layer,
   stripeLayer,
-  StripeWebhook.layer,
+  // The webhook calls Stripe through the same client as the app, so E2E's fake answers it too.
+  StripeWebhook.layer.pipe(Layer.provide(stripeLayer)),
   Pdf.layer,
   BillingLedger.layer,
   rateLimitLayer,

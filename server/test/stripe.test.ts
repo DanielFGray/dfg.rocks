@@ -304,7 +304,7 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
                 allow_promotion_codes: "true",
                 client_reference_id: ids.stranger,
                 "subscription_data[metadata][payer_id]": ids.stranger,
-                success_url: `${root}/subscribe/success`,
+                success_url: `${root}/subscribe/success?plan=monthly`,
                 cancel_url: `${root}/pricing`,
               },
             },
@@ -335,7 +335,7 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
           "customer_update[address]": "auto",
           client_reference_id: ids.parent,
           "subscription_data[metadata][payer_id]": ids.parent,
-          success_url: `${root}/subscribe/success`,
+          success_url: `${root}/subscribe/success?plan=monthly`,
           cancel_url: `${root}/pricing`,
         });
       }),
@@ -567,7 +567,7 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
           allow_promotion_codes: "true",
           client_reference_id: ids.stranger,
           "metadata[buyer_id]": ids.stranger,
-          success_url: `${root}/subscribe/success`,
+          success_url: `${root}/subscribe/success?plan=lifetime`,
           cancel_url: `${root}/pricing`,
         });
       }),

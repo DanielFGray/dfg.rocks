@@ -490,7 +490,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
           ["allow_promotion_codes", "true"],
           ["client_reference_id", userId],
           ...payerFields,
-          ["success_url", `${root}/subscribe/success`],
+          ["success_url", `${root}/subscribe/success?plan=${plan}`],
           ["cancel_url", `${root}/pricing`],
           ...customerFields,
         ]);

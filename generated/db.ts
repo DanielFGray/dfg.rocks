@@ -82,6 +82,11 @@ export interface AppPrivateRealtimeEvents {
   tx: Generated<string>;
 }
 
+export interface AppPrivateRefundedPayments {
+  refunded_at: Generated<Timestamp>;
+  stripe_payment_intent_id: string;
+}
+
 export interface AppPrivateSessions {
   /**
    * When a parent selects a student from their family, this points to that student's user ID. NULL means acting as self (or not a parent).
@@ -676,6 +681,7 @@ export interface AppPublicLessons {
 export interface AppPublicLifetimePasses {
   amount_cents: number;
   id: Generated<string>;
+  monthly_ended_at: Timestamp | null;
   purchased_at: Generated<Timestamp>;
   revoked_at: Timestamp | null;
   stripe_checkout_session_id: string;
@@ -1182,6 +1188,7 @@ export interface DB {
   "app_private.push_keys": AppPrivatePushKeys;
   "app_private.push_subscriptions": AppPrivatePushSubscriptions;
   "app_private.realtime_events": AppPrivateRealtimeEvents;
+  "app_private.refunded_payments": AppPrivateRefundedPayments;
   "app_private.sessions": AppPrivateSessions;
   "app_private.sign_in_links": AppPrivateSignInLinks;
   "app_private.stripe_events": AppPrivateStripeEvents;

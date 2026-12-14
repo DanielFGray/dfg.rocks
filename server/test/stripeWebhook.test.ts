@@ -4,6 +4,13 @@ import pg from "pg";
 import { stripeApiVersion } from "../services/stripe.js";
 import { handleApiRequest } from "./apiHandler.js";
 
+// The test runtime wires Stripe to the E2E fake (NODE_ENV=test). These tests stage Stripe's answers
+// on globalThis.fetch instead, so the fake's client is the ordinary fetch client.
+vi.mock("../services/stripeFake.js", async () => {
+  const FetchHttpClient = await import("effect/http/FetchHttpClient");
+  return { stripeFakeHttp: FetchHttpClient.layer };
+});
+
 const runId = Math.random().toString(36).slice(2, 8);
 const webhookUrl = "http://localhost/api/stripe/webhook";
 const secret = requiredEnv("STRIPE_WEBHOOK_SECRET");
@@ -1115,7 +1122,7 @@ describe("Stripe webhook: lifetime passes", () => {
 
   async function passRow(sessionId: string) {
     const result = await ownerPool.query(
-      `select user_id, stripe_payment_intent_id, amount_cents, revoked_at
+      `select user_id, stripe_payment_intent_id, amount_cents, revoked_at, monthly_ended_at
          from app_public.lifetime_passes where stripe_checkout_session_id = $1`,
       [sessionId],
     );
@@ -1163,20 +1170,62 @@ describe("Stripe webhook: lifetime passes", () => {
     expect(cancelCalls).toHaveLength(1);
   });
 
-  it("fails the delivery when Stripe refuses the cancellation, so Stripe retries the event", async () => {
+  it("keeps a paid pass when Stripe refuses the cancellation, and retries the cancellation on redelivery", async () => {
     const sessionId = `cs_${randomUUID()}`;
-    await monthlySubscription();
+    const subscriptionId = await monthlySubscription();
     const eventId = `evt_${randomUUID()}`;
+    const event = lifetimeEvent({ sessionId, eventId });
     cancelFails = true;
 
-    const response = await handleApiRequest(
-      signedRequest(lifetimeEvent({ sessionId, eventId })),
-    );
+    const response = await handleApiRequest(signedRequest(event));
     cancelFails = false;
+    const callsBefore = cancelCalls.length;
 
+    // The delivery fails so Stripe retries it, but the buyer already holds what they paid for.
     expect(response.status).toBe(502);
     expect(await recordedEvent(eventId)).toBeUndefined();
+    expect(await passRow(sessionId)).toMatchObject({ revoked_at: null, monthly_ended_at: null });
+
+    expect((await handleApiRequest(signedRequest(event))).status).toBe(200);
+    // The buyer's earlier test subscriptions are live too, so each of them is asked as well.
+    expect(cancelCalls.slice(callsBefore)).toContainEqual({
+      subscription: subscriptionId,
+      form: { cancel_at_period_end: "true" },
+    });
+    expect(await passRow(sessionId)).toMatchObject({ monthly_ended_at: expect.any(Date) });
+  });
+
+  it("records no pass for a session that does not say it is a payment", async () => {
+    const sessionId = `cs_${randomUUID()}`;
+    const body = JSON.parse(lifetimeEvent({ sessionId }));
+    delete body.data.object.mode;
+
+    expect((await handleApiRequest(signedRequest(JSON.stringify(body)))).status).toBe(200);
     expect(await passRow(sessionId)).toBeUndefined();
+  });
+
+  it("revokes a pass whose full refund arrived before its payment, and keeps it revoked on replay", async () => {
+    const sessionId = `cs_${randomUUID()}`;
+    const intent = `pi_${randomUUID()}`;
+    const subscriptionId = await monthlySubscription();
+    const callsBefore = cancelCalls.length;
+    const refund = refundEvent({ paymentIntent: intent, amount: 10000, amountRefunded: 10000 });
+
+    await handleApiRequest(signedRequest(refund));
+    expect((await handleApiRequest(signedRequest(lifetimeEvent({ sessionId, intent })))).status).toBe(
+      200,
+    );
+    const revokedAt = (await passRow(sessionId)).revoked_at;
+    expect(revokedAt).toEqual(expect.any(Date));
+
+    // The same refund again, and a second refund event for the payment, leave the timestamp alone.
+    await handleApiRequest(signedRequest(refund));
+    await handleApiRequest(
+      signedRequest(refundEvent({ paymentIntent: intent, amount: 10000, amountRefunded: 10000 })),
+    );
+    expect((await passRow(sessionId)).revoked_at).toEqual(revokedAt);
+    // A refunded pass does not end the buyer's monthly subscription.
+    expect(cancelCalls.slice(callsBefore).map((c) => c.subscription)).not.toContain(subscriptionId);
   });
 
   it("takes a pass back when its payment is refunded in full, and keeps it on a partial refund", async () => {
@@ -1228,21 +1277,21 @@ describe("Stripe webhook: lifetime passes", () => {
     expect(await recordedEvent(eventId)).toEqual({ type: "charge.refunded" });
   });
 
-  it("records a lifetime session that finished paying later, once", async () => {
+  it("records a lifetime session that finished paying later, and only then, once", async () => {
     const sessionId = `cs_${randomUUID()}`;
     const intent = `pi_${randomUUID()}`;
 
-    expect((await handleApiRequest(signedRequest(lifetimeEvent({ sessionId, intent })))).status).toBe(
-      200,
-    );
+    // The completion arrives unpaid (a bank payment still settling): no access yet.
+    expect(
+      (await handleApiRequest(signedRequest(lifetimeEvent({ sessionId, intent, paid: false })))).status,
+    ).toBe(200);
+    expect(await passRow(sessionId)).toBeUndefined();
+
+    const settled = lifetimeEvent({ sessionId, intent, type: "checkout.session.async_payment_succeeded" });
+    expect((await handleApiRequest(signedRequest(settled))).status).toBe(200);
     expect(await passRow(sessionId)).toMatchObject({ revoked_at: null });
 
-    // The same session's later event is the recorded pass, not a second one.
-    expect(
-      (await handleApiRequest(
-        signedRequest(lifetimeEvent({ sessionId, intent, type: "checkout.session.async_payment_succeeded" })),
-      )).status,
-    ).toBe(200);
+    await handleApiRequest(signedRequest(settled));
     expect(await ownerPool.query(`select count(*)::int as n from app_public.lifetime_passes
        where stripe_checkout_session_id = $1`, [sessionId])).toMatchObject({ rows: [{ n: 1 }] });
   });
