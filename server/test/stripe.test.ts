@@ -579,7 +579,7 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
         Effect.gen(function* () {
           const stripe = yield* Stripe;
           const customer = yield* stripe
-            .lifetimeCheckoutCustomer(ids.pendingKid)
+            .checkoutCustomer(ids.pendingKid, "lifetime")
             .pipe(withAuthContext(sessions.pendingKid));
           expect(customer).toEqual(Option.none());
         }),
@@ -596,7 +596,7 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
         );
         const stripe = yield* Stripe;
         const error = yield* stripe
-          .lifetimeCheckoutCustomer(ids.stranger)
+          .checkoutCustomer(ids.stranger, "lifetime")
           .pipe(withAuthContext(sessions.stranger), Effect.flip);
         expect(error).toMatchObject({
           _tag: "Conflict",

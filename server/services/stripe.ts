@@ -392,19 +392,24 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
       }),
 
       /**
-       * The Stripe customer the caller subscribes through, or none before its first subscription.
-       * Refused with 409 when a live subscription already covers the caller, and with 403 when the
-       * caller pays through a family's billing contact. The lifetime pass skips these rules, so
-       * `plan` decides whether they apply. Runs in the caller's visitor transaction.
+       * The Stripe customer the caller buys through, or none before their first purchase. A
+       * subscription is refused with 409 when a live one already covers the caller, and with 403
+       * when the caller pays through a family's billing contact. A lifetime pass skips those rules:
+       * anyone signed in without an unrevoked pass may buy one, so the pass is refused with 409 only
+       * for a buyer who already holds one. Runs in the caller's visitor transaction.
        */
       checkoutCustomer: Effect.fn("checkoutCustomer")(function* (
         userId: string,
         plan: SubscriptionPlan,
       ) {
         if (plan === "lifetime") {
-          // Anyone signed in without a live pass may buy one, so the subscription's eligibility
-          // rules do not apply: a family member and a reader a subscription already covers may
-          // still own their content for good. The pass check itself is `lifetimeCheckoutCustomer`.
+          const pass = yield* lifetimePassOf(userId);
+          if (Option.isSome(pass)) {
+            return yield* new Conflict({
+              message: "You already have lifetime access",
+              reason: "already_exists",
+            });
+          }
           return yield* customerOf(userId);
         }
         const { checkout } = yield* relationAndEligibility();
@@ -436,24 +441,6 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
           ),
           Match.exhaustive,
         );
-        return yield* customerOf(userId);
-      }),
-
-      /**
-       * The Stripe customer the caller buys a lifetime pass through. Refused with 409 when the
-       * caller already holds an unrevoked pass; otherwise anyone signed in may buy one, so the
-       * subscription's eligibility rules do not apply. Runs in the caller's visitor transaction.
-       */
-      lifetimeCheckoutCustomer: Effect.fn("lifetimeCheckoutCustomer")(function* (
-        userId: string,
-      ) {
-        const pass = yield* lifetimePassOf(userId);
-        if (Option.isSome(pass)) {
-          return yield* new Conflict({
-            message: "You already have lifetime access",
-            reason: "already_exists",
-          });
-        }
         return yield* customerOf(userId);
       }),
 

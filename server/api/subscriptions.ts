@@ -26,13 +26,10 @@ export const SubscriptionsApiGroupLive = HttpApiBuilder.group(
           yield* checkRateLimit("checkout", request.headers);
           const auth = yield* CurrentSession;
           // The visitor transaction closes before the Stripe call: no HTTP call runs inside one.
-          // A lifetime pass skips the subscription's eligibility rules; its own rule is a 409 for
-          // a buyer who already holds one.
+          // The plan decides the rules: a subscription is refused by the eligibility checks, a
+          // lifetime pass by a pass the buyer already holds.
           const customer = yield* Stripe.use((stripe) =>
-            (payload.plan === "lifetime"
-              ? stripe.lifetimeCheckoutCustomer(auth.user.id)
-              : stripe.checkoutCustomer(auth.user.id, payload.plan)
-            ).pipe(withAuthContext(auth.session.id)),
+            stripe.checkoutCustomer(auth.user.id, payload.plan).pipe(withAuthContext(auth.session.id)),
           );
           const url = yield* Stripe.use((stripe) =>
             stripe.createCheckoutSession(auth.user.id, payload.plan, customer),
