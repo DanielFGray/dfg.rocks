@@ -166,6 +166,82 @@ test.describe("subscriptions", () => {
     await expect(page.getByTestId("checkout-blocked").first()).toContainText("already covers you");
     await expect(page.getByTestId("subscribe-monthly")).toHaveCount(0);
   });
+
+  test.describe("lifetime pass", () => {
+    test("buying a pass opens a locked course for good, and settings says when it started", async ({
+      page,
+      testing,
+    }) => {
+      await testing.clear();
+      const title = "Test: Pass Course";
+      await testing.seedCourse({ title, instrument: "Guitar" });
+      await testing.login({ username: "test_sub_pass", role: "student" });
+
+      // Only an admin's course list links to the course, so the admin reads its id from the URL.
+      await testing.login();
+      await page.goto("/courses");
+      await page.getByText(title).click();
+      await page.waitForURL(/\/courses\/[^/]+$/);
+      const coursePath = new URL(page.url()).pathname;
+
+      await testing.login({ username: "test_sub_pass", role: "student" });
+      await page.goto(coursePath);
+      await expect(page.getByTestId("course-locked")).toBeVisible();
+
+      await page.goto("/pricing");
+      await expect(page.getByTestId("price-lifetime")).toHaveText("$100.00");
+      await page.getByTestId("subscribe-lifetime").click();
+
+      // Stripe is faked: Checkout answers with the success page at once, and the webhook has not
+      // recorded the pass yet.
+      await expect(page).toHaveURL(/\/subscribe\/success$/);
+      await expect(page.getByTestId("subscription-pending")).toBeVisible();
+
+      // The webhook, as Stripe delivers the paid session.
+      await testing.payLifetimePass("test_sub_pass");
+      await expect(page.getByTestId("lifetime-access")).toBeVisible({ timeout: 15_000 });
+
+      await page.goto(coursePath);
+      await expect(page.getByTestId("course-locked")).toHaveCount(0);
+      await expect(page.getByText(title)).toBeVisible();
+
+      await page.goto("/settings");
+      await expect(page.getByTestId("lifetime-access")).toContainText("Lifetime access since");
+
+      await page.goto("/pricing");
+      await expect(page.getByTestId("lifetime-owned")).toBeVisible();
+      await expect(page.getByTestId("subscribe-lifetime")).toHaveCount(0);
+    });
+
+    test("a family member a subscription already covers may still buy a pass", async ({
+      page,
+      testing,
+    }) => {
+      await testing.clear();
+      const slug = "pass-family";
+      await testing.login({ username: "test_sub_pass_parent", role: "parent" });
+      await testing.seedFamily({ slug, name: "Pass Family" });
+      await testing.seedFamilyMembership({
+        username: "test_sub_pass_parent",
+        family_slug: slug,
+        is_owner: true,
+        is_billing_contact: true,
+      });
+      await testing.seedSubscription({ username: "test_sub_pass_parent", plan: "monthly" });
+
+      await testing.login({ username: "test_sub_pass_kid", role: "student" });
+      await testing.seedFamilyMembership({ username: "test_sub_pass_kid", family_slug: slug });
+
+      // The monthly plan is blocked for the kid, the pass is not.
+      await page.goto("/pricing");
+      await expect(page.getByTestId("checkout-blocked").first()).toContainText("already covers you");
+      await page.getByTestId("subscribe-lifetime").click();
+
+      await expect(page).toHaveURL(/\/subscribe\/success$/);
+      await testing.payLifetimePass("test_sub_pass_kid");
+      await expect(page.getByTestId("lifetime-access")).toBeVisible({ timeout: 15_000 });
+    });
+  });
 });
 
 test.describe("a course that does not exist", () => {

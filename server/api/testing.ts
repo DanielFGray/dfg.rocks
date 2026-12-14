@@ -278,6 +278,11 @@ export const testingGroup = HttpApiGroup.make("testing")
     }),
   )
   .add(
+    HttpApiEndpoint.get("payLifetimePass", "/testing/pay-lifetime-pass", {
+      query: S.Struct({ username: S.String }),
+    }),
+  )
+  .add(
     HttpApiEndpoint.get("seedRate", "/testing/seed-rate", {
       query: TestingSeedRateQuery,
     }),
@@ -538,6 +543,17 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
         // Through the real webhook, as Stripe would deliver the paid Checkout Session.
         const event = yield* Testing.use((testingService) =>
           testingService.paidBillEvent(query.username, query.amount_cents),
+        );
+        yield* StripeWebhook.use((webhook) => webhook.receive(event.body, event.signature));
+        return HttpServerResponse.jsonUnsafe({ success: true });
+      }, dieUnexpected),
+    )
+    .handle(
+      "payLifetimePass",
+      Effect.fnUntraced(function* ({ query }) {
+        // Through the real webhook, as Stripe would deliver the paid Checkout Session.
+        const event = yield* Testing.use((testingService) =>
+          testingService.paidPassEvent(query.username),
         );
         yield* StripeWebhook.use((webhook) => webhook.receive(event.body, event.signature));
         return HttpServerResponse.jsonUnsafe({ success: true });

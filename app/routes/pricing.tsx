@@ -34,14 +34,17 @@ function PricingPage() {
   const signedIn = auth.isSuccess ? auth.data.user !== null : undefined;
   const billing = useQuery({ ...mySubscriptionQuery, enabled: signedIn === true });
   // A signed-in reader who may not start a subscription sees why instead of a Subscribe button.
+  // The rules are the subscription's: a lifetime pass may be bought by anyone without one.
   const checkoutState = billing.data?.checkout;
   const blocked = checkoutState === undefined || checkoutState === "allowed" ? null : checkoutState;
+  const hasPass = billing.data?.pass !== undefined && billing.data?.pass !== null;
 
   return (
     <Main data-testid="pricing">
       <h1 className="mb-2 text-3xl font-bold tracking-tight">Online courses</h1>
       <p className="mb-8 text-muted">
-        A subscription covers the whole family: every student in it can read the courses.
+        A subscription covers the whole family: every student in it can read the courses. A lifetime
+        pass opens them for one buyer, for good.
       </p>
 
       {plans.isPending ? (
@@ -55,7 +58,13 @@ function PricingPage() {
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
           {plans.data.map((price) => (
-            <PlanCard key={price.plan} price={price} signedIn={signedIn} blocked={blocked} />
+            <PlanCard
+              key={price.plan}
+              price={price}
+              signedIn={signedIn}
+              blocked={price.plan === "lifetime" ? null : blocked}
+              hasPass={hasPass}
+            />
           ))}
         </div>
       )}
@@ -73,10 +82,12 @@ function PlanCard({
   price,
   signedIn,
   blocked,
+  hasPass,
 }: {
   price: PlanPrice;
   signedIn: boolean | undefined;
   blocked: CheckoutBlock | null;
+  hasPass: boolean;
 }) {
   const checkout = useMutation({
     mutationFn: (plan: SubscriptionPlan) =>
@@ -85,6 +96,8 @@ function PlanCard({
       window.location.assign(url);
     },
   });
+  // A lifetime pass is bought once: a buyer who holds one has nothing to click.
+  const ownsThis = price.plan === "lifetime" && hasPass;
 
   return (
     <Card data-testid={`plan-${price.plan}`}>
@@ -94,13 +107,17 @@ function PlanCard({
         <span className="text-base font-normal text-muted">{formatPlanInterval(price)}</span>
       </p>
       <div className="mt-6">
-        {blocked !== null ? (
+        {ownsThis ? (
+          <p data-testid="lifetime-owned" className="text-sm text-muted">
+            You have lifetime access. It is on your settings page.
+          </p>
+        ) : blocked !== null ? (
           <p data-testid="checkout-blocked" className="text-sm text-muted">
             {blockedReason[blocked]}
           </p>
         ) : signedIn === undefined ? (
           <Button data-testid={`subscribe-${price.plan}`} disabled>
-            Subscribe
+            {price.plan === "lifetime" ? "Buy the pass" : "Subscribe"}
           </Button>
         ) : signedIn ? (
           <Button
@@ -108,11 +125,13 @@ function PlanCard({
             onClick={() => checkout.mutate(price.plan)}
             disabled={checkout.isPending}
           >
-            Subscribe
+            {price.plan === "lifetime" ? "Buy the pass" : "Subscribe"}
           </Button>
         ) : (
           <Link to="/login" search={{ redirect: "/pricing" }}>
-            <Button data-testid={`subscribe-${price.plan}`}>Subscribe</Button>
+            <Button data-testid={`subscribe-${price.plan}`}>
+              {price.plan === "lifetime" ? "Buy the pass" : "Subscribe"}
+            </Button>
           </Link>
         )}
       </div>

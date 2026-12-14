@@ -10,6 +10,7 @@ import type {
 } from "../../shared/schemas.js";
 import { CalendarFake } from "./googleCalendarFake.js";
 import { checkoutSessionMetadata, checkoutSessionWith } from "./stripeFake.js";
+import { planPrices } from "../../shared/pricing.js";
 import type { ContactMethod } from "../../shared/contactOptions.js";
 import type { SubscriptionPlan } from "../../shared/api/subscriptions.js";
 import { extractNotationTracksFromBytes, resolveAssignedTrackIndex } from "./notationService.js";
@@ -262,6 +263,42 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
               payment_status: "paid",
               payment_intent: `pi_test_${hold.id}`,
               metadata: checkoutSessionMetadata(hold.checkout_session_id),
+            },
+          },
+        });
+        const timestamp = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+        const signature = crypto
+          .createHmac("sha256", Redacted.value(secret))
+          .update(`${timestamp}.${body}`)
+          .digest("hex");
+        return {
+          body: new TextEncoder().encode(body),
+          signature: `t=${timestamp},v1=${signature}`,
+        };
+      }),
+
+      /**
+       * The signed Stripe event that records the lifetime pass for the account's newest Checkout
+       * Session opened with buyer_id metadata, for the caller to pass to the webhook.
+       */
+      paidPassEvent: Effect.fnUntraced(function* (username: string) {
+        const buyer = yield* queries.userIdByUsername(username);
+        const opened = checkoutSessionWith("buyer_id", buyer.id);
+        if (opened === undefined) {
+          return yield* Effect.die(new Error(`${username} has no lifetime Checkout Session`));
+        }
+        const secret = yield* Config.Redacted("STRIPE_WEBHOOK_SECRET");
+        const body = JSON.stringify({
+          id: `evt_test_${crypto.randomUUID()}`,
+          type: "checkout.session.completed",
+          data: {
+            object: {
+              id: opened,
+              mode: "payment",
+              payment_status: "paid",
+              payment_intent: `pi_test_${crypto.randomUUID()}`,
+              amount_total: planPrices.lifetime.amountCents,
+              metadata: checkoutSessionMetadata(opened),
             },
           },
         });

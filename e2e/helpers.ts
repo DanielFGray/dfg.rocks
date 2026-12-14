@@ -96,6 +96,8 @@ type TestingApi = {
   payBookingDeposit(username: string): Promise<void>;
   /** Sends the webhook a paid Checkout event for the Checkout Session of this account's newest bill. */
   payBill(username: string, amount_cents: number): Promise<void>;
+  /** Delivers the paid Checkout Session event that records the buyer's lifetime pass. */
+  payLifetimePass(username: string): Promise<void>;
   seedRate(data: {
     username: string;
     location_type: string;
@@ -401,6 +403,10 @@ export const test = base.extend<{
 
       async payBill(username, amount_cents) {
         await get("pay-bill", { username, amount_cents: amount_cents.toString() });
+      },
+
+      async payLifetimePass(username) {
+        await get("pay-lifetime-pass", { username });
       },
 
       async seedRate(data) {
