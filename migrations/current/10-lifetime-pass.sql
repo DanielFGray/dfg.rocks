@@ -1,7 +1,3 @@
---! split: 1-current.sql
--- Enter migration here
-
---! split: 10-lifetime-pass.sql
 /*
  * The lifetime pass: a one-time purchase that opens the content for its buyer for good.
  * can_read_course (migrations/committed/000009.sql) gains the pass as one more way to reach a
