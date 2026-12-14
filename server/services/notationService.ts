@@ -1,5 +1,5 @@
 import { importer } from "@coderline/alphatab";
-import { Effect } from "effect";
+import { Effect, Schema as S } from "effect";
 import type { MaterialNotationTrack } from "../../shared/schemas.js";
 import { toMaterialNotationTrack } from "../../shared/notationTracks.js";
 import { Denied } from "../../shared/api/errors.js";
@@ -43,6 +43,11 @@ function normalizeNotationTracks(value: unknown): MaterialNotationTrack[] | null
   return tracks.length > 0 ? tracks : null;
 }
 
+/**
+ * Returns the score's tracks, or null when the file is not a notation type or the importer cannot
+ * read it. A malformed or truncated file stores as a material without notation tracks, so an upload
+ * never fails on its contents.
+ */
 export const extractNotationTracksFromBytes = Effect.fnUntraced(function* (
   bytes: Uint8Array,
   filename: string,
@@ -50,12 +55,29 @@ export const extractNotationTracksFromBytes = Effect.fnUntraced(function* (
   if (!isNotationFilename(filename)) {
     return null;
   }
-  return yield* Effect.sync(() => {
-    const score = importer.ScoreLoader.loadScoreFromBytes(bytes);
-    const tracks = Array.isArray(score.tracks) ? score.tracks.map(toMaterialNotationTrack) : [];
-    return tracks.length > 0 ? (tracks as MaterialNotationTrack[]) : null;
-  });
+  const score = yield* parseScore(bytes).pipe(
+    Effect.catchTag("NotationParseError", () => Effect.succeed(null)),
+  );
+  if (!score) {
+    return null;
+  }
+  const tracks = Array.isArray(score.tracks) ? score.tracks.map(toMaterialNotationTrack) : [];
+  return tracks.length > 0 ? (tracks as MaterialNotationTrack[]) : null;
 });
+
+class NotationParseError extends S.TaggedError<
+  NotationParseError,
+  { readonly brand: unique symbol }
+>()("NotationParseError", { message: S.String }) {}
+
+// The importer signals every unreadable input by throwing, so the throw becomes the typed failure here
+// and nothing else in the pipeline sees a defect.
+const parseScore = (bytes: Uint8Array) =>
+  Effect.try({
+    try: () => importer.ScoreLoader.loadScoreFromBytes(bytes),
+    catch: (cause) =>
+      new NotationParseError({ message: cause instanceof Error ? cause.message : String(cause) }),
+  });
 
 export const resolveAssignedTrackIndex = Effect.fnUntraced(function* (
   notationTracks: unknown,
