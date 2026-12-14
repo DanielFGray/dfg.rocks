@@ -673,6 +673,16 @@ export interface AppPublicLessons {
   updated_at: Generated<Timestamp>;
 }
 
+export interface AppPublicLifetimePasses {
+  amount_cents: number;
+  id: Generated<string>;
+  purchased_at: Generated<Timestamp>;
+  revoked_at: Timestamp | null;
+  stripe_checkout_session_id: string;
+  stripe_payment_intent_id: string | null;
+  user_id: string;
+}
+
 export interface AppPublicMaterials {
   /**
    * SHA-256 hash of uploaded material bytes used for deduplication.
@@ -1202,6 +1212,7 @@ export interface DB {
   "app_public.lesson_deposits": AppPublicLessonDeposits;
   "app_public.lesson_notes": AppPublicLessonNotes;
   "app_public.lessons": AppPublicLessons;
+  "app_public.lifetime_passes": AppPublicLifetimePasses;
   "app_public.materials": AppPublicMaterials;
   "app_public.messages": AppPublicMessages;
   "app_public.module_materials": AppPublicModuleMaterials;
