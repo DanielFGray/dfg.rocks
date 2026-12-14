@@ -41,8 +41,9 @@ const SubscriptionEvent = S.Struct({
 
 // The Checkout events the webhook applies. A booking deposit's session (booking_hold_id) confirms
 // its hold when paid and releases it when expired. A bill's session (bill_id) records a payment
-// when it settles: at once for a card, days later for a bank account (the async events). Other
-// sessions (subscriptions) are only recorded.
+// when it settles: at once for a card, days later for a bank account (the async events). A lifetime
+// pass's session (buyer_id) records the pass when the payment settles. Other sessions
+// (subscriptions) are only recorded.
 const CheckoutEventType = S.Literals([
   "checkout.session.completed",
   "checkout.session.expired",
@@ -57,6 +58,8 @@ const CheckoutEvent = S.Struct({
     object: S.Struct({
       id: S.String,
       // Only a booking deposit's session needs these; a subscription's session is only recorded.
+      // A lifetime pass's session needs the payment mode, which is always "payment" for one.
+      mode: S.optional(S.NullOr(S.String)),
       payment_status: S.optional(S.String),
       payment_intent: S.optional(S.NullOr(S.String)),
       // What Stripe charged, in cents.
@@ -66,6 +69,26 @@ const CheckoutEvent = S.Struct({
   }),
 });
 type CheckoutEvent = typeof CheckoutEvent.Type;
+
+// The Charge object of a refund (docs.stripe.com/api/charges/object): the payment it refunds and
+// how much of it has been refunded so far. `payment_intent` is null for a charge with no payment
+// behind it, which no lifetime pass's charge is.
+const ChargeEventType = S.Literals(["charge.refunded"]);
+
+const ChargeEvent = S.Struct({
+  id: S.String,
+  type: ChargeEventType,
+  created: S.Finite,
+  data: S.Struct({
+    object: S.Struct({
+      id: S.String,
+      amount: S.Finite,
+      amount_refunded: S.Finite,
+      payment_intent: S.NullOr(S.String),
+    }),
+  }),
+});
+type ChargeEvent = typeof ChargeEvent.Type;
 
 // Every event has an id and a type. The type decides whether the full event is decoded.
 const Envelope = S.Struct({ id: S.String, type: S.String });
@@ -334,6 +357,182 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
       );
     });
 
+    /**
+     * A lifetime pass's confirmed payment: the buyer, the session that sold it and the payment
+     * that collected it. None when the event is not a paid completion of a session the app opened
+     * with buyer_id metadata: the other session kinds carry their own keys (booking_hold_id,
+     * bill_id), and an unpaid completion waits for a later event that names the payment paid.
+     */
+    const lifetimePaymentOf = (event: CheckoutEvent): Option.Option<LifetimePayment> => {
+      const session = event.data.object;
+      const buyerId = session.metadata?.buyer_id;
+      if (buyerId === undefined) return Option.none();
+      if (
+        event.type !== "checkout.session.completed" &&
+        event.type !== "checkout.session.async_payment_succeeded"
+      ) {
+        return Option.none();
+      }
+      // Only a one-time purchase is a pass; a session that says otherwise is not one of ours.
+      if (session.mode !== undefined && session.mode !== "payment") return Option.none();
+      if (session.payment_status !== "paid" || session.payment_intent == null) {
+        return Option.none();
+      }
+      const amountCents = session.amount_total;
+      if (amountCents == null || amountCents <= 0) return Option.none();
+      return Option.some({
+        buyerId,
+        sessionId: session.id,
+        paymentIntent: session.payment_intent,
+        amountCents,
+      });
+    };
+
+    type LifetimePayment = {
+      readonly buyerId: string;
+      readonly sessionId: string;
+      readonly paymentIntent: string;
+      readonly amountCents: number;
+    };
+
+    /**
+     * Asks Stripe to stop renewing every live monthly subscription the buyer holds: the pass opens
+     * the content for good, so a renewal would only charge again for what the buyer now owns.
+     * Called outside any database transaction, as the webhook orders its Stripe calls; a failed
+     * call fails the delivery, so Stripe retries the event and the call.
+     */
+    const cancelLiveMonthlySubscriptions = Effect.fnUntraced(function* (buyerId: string) {
+      const rows = yield* owner.all(LiveMonthlyRow, (k) =>
+        k
+          .selectFrom("app_public.subscriptions")
+          .select(["stripe_subscription_id"])
+          .where("payer_id", "=", buyerId)
+          // plan is null on a row whose price carried no plan metadata; the app has sold only the
+          // monthly plan, so such a row is monthly too.
+          .where((eb) => eb.or([eb("plan", "=", "monthly"), eb("plan", "is", null)]))
+          .where(sql<boolean>`app_public.subscription_is_live(status, current_period_end)`),
+      );
+      for (const row of rows) {
+        yield* stripe.cancelSubscriptionAtPeriodEnd(row.stripe_subscription_id);
+        yield* Effect.logInfo("Lifetime pass buyer's subscription set to end at its period end", {
+          subscription: row.stripe_subscription_id,
+          buyer_id: buyerId,
+        });
+      }
+    });
+
+    const LiveMonthlyRow = Schema.Struct({ stripe_subscription_id: Schema.String });
+
+    /**
+     * Records the pass once, by the session id: a redelivered event, or a second event for the same
+     * session, matches the unique session id and changes nothing. The insert runs only while the
+     * buyer still has a user, so a buyer deleted meanwhile cannot fail the foreign key.
+     */
+    const recordLifetimePass = Effect.fnUntraced(function* (payment: LifetimePayment) {
+      const written = yield* owner.all(PassWrittenRow, (k) => {
+        const source = k
+          .selectNoFrom((eb) => [
+            eb.val(payment.buyerId).as("user_id"),
+            eb.val(payment.sessionId).as("stripe_checkout_session_id"),
+            eb.val(payment.paymentIntent).as("stripe_payment_intent_id"),
+            eb.val(payment.amountCents).as("amount_cents"),
+          ])
+          .where((eb) =>
+            eb.exists(eb.selectFrom("app_public.users").select("id").where("id", "=", payment.buyerId)),
+          );
+        return k
+          .insertInto("app_public.lifetime_passes")
+          .columns([
+            "user_id",
+            "stripe_checkout_session_id",
+            "stripe_payment_intent_id",
+            "amount_cents",
+          ])
+          .expression(source)
+          .onConflict((oc) => oc.column("stripe_checkout_session_id").doNothing())
+          .returning("id");
+      });
+      if (written.length > 0) {
+        yield* Effect.logInfo("Lifetime pass recorded", {
+          session: payment.sessionId,
+          buyer_id: payment.buyerId,
+        });
+        return;
+      }
+      // No row was written: either a concurrent delivery recorded this session already, or the
+      // buyer has no user for the foreign key.
+      const existing = yield* owner.maybe(PassWrittenRow, (k) =>
+        k
+          .selectFrom("app_public.lifetime_passes")
+          .select("id")
+          .where("stripe_checkout_session_id", "=", payment.sessionId),
+      );
+      if (Option.isSome(existing)) {
+        yield* Effect.logInfo("Lifetime pass was already recorded", {
+          session: payment.sessionId,
+        });
+        return;
+      }
+      yield* Effect.logWarning("Lifetime pass payment has no buyer user; not written", {
+        event_session: payment.sessionId,
+        buyer_id: payment.buyerId,
+      });
+    });
+
+    const PassWrittenRow = Schema.Struct({ id: Schema.String });
+
+    /**
+     * A refund of a pass's payment. A refund in full (amount_refunded = amount) takes the access
+     * back by setting revoked_at, once; a partial refund, or a charge that is no live pass's, changes
+     * nothing.
+     */
+    const applyChargeRefund = Effect.fnUntraced(function* (event: ChargeEvent) {
+      const charge = event.data.object;
+      const paymentIntent = charge.payment_intent;
+      if (paymentIntent === null) {
+        return yield* Effect.logWarning("Stripe refund names no payment intent; nothing revoked", {
+          event: event.id,
+          charge: charge.id,
+        });
+      }
+      const pass = yield* owner.maybe(LivePassRow, (k) =>
+        k
+          .selectFrom("app_public.lifetime_passes")
+          .select("id")
+          .where("stripe_payment_intent_id", "=", paymentIntent)
+          .where("revoked_at", "is", null),
+      );
+      if (Option.isNone(pass)) {
+        return yield* Effect.logInfo("Stripe refund names no live pass", {
+          event: event.id,
+          charge: charge.id,
+        });
+      }
+      if (charge.amount_refunded < charge.amount) {
+        return yield* Effect.logInfo("Stripe refund is partial; the pass stands", {
+          event: event.id,
+          charge: charge.id,
+        });
+      }
+      yield* owner
+        .exec((k) =>
+          k
+            .updateTable("app_public.lifetime_passes")
+            .set({ revoked_at: sql`now()` })
+            .where("id", "=", pass.value.id),
+        )
+        .pipe(
+          Effect.tap(() =>
+            Effect.logInfo("Lifetime pass revoked by a full refund", {
+              event: event.id,
+              charge: charge.id,
+            }),
+          ),
+        );
+    });
+
+    const LivePassRow = Schema.Struct({ id: Schema.String });
+
     return {
       /**
        * Verifies and applies one delivery. The event id is inserted in the same transaction as the
@@ -368,6 +567,13 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
               ),
             )
           : Option.none();
+        const charge = S.is(ChargeEventType)(envelope.type)
+          ? Option.some(
+              yield* S.decodeEffect(S.fromJsonString(ChargeEvent))(text).pipe(
+                Effect.mapError(() => malformed("Stripe charge event does not match")),
+              ),
+            )
+          : Option.none();
 
         const alreadyRecorded = yield* inOwnerTransaction(
           Effect.map(
@@ -390,6 +596,23 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
               object: yield* latestState(subscription.value),
             })
           : Option.none();
+        const lifetimePayment = Option.isSome(checkout)
+          ? lifetimePaymentOf(checkout.value)
+          : Option.none();
+        if (Option.isSome(lifetimePayment)) {
+          // The cancellation belongs to recording the pass, so it runs only while this session has
+          // recorded none yet: a redelivered event, or a second event for a recorded session,
+          // skips it.
+          const recorded = yield* owner.all(PassWrittenRow, (k) =>
+            k
+              .selectFrom("app_public.lifetime_passes")
+              .select("id")
+              .where("stripe_checkout_session_id", "=", lifetimePayment.value.sessionId),
+          );
+          if (recorded.length === 0) {
+            yield* cancelLiveMonthlySubscriptions(lifetimePayment.value.buyerId);
+          }
+        }
 
         yield* inOwnerTransaction(
           Effect.gen(function* () {
@@ -409,11 +632,24 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
             if (Option.isSome(write)) {
               yield* applySubscription(write.value);
             }
+            if (Option.isSome(charge)) {
+              yield* applyChargeRefund(charge.value);
+            }
             if (Option.isSome(checkout)) {
-              const billId = checkout.value.data.object.metadata?.bill_id;
-              yield* billId === undefined
-                ? applyBookingCheckout(checkout.value)
-                : applyBillCheckout(checkout.value, billId);
+              const session = checkout.value.data.object;
+              if (Option.isSome(lifetimePayment)) {
+                yield* recordLifetimePass(lifetimePayment.value);
+              } else if (session.metadata?.buyer_id !== undefined) {
+                yield* Effect.logInfo(
+                  "Stripe lifetime session is not a confirmed payment; nothing recorded",
+                  { event: envelope.id, session: session.id, type: envelope.type },
+                );
+              } else {
+                const billId = session.metadata?.bill_id;
+                yield* billId === undefined
+                  ? applyBookingCheckout(checkout.value)
+                  : applyBillCheckout(checkout.value, billId);
+              }
             }
           }),
         );
