@@ -1253,8 +1253,7 @@ describe("Stripe webhook: lifetime passes", () => {
     expect(full.status).toBe(200);
     expect(await passRow(fullSession)).toMatchObject({ revoked_at: expect.any(Date) });
 
-    // A redelivered refund, and the later part of a refund paid in several steps, change a pass
-    // that is already gone.
+    // A second full refund event for the payment changes nothing on a pass that is already revoked.
     await handleApiRequest(
       signedRequest(refundEvent({ paymentIntent: fullIntent, amount: 10000, amountRefunded: 10000 })),
     );
@@ -1264,7 +1263,7 @@ describe("Stripe webhook: lifetime passes", () => {
     });
   });
 
-  it("answers 200 and changes nothing for a refund that is no live pass's payment", async () => {
+  it("answers 200 for a full refund that names no recorded pass, and records the event", async () => {
     const eventId = `evt_${randomUUID()}`;
 
     const response = await handleApiRequest(
