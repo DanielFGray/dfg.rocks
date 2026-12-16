@@ -108,5 +108,6 @@
   "templateCopies": [
     "rules",
     "rule-tests"
-  ]
+  ],
+  "license": "AGPL-3.0-only"
 }
