@@ -68,7 +68,7 @@ export const Route = createFileRoute("/")({
       },
       {
         property: "og:description",
-        content: "Private drum, guitar, piano & bass lessons for all ages. First lesson free.",
+        content: "Private drum, guitar, piano & bass lessons for all ages. Free 20-minute intro, first lesson half off.",
       },
       { property: "og:url", content: "https://dfg.rocks/" },
       { property: "og:type", content: "website" },

@@ -28,9 +28,9 @@ export const nav = {
 export const hero = {
   eyebrow: "Drums \u00B7 Guitar \u00B7 Piano \u00B7 More",
   headline: "Music lessons that rock.",
-  subtitle: `Private lessons for all ages and levels. In-person in ${site.city} or online from anywhere. First lesson is on me.`,
+  subtitle: `Private lessons for all ages and levels. In-person in ${site.city} or online from anywhere. Start with a free 20-minute intro; your first full lesson is half off.`,
   cta: [
-    { label: "Book a Free Lesson", href: "#contact" },
+    { label: "Book a Free Intro", href: "#contact" },
     { label: "See What I Teach", href: "#lessons", outline: true },
   ],
 };
