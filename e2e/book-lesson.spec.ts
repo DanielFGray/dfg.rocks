@@ -108,6 +108,40 @@ test.describe("Book a lesson", () => {
     await expect(page.getByTestId("available-credit")).toContainText("$5.00");
   });
 
+  test("a home visit asks for the address, shows its mileage, then books", async ({
+    page,
+    testing,
+  }) => {
+    await testing.login({ username: "test_home_visit", role: "student", name: "Hal Home" });
+    await testing.seedRate({
+      username: "test_home_visit",
+      location_type: "in_person_teacher_travels",
+      rate_cents: 6000,
+      billing_model: "monthly_prepaid",
+    });
+    await testing.seedMileageSettings({
+      home_base_address: "1 Example Plaza",
+      free_radius_miles: 10,
+      rate_per_mile_cents: 70,
+    });
+    await testing.connectCalendar();
+
+    await page.goto(`/book-lesson?date=${mondayNextWeek()}`);
+    await expect(page.getByTestId("booking-needs-address")).toBeVisible();
+    await expect(page.getByTestId("slot")).toHaveCount(0);
+
+    // The OpenRouteService fake reads the distance from the address: 40 miles round trip, 30
+    // past the free radius, at 70 cents a mile.
+    await page.getByTestId("home-address-input").fill("123 Example St, 20 miles away");
+    await page.getByTestId("save-home-address").click();
+    await expect(page.getByTestId("booking-mileage")).toContainText("$21.00");
+
+    await page.getByTestId("slot").first().click();
+    await page.getByRole("button", { name: "Book Lesson" }).click();
+    await expect(page.getByTestId("my-lessons")).toBeVisible();
+    await expect(page.getByTestId("my-lesson-card")).toHaveCount(1);
+  });
+
   test("a payer who leaves Checkout sees the held slot and can release it", async ({
     page,
     testing,

@@ -1,139 +1,87 @@
-import { useEffect } from "react";
-import { createServerFn } from "@tanstack/react-start";
-import { setCookie } from "@tanstack/react-start/server";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { signInWithMagicLink } from "../lib/authForms.js";
 import { consumeLoginRedirect, normalizeLoginRedirect } from "../lib/loginRedirect.js";
-import { runServerEffect } from "../lib/serverEffect.js";
-import { Auth } from "../../server/services/auth.js";
 
-const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30;
-
-const verifyMagicLogin = createServerFn({ method: "GET" })
-  .validator((data: Record<string, unknown>) => ({
-    token: typeof data.token === "string" ? data.token : undefined,
-    redirect: normalizeLoginRedirect(data.redirect),
-  }))
-  .handler(async ({ data }) => {
-    const token = data.token;
-    if (!token) {
-      return {
-        status: "missing-token" as const,
-        error: null,
-        redirect: data.redirect,
-      };
-    }
-
-    try {
-      const session = await runServerEffect(
-        Auth.use((authService) => authService.consumeMagicLink(token)),
-      );
-      setCookie("session", session.token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        maxAge: SESSION_TTL_MS / 1000,
-        path: "/",
-        expires: session.expiresAt,
-      });
-      return {
-        status: "verified" as const,
-        error: null,
-        redirect: data.redirect,
-      };
-    } catch (error) {
-      return {
-        status: "error" as const,
-        error: error instanceof Error ? error.message : "Link expired",
-        redirect: data.redirect,
-      };
-    }
-  });
-
+/*
+ * The landing page of a sign-in link in an email. Opening the page spends nothing: the token is
+ * spent when the visitor presses the button, which posts it (see signInWithMagicLink).
+ */
 export const Route = createFileRoute("/magic-login")({
-  head: () => ({ meta: [{ title: "Magic Link Login | DFG Portal" }] }),
+  head: () => ({ meta: [{ title: "Sign In | DFG Portal" }] }),
   validateSearch: (search: Record<string, unknown>) => ({
-    token: typeof search.token === "string" ? search.token : undefined,
-    redirect: normalizeLoginRedirect(search.redirect),
+    ...(typeof search.token === "string" ? { token: search.token } : {}),
+    ...(normalizeLoginRedirect(search.redirect)
+      ? { redirect: normalizeLoginRedirect(search.redirect) }
+      : {}),
+    ...(typeof search.error === "string" ? { error: search.error } : {}),
   }),
-  loaderDeps: ({ search }) => ({
-    token: search.token,
-    redirect: search.redirect,
-  }),
-  loader: ({ deps }) => verifyMagicLogin({ data: deps }),
   component: MagicLoginPage,
 });
 
 function MagicLoginPage() {
-  const navigate = useNavigate();
-  const data = Route.useLoaderData();
+  const { token, redirect, error } = Route.useSearch();
 
-  useEffect(() => {
-    if (data.status !== "verified") return;
-
-    const nextRedirect = consumeLoginRedirect(data.redirect);
-    if (nextRedirect) {
-      window.location.assign(nextRedirect);
-      return;
-    }
-
-    void navigate({ to: "/dashboard" });
-  }, [data, navigate]);
-
-  if (data.status === "missing-token") {
+  if (error) {
     return (
-      <main className="flex min-h-screen items-center justify-center px-4">
-        <div className="text-center">
-          <h1 className="mb-4 text-2xl font-bold text-primary">
-            Invalid Link
-          </h1>
-          <p className="mb-6 text-sm text-muted">
-            This magic link is missing a token.
-          </p>
-          <Link
-            to="/login"
-            search={{ redirect: data.redirect }}
-            className="text-sm text-accent hover:underline"
-          >
-            Back to login
-          </Link>
-        </div>
-      </main>
+      <Notice title="Link Expired" message={error} redirect={redirect} testId="magic-login-error" />
     );
   }
-
-  if (data.status === "error") {
+  if (!token) {
     return (
-      <main className="flex min-h-screen items-center justify-center px-4">
-        <div className="text-center">
-          <h1 className="mb-4 text-2xl font-bold text-primary">
-            Link Expired
-          </h1>
-          <p className="mb-6 text-sm text-muted">{data.error}</p>
-          <Link
-            to="/login"
-            search={{ redirect: data.redirect }}
-            className="text-sm text-accent hover:underline"
-          >
-            Back to login
-          </Link>
-        </div>
-      </main>
+      <Notice
+        title="Invalid Link"
+        message="This magic link is missing a token."
+        redirect={redirect}
+        testId="magic-login-missing"
+      />
     );
   }
-
-  const fallbackRedirect = data.redirect ?? "/dashboard";
 
   return (
     <main className="flex min-h-screen items-center justify-center px-4">
-      <div className="text-center">
-        <h1 className="mb-4 text-2xl font-bold text-primary">
-          Magic Link Verified
-        </h1>
-        <p className="mb-6 text-sm text-muted">
-          You&apos;re signed in. Redirecting now...
-        </p>
-        <Link to={fallbackRedirect} className="text-sm text-accent hover:underline">
-          Continue
+      <form
+        method="post"
+        action={signInWithMagicLink.url}
+        // The redirect a login page remembered is only known in the browser.
+        onSubmit={(event) => {
+          const field = event.currentTarget.elements.namedItem("redirect");
+          if (field instanceof HTMLInputElement) field.value = consumeLoginRedirect(redirect) ?? "";
+        }}
+        className="text-center"
+      >
+        <h1 className="mb-4 text-2xl font-bold text-primary">Sign in</h1>
+        <p className="mb-6 text-sm text-muted">Press the button to sign in with this link.</p>
+        <input type="hidden" name="token" value={token} />
+        <input type="hidden" name="redirect" defaultValue={redirect ?? ""} />
+        <button
+          type="submit"
+          data-testid="magic-login-submit"
+          className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-accent px-6 py-3 text-sm font-semibold text-white transition-all hover:-translate-y-px hover:bg-accent-hover"
+        >
+          Sign in
+        </button>
+      </form>
+    </main>
+  );
+}
+
+function Notice(props: {
+  title: string;
+  message: string;
+  redirect: string | undefined;
+  testId: string;
+}) {
+  return (
+    <main className="flex min-h-screen items-center justify-center px-4">
+      <div className="text-center" data-testid={props.testId}>
+        <h1 className="mb-4 text-2xl font-bold text-primary">{props.title}</h1>
+        <p className="mb-6 text-sm text-muted">{props.message}</p>
+        <Link
+          to="/login"
+          search={{ redirect: props.redirect }}
+          className="text-sm text-accent hover:underline"
+        >
+          Back to login
         </Link>
       </div>
     </main>

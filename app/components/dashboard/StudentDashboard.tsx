@@ -5,6 +5,7 @@ import { useAuth } from "../../lib/hooks/useAuth.js";
 import { practiceLogsQuery } from "../../lib/queries.js";
 import { Button } from "../ui/Button.js";
 import { Card } from "../ui/Card.js";
+import { unreadMessages } from "../messages/helpers.js";
 import { locationLabel } from "./helpers.js";
 import { getDefaultBookingDate } from "../../routes/_authed/book-lesson.js";
 import { TestimonialEditor } from "../testimonials/TestimonialEditor.js";
@@ -34,8 +35,7 @@ export function StudentDashboard({
   const effectiveStudentName = activeStudent?.name ?? user?.name;
   const firstName = effectiveStudentName ? effectiveStudentName.split(" ")[0] : null;
 
-  // Unread messages (from teacher, not sent by the active student)
-  const unread = messages.filter((m) => !m.is_read && m.sender_id !== effectiveStudentId);
+  const unread = effectiveStudentId ? unreadMessages(messages, effectiveStudentId) : [];
 
   // Next upcoming lessons
   const now = new Date();

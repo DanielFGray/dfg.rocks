@@ -2,7 +2,7 @@ import { useState, useMemo } from "react";
 import { Effect } from "effect";
 import { withAuthContext } from "../../../server/visitor.js";
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
-import { requireStaff } from "../../lib/adminRoute.js";
+import { requireCapability } from "../../lib/requireCapability.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
@@ -57,7 +57,7 @@ const getPeoplePageData = createServerFn({ method: "GET" }).handler(() =>
  * --------------------------------------------------------------------------- */
 
 export const Route = createFileRoute("/_authed/people/")({
-  beforeLoad: requireStaff,
+  beforeLoad: requireCapability("viewPeople"),
   head: () => ({ meta: [{ title: "People | DFG Portal" }] }),
   loader: () => getPeoplePageData(),
   component: PeoplePage,
@@ -76,7 +76,8 @@ function PeoplePage() {
   const queryClient = useQueryClient();
   const router = useRouter();
   const { people, families, pendingInvitations } = Route.useLoaderData();
-  const { isAdmin } = useAuth();
+  const { can } = useAuth();
+  const canAdminister = can("administer");
 
   const [formOpen, setFormOpen] = useState(false);
   const [invited, setInvited] = useState<string | null>(null);
@@ -118,7 +119,7 @@ function PeoplePage() {
     <main data-testid="people" className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 md:px-8">
       <div className="mb-8 flex items-center justify-between">
         <h1 className="text-3xl font-bold tracking-tight">People</h1>
-        {isAdmin ? (
+        {canAdminister ? (
           <div className="flex gap-3">
             <Button
               variant="ghost"
@@ -176,7 +177,7 @@ function PeoplePage() {
             searchQuery || roleFilter !== "all" ? "No people match your search." : "No people yet."
           }
           action={
-            searchQuery || roleFilter !== "all" || !isAdmin
+            searchQuery || roleFilter !== "all" || !canAdminister
               ? undefined
               : { label: "Invite Student", onClick: openForm }
           }

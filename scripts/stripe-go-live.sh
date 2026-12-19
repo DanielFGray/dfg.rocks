@@ -192,7 +192,7 @@ finish() {
 cd "$(git rev-parse --show-toplevel)"
 
 TOTAL_STAGES=11
-WEBHOOK_EVENTS="customer.subscription.created,customer.subscription.updated,customer.subscription.deleted"
+WEBHOOK_EVENTS="customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,checkout.session.completed,checkout.session.async_payment_succeeded,charge.refunded"
 STRIPE_KEYS=(stripe_secret_key stripe_webhook_secret)
 WRITTEN_KV=()
 
@@ -335,7 +335,8 @@ pause "Press Enter when the live portal and Tax are set up"
 stage "Live mode: webhook and keys into OpenBao"
 open_url "https://dashboard.stripe.com/webhooks/create"
 step "Endpoint URL: https://dfg.rocks/api/stripe/webhook"
-step "Events: customer.subscription.created, customer.subscription.updated, customer.subscription.deleted"
+step "Events: ${WEBHOOK_EVENTS//,/, }"
+step "An endpoint made earlier needs the checkout.session.* and charge.refunded events added to it."
 step "Save, then reveal the signing secret (whsec_...)."
 ask_secret LIVE_WEBHOOK_SECRET "Paste the live signing secret (hidden):"
 open_url "https://dashboard.stripe.com/apikeys"

@@ -4,6 +4,13 @@ import pg from "pg";
 import { stripeApiVersion } from "../services/stripe.js";
 import { handleApiRequest } from "./apiHandler.js";
 
+// The test runtime wires Stripe to the E2E fake (NODE_ENV=test). These tests stage Stripe's answers
+// on globalThis.fetch instead, so the fake's client is the ordinary fetch client.
+vi.mock("../services/stripeFake.js", async () => {
+  const FetchHttpClient = await import("effect/http/FetchHttpClient");
+  return { stripeFakeHttp: FetchHttpClient.layer };
+});
+
 const runId = Math.random().toString(36).slice(2, 8);
 const webhookUrl = "http://localhost/api/stripe/webhook";
 const secret = requiredEnv("STRIPE_WEBHOOK_SECRET");
@@ -60,6 +67,10 @@ type StripeAnswer =
 const stripeAnswers = new Map<string, StripeAnswer>();
 // Each retrieve the webhook made: the subscription id and the Stripe-Version it sent.
 const stripeCalls: { subscription: string; stripeVersion: string | null }[] = [];
+// Each cancellation the webhook asked for: the subscription id and the form fields it sent.
+const cancelCalls: { subscription: string; form: Record<string, string> }[] = [];
+// Subscriptions whose cancellation Stripe refuses, as it does for one it no longer has.
+const refusedCancellations = new Set<string>();
 
 interface SubscriptionOptions {
   subscriptionId: string;
@@ -146,6 +157,16 @@ beforeAll(async () => {
       subscription,
       stripeVersion: request.headers.get("stripe-version"),
     });
+    if (request.method === "POST") {
+      cancelCalls.push({
+        subscription,
+        form: Object.fromEntries(new URLSearchParams(await request.text())),
+      });
+      if (refusedCancellations.has(subscription)) {
+        return Response.json({ error: { message: "refused" } }, { status: 400 });
+      }
+      return Response.json({ id: subscription, cancel_at_period_end: true });
+    }
     const answer = stripeAnswers.get(subscription);
     if (answer === undefined) {
       return new Response("no answer staged for this subscription", { status: 500 });
@@ -644,7 +665,7 @@ describe("Stripe webhook: booking deposits", () => {
     expect(await slotIsFree(start)).toBe(false);
   });
 
-  it("bills a paid 90-minute hold at the rate's price per minute", async () => {
+  it("books a paid 90-minute hold with its deposit and no bill, which completion makes", async () => {
     const start = slotStart();
     slotStart(); // the lesson runs into the next hour, which no other test may book
     const holdId = await hold(start, 31, 90);
@@ -654,17 +675,15 @@ describe("Stripe webhook: booking deposits", () => {
     );
 
     expect(response.status).toBe(200);
-    const billed = await ownerPool.query(
-      `select bli.description, bli.amount_cents, b.total_cents
+    const booked = await ownerPool.query(
+      `select l.duration_minutes, d.amount_cents,
+              (select count(*)::int from app_public.bill_line_items where lesson_id = l.id) as bills
          from app_public.lessons l
-         join app_public.bill_line_items bli on bli.lesson_id = l.id
-         join app_public.bills b on b.id = bli.bill_id
+         join app_public.lesson_deposits d on d.lesson_id = l.id
         where l.student_id = $1 and l.scheduled_at = $2`,
       [studentId, start],
     );
-    expect(billed.rows).toEqual([
-      { description: "90-minute lesson", amount_cents: 9000, total_cents: 9000 },
-    ]);
+    expect(booked.rows).toEqual([{ duration_minutes: 90, amount_cents: 2000, bills: 0 }]);
   });
 
   it("turns a payment that arrives after its time was taken into credit, once", async () => {
@@ -765,5 +784,590 @@ describe("Stripe webhook: booking deposits", () => {
 
     expect(await holdExists(holdId)).toBe(true);
     expect(await slotIsFree(start)).toBe(true);
+  });
+});
+
+describe("Stripe webhook: bill payments", () => {
+  type BillSessionType =
+    | "checkout.session.completed"
+    | "checkout.session.expired"
+    | "checkout.session.async_payment_succeeded"
+    | "checkout.session.async_payment_failed";
+
+  async function issuedBill(totalCents: number): Promise<string> {
+    const result = await ownerPool.query(
+      `insert into app_public.bills
+         (payer_id, bill_number, status, billing_period_start, billing_period_end,
+          subtotal_cents, total_cents, issued_at)
+       values ($1, app_public.next_bill_number(), 'issued', current_date, current_date, $2, $2, now())
+       returning id`,
+      [payerId, totalCents],
+    );
+    return result.rows[0].id;
+  }
+
+  /** The event Stripe sends for a bill's session; `paid` is the session's payment_status. */
+  function billEvent(
+    type: BillSessionType,
+    billId: string,
+    options: { intent: string; amountCents: number; paid: boolean; eventId?: string },
+  ): string {
+    return JSON.stringify({
+      id: options.eventId ?? `evt_${randomUUID()}`,
+      type,
+      created: nowSeconds(),
+      data: {
+        object: {
+          id: `cs_${randomUUID()}`,
+          payment_status: options.paid ? "paid" : "unpaid",
+          payment_intent: options.intent,
+          amount_total: options.amountCents,
+          metadata: { bill_id: billId },
+        },
+      },
+    });
+  }
+
+  const receive = async (body: string) => handleApiRequest(signedRequest(body));
+  const intent = () => `pi_${randomUUID()}`;
+
+  async function billStatus(billId: string) {
+    const result = await ownerPool.query(`select status from app_public.bills where id = $1`, [
+      billId,
+    ]);
+    return result.rows[0].status;
+  }
+
+  async function paymentsFor(reference: string) {
+    const result = await ownerPool.query(
+      `select p.id, p.amount_cents, p.method, p.payer_id,
+              coalesce((select sum(amount_cents) from app_public.payment_allocations
+                         where payment_id = p.id), 0)::int as allocated_cents,
+              coalesce((select sum(amount_cents) from app_public.credits
+                         where source_payment_id = p.id), 0)::int as credited_cents
+         from app_public.payments p where p.reference = $1`,
+      [reference],
+    );
+    return result.rows;
+  }
+
+  const paymentEmails = async (billId: string) =>
+    (
+      await ownerPool.query(
+        `select j.payload from graphile_worker._private_jobs j
+           join graphile_worker._private_tasks t on t.id = j.task_id
+          where t.identifier = 'bills__email' and j.payload ->> 'bill_id' = $1
+            and j.payload ->> 'kind' = 'payment_failed'`,
+        [billId],
+      )
+    ).rows.map((row) => row.payload);
+
+  it("records a paid card session as a payment toward its bill", async () => {
+    const billId = await issuedBill(6000);
+    const paymentIntent = intent();
+
+    const response = await receive(
+      billEvent("checkout.session.completed", billId, {
+        intent: paymentIntent,
+        amountCents: 3000,
+        paid: true,
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await paymentsFor(paymentIntent)).toEqual([
+      expect.objectContaining({
+        amount_cents: 3000,
+        method: "card",
+        payer_id: payerId,
+        allocated_cents: 3000,
+        credited_cents: 0,
+      }),
+    ]);
+    expect(await billStatus(billId)).toBe("issued");
+  });
+
+  it("marks the bill paid when the payment covers what was open", async () => {
+    const billId = await issuedBill(4500);
+    const paymentIntent = intent();
+
+    await receive(
+      billEvent("checkout.session.completed", billId, {
+        intent: paymentIntent,
+        amountCents: 4500,
+        paid: true,
+      }),
+    );
+
+    expect(await billStatus(billId)).toBe("paid");
+  });
+
+  it("records a payment once when its event is redelivered or arrives under another event id", async () => {
+    const billId = await issuedBill(6000);
+    const paymentIntent = intent();
+    const first = billEvent("checkout.session.completed", billId, {
+      intent: paymentIntent,
+      amountCents: 3000,
+      paid: true,
+    });
+
+    await receive(first);
+    await receive(first);
+    await receive(
+      billEvent("checkout.session.async_payment_succeeded", billId, {
+        intent: paymentIntent,
+        amountCents: 3000,
+        paid: true,
+      }),
+    );
+
+    expect(await paymentsFor(paymentIntent)).toHaveLength(1);
+  });
+
+  it("records nothing for a bank payment that is still unpaid, then records it when it succeeds", async () => {
+    const billId = await issuedBill(6000);
+    const paymentIntent = intent();
+
+    await receive(
+      billEvent("checkout.session.completed", billId, {
+        intent: paymentIntent,
+        amountCents: 6000,
+        paid: false,
+      }),
+    );
+    expect(await paymentsFor(paymentIntent)).toEqual([]);
+
+    await receive(
+      billEvent("checkout.session.async_payment_succeeded", billId, {
+        intent: paymentIntent,
+        amountCents: 6000,
+        paid: true,
+      }),
+    );
+    expect(await paymentsFor(paymentIntent)).toHaveLength(1);
+    expect(await billStatus(billId)).toBe("paid");
+  });
+
+  it("records nothing and emails the payer when a bank payment fails", async () => {
+    const billId = await issuedBill(6000);
+    const paymentIntent = intent();
+    const failed = billEvent("checkout.session.async_payment_failed", billId, {
+      intent: paymentIntent,
+      amountCents: 6000,
+      paid: false,
+    });
+
+    const response = await receive(failed);
+    await receive(failed);
+
+    expect(response.status).toBe(200);
+    expect(await paymentsFor(paymentIntent)).toEqual([]);
+    expect(await billStatus(billId)).toBe("issued");
+    expect(await paymentEmails(billId)).toEqual([{ bill_id: billId, kind: "payment_failed" }]);
+  });
+
+  it("records nothing when a bill's session expires", async () => {
+    const billId = await issuedBill(6000);
+    const paymentIntent = intent();
+
+    await receive(
+      billEvent("checkout.session.expired", billId, {
+        intent: paymentIntent,
+        amountCents: 3000,
+        paid: false,
+      }),
+    );
+
+    expect(await paymentsFor(paymentIntent)).toEqual([]);
+  });
+
+  it("turns what exceeds the open balance into credit, when the balance shrank before a bank payment settled", async () => {
+    const billId = await issuedBill(6000);
+    // Staff took a manual payment of 5000 while the bank payment was settling.
+    const manual = await ownerPool.query(
+      `insert into app_public.payments (payer_id, payment_number, amount_cents, method)
+       values ($1, app_public.next_payment_number(), 5000, 'cash') returning id`,
+      [payerId],
+    );
+    await ownerPool.query(
+      `insert into app_public.payment_allocations (payment_id, bill_id, amount_cents)
+       values ($1, $2, 5000)`,
+      [manual.rows[0].id, billId],
+    );
+    const paymentIntent = intent();
+
+    const response = await receive(
+      billEvent("checkout.session.async_payment_succeeded", billId, {
+        intent: paymentIntent,
+        amountCents: 3000,
+        paid: true,
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await paymentsFor(paymentIntent)).toEqual([
+      expect.objectContaining({ amount_cents: 3000, allocated_cents: 1000, credited_cents: 2000 }),
+    ]);
+    expect(await billStatus(billId)).toBe("paid");
+  });
+
+  it("turns the whole payment into credit when its bill is no longer issued", async () => {
+    const billId = await issuedBill(6000);
+    await ownerPool.query(
+      `update app_public.bills set status = 'void', voided_at = now() where id = $1`,
+      [billId],
+    );
+    const paymentIntent = intent();
+
+    await receive(
+      billEvent("checkout.session.completed", billId, {
+        intent: paymentIntent,
+        amountCents: 3000,
+        paid: true,
+      }),
+    );
+
+    expect(await paymentsFor(paymentIntent)).toEqual([
+      expect.objectContaining({ amount_cents: 3000, allocated_cents: 0, credited_cents: 3000 }),
+    ]);
+    expect(await billStatus(billId)).toBe("void");
+  });
+});
+
+describe("Stripe webhook: lifetime passes", () => {
+  let buyerId = "";
+
+  beforeAll(async () => {
+    const username = `pass_buyer_${runId}`;
+    const created = await ownerPool.query(
+      `select id from app_private.really_create_user($1::citext, $1, null, true, $2::citext, $3)`,
+      [username, `${username}@test.com`, `${username}123`],
+    );
+    buyerId = created.rows[0].id;
+    await ownerPool.query(`update app_public.users set role = 'student' where id = $1`, [buyerId]);
+  });
+
+  afterAll(async () => {
+    refusedCancellations.clear();
+  });
+
+  /** A live monthly subscription of the buyer, whose id the test asserts the cancellation against. */
+  async function monthlySubscription(): Promise<string> {
+    const id = `sub_${randomUUID()}`;
+    await ownerPool.query(
+      `insert into app_public.subscriptions
+         (payer_id, stripe_customer_id, stripe_subscription_id, status, price_id, plan,
+          current_period_end, stripe_event_created)
+       values ($1, $2, $3, 'active', 'price_test_monthly', 'monthly', now() + interval '30 days', now())`,
+      [buyerId, `cus_${randomUUID()}`, id],
+    );
+    return id;
+  }
+
+  type LifetimeSession = {
+    sessionId?: string;
+    buyer?: string | null;
+    paid?: boolean;
+    intent?: string | null;
+    amountCents?: number | null;
+    mode?: string;
+    type?: "checkout.session.completed" | "checkout.session.async_payment_succeeded";
+    eventId?: string;
+  };
+
+  /** The event Stripe sends for a lifetime pass's session; `paid` is the session's payment_status. */
+  function lifetimeEvent(options: LifetimeSession): string {
+    return JSON.stringify({
+      id: options.eventId ?? `evt_${randomUUID()}`,
+      type: options.type ?? "checkout.session.completed",
+      created: nowSeconds(),
+      data: {
+        object: {
+          id: options.sessionId ?? `cs_${randomUUID()}`,
+          mode: options.mode ?? "payment",
+          payment_status: options.paid === false ? "unpaid" : "paid",
+          payment_intent: options.intent === undefined ? `pi_${randomUUID()}` : options.intent,
+          amount_total: options.amountCents === undefined ? 10000 : options.amountCents,
+          metadata:
+            options.buyer === undefined
+              ? { buyer_id: buyerId }
+              : options.buyer === null
+                ? {}
+                : { buyer_id: options.buyer },
+        },
+      },
+    });
+  }
+
+  function refundEvent(options: {
+    paymentIntent: string;
+    amount: number;
+    amountRefunded: number;
+    eventId?: string;
+  }): string {
+    return JSON.stringify({
+      id: options.eventId ?? `evt_${randomUUID()}`,
+      type: "charge.refunded",
+      created: nowSeconds(),
+      data: {
+        object: {
+          id: `ch_${randomUUID()}`,
+          amount: options.amount,
+          amount_refunded: options.amountRefunded,
+          payment_intent: options.paymentIntent,
+        },
+      },
+    });
+  }
+
+  /**
+   * Waits until `count` backends wait behind the `blocker` backend, directly or through another
+   * waiter, or until `done` says to stop. pg_locks and pg_blocking_pids show every role's waits,
+   * which pg_stat_activity hides from a role that is not the waiter's.
+   */
+  async function waitForWaiters(blocker: number, count: number, done: () => boolean = () => false) {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      if (done()) return;
+      const waiting = await ownerPool.query(
+        `with recursive chain(pid) as (
+           select pid from pg_locks where not granted and $1 = any(pg_blocking_pids(pid))
+           union
+           select l.pid from pg_locks l join chain c on c.pid = any(pg_blocking_pids(l.pid))
+            where not l.granted
+         )
+         select count(*)::int as n from chain`,
+        [blocker],
+      );
+      if (waiting.rows[0].n >= count) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error(`${count} backends did not come to wait behind backend ${blocker}`);
+  }
+
+  async function passRow(sessionId: string) {
+    const result = await ownerPool.query(
+      `select user_id, stripe_payment_intent_id, amount_cents, revoked_at, monthly_ended_at
+         from app_public.lifetime_passes where stripe_checkout_session_id = $1`,
+      [sessionId],
+    );
+    return result.rows[0];
+  }
+
+  it("records a paid session as the buyer's pass once, and asks Stripe to end their monthly subscription", async () => {
+    const subscriptionId = await monthlySubscription();
+    const sessionId = `cs_${randomUUID()}`;
+    const event = lifetimeEvent({ sessionId });
+    expect(cancelCalls).toHaveLength(0);
+
+    expect((await handleApiRequest(signedRequest(event))).status).toBe(200);
+
+    expect(cancelCalls).toEqual([
+      { subscription: subscriptionId, form: { cancel_at_period_end: "true" } },
+    ]);
+    expect(await passRow(sessionId)).toMatchObject({
+      user_id: buyerId,
+      stripe_payment_intent_id: JSON.parse(event).data.object.payment_intent,
+      amount_cents: 10000,
+      revoked_at: null,
+    });
+
+    // A redelivery, and a second event for the same session, change nothing and cancel nothing more.
+    await handleApiRequest(signedRequest(event));
+    await handleApiRequest(signedRequest(lifetimeEvent({ sessionId })));
+    expect(await ownerPool.query(`select count(*)::int as n from app_public.lifetime_passes
+       where stripe_checkout_session_id = $1`, [sessionId])).toMatchObject({
+      rows: [{ n: 1 }],
+    });
+    expect(cancelCalls).toHaveLength(1);
+  });
+
+  it("records nothing for a session that has not paid, and cancels nothing", async () => {
+    const sessionId = `cs_${randomUUID()}`;
+    await monthlySubscription();
+
+    const response = await handleApiRequest(
+      signedRequest(lifetimeEvent({ sessionId, paid: false })),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await passRow(sessionId)).toBeUndefined();
+    expect(cancelCalls).toHaveLength(1);
+  });
+
+  it("keeps a paid pass when Stripe refuses the cancellation, and retries the cancellation on redelivery", async () => {
+    const sessionId = `cs_${randomUUID()}`;
+    const subscriptionId = await monthlySubscription();
+    const eventId = `evt_${randomUUID()}`;
+    const event = lifetimeEvent({ sessionId, eventId });
+    refusedCancellations.add(subscriptionId);
+
+    const response = await handleApiRequest(signedRequest(event));
+    refusedCancellations.delete(subscriptionId);
+    const callsBefore = cancelCalls.length;
+
+    // The delivery fails so Stripe retries it, but the buyer already holds what they paid for.
+    expect(response.status).toBe(502);
+    expect(await recordedEvent(eventId)).toBeUndefined();
+    expect(await passRow(sessionId)).toMatchObject({ revoked_at: null, monthly_ended_at: null });
+
+    expect((await handleApiRequest(signedRequest(event))).status).toBe(200);
+    // The buyer's earlier test subscriptions are live too, so each of them is asked as well.
+    expect(cancelCalls.slice(callsBefore)).toContainEqual({
+      subscription: subscriptionId,
+      form: { cancel_at_period_end: "true" },
+    });
+    expect(await passRow(sessionId)).toMatchObject({ monthly_ended_at: expect.any(Date) });
+  });
+
+  it("asks Stripe about every monthly subscription when it refuses one, and records none ended", async () => {
+    const refusedId = await monthlySubscription();
+    const acceptedId = await monthlySubscription();
+    const sessionId = `cs_${randomUUID()}`;
+    const callsBefore = cancelCalls.length;
+    refusedCancellations.add(refusedId);
+
+    const response = await handleApiRequest(signedRequest(lifetimeEvent({ sessionId })));
+    refusedCancellations.delete(refusedId);
+
+    expect(response.status).toBe(502);
+    const asked = cancelCalls.slice(callsBefore).map((c) => c.subscription);
+    expect(asked).toContain(refusedId);
+    expect(asked).toContain(acceptedId);
+    expect(await passRow(sessionId)).toMatchObject({ revoked_at: null, monthly_ended_at: null });
+  });
+
+  it("records no pass for a session that does not say it is a payment", async () => {
+    const sessionId = `cs_${randomUUID()}`;
+    const body = JSON.parse(lifetimeEvent({ sessionId }));
+    delete body.data.object.mode;
+
+    expect((await handleApiRequest(signedRequest(JSON.stringify(body)))).status).toBe(200);
+    expect(await passRow(sessionId)).toBeUndefined();
+  });
+
+  it("revokes a pass whose full refund arrived before its payment, and keeps it revoked on replay", async () => {
+    const sessionId = `cs_${randomUUID()}`;
+    const intent = `pi_${randomUUID()}`;
+    const subscriptionId = await monthlySubscription();
+    const callsBefore = cancelCalls.length;
+    const refund = refundEvent({ paymentIntent: intent, amount: 10000, amountRefunded: 10000 });
+
+    await handleApiRequest(signedRequest(refund));
+    expect((await handleApiRequest(signedRequest(lifetimeEvent({ sessionId, intent })))).status).toBe(
+      200,
+    );
+    const revokedAt = (await passRow(sessionId)).revoked_at;
+    expect(revokedAt).toEqual(expect.any(Date));
+
+    // The same refund again, and a second refund event for the payment, leave the timestamp alone.
+    await handleApiRequest(signedRequest(refund));
+    await handleApiRequest(
+      signedRequest(refundEvent({ paymentIntent: intent, amount: 10000, amountRefunded: 10000 })),
+    );
+    expect((await passRow(sessionId)).revoked_at).toEqual(revokedAt);
+    // A refunded pass does not end the buyer's monthly subscription.
+    expect(cancelCalls.slice(callsBefore).map((c) => c.subscription)).not.toContain(subscriptionId);
+  });
+
+  it("revokes a pass whose full refund is delivered while the pass is being recorded", async () => {
+    const sessionId = `cs_${randomUUID()}`;
+    const intent = `pi_${randomUUID()}`;
+    // A second connection holds an uncommitted row for the session, so the completion's insert
+    // waits on it mid-transaction, the moment an overlapping refund would miss the pass.
+    const blocker = await ownerPool.connect();
+    try {
+      const blockerPid: number = (await blocker.query("select pg_backend_pid() as pid")).rows[0].pid;
+      await blocker.query("begin");
+      await blocker.query(
+        `insert into app_public.lifetime_passes
+           (user_id, stripe_checkout_session_id, stripe_payment_intent_id, amount_cents)
+         values ($1, $2, $3, 10000)`,
+        [buyerId, sessionId, intent],
+      );
+      const completion = handleApiRequest(signedRequest(lifetimeEvent({ sessionId, intent })));
+      await waitForWaiters(blockerPid, 1);
+      let refundSettled = false;
+      const refund = handleApiRequest(
+        signedRequest(refundEvent({ paymentIntent: intent, amount: 10000, amountRefunded: 10000 })),
+      ).finally(() => {
+        refundSettled = true;
+      });
+      // The refund either finishes while the completion waits, or waits on the completion itself.
+      await waitForWaiters(blockerPid, 2, () => refundSettled);
+      await blocker.query("rollback");
+
+      expect((await completion).status).toBe(200);
+      expect((await refund).status).toBe(200);
+    } finally {
+      blocker.release();
+    }
+    expect(await passRow(sessionId)).toMatchObject({ revoked_at: expect.any(Date) });
+  });
+
+  it("takes a pass back when its payment is refunded in full, and keeps it on a partial refund", async () => {
+    const partialSession = `cs_${randomUUID()}`;
+    const fullSession = `cs_${randomUUID()}`;
+    const partialIntent = `pi_${randomUUID()}`;
+    const fullIntent = `pi_${randomUUID()}`;
+    await handleApiRequest(
+      signedRequest(lifetimeEvent({ sessionId: partialSession, intent: partialIntent })),
+    );
+    await handleApiRequest(
+      signedRequest(lifetimeEvent({ sessionId: fullSession, intent: fullIntent })),
+    );
+    expect(await passRow(partialSession)).toMatchObject({ revoked_at: null });
+
+    const partial = await handleApiRequest(
+      signedRequest(refundEvent({ paymentIntent: partialIntent, amount: 10000, amountRefunded: 4000 })),
+    );
+    expect(partial.status).toBe(200);
+    expect(await passRow(partialSession)).toMatchObject({ revoked_at: null });
+
+    const full = await handleApiRequest(
+      signedRequest(refundEvent({ paymentIntent: fullIntent, amount: 10000, amountRefunded: 10000 })),
+    );
+    expect(full.status).toBe(200);
+    expect(await passRow(fullSession)).toMatchObject({ revoked_at: expect.any(Date) });
+
+    // A second full refund event for the payment changes nothing on a pass that is already revoked.
+    await handleApiRequest(
+      signedRequest(refundEvent({ paymentIntent: fullIntent, amount: 10000, amountRefunded: 10000 })),
+    );
+    expect(await ownerPool.query(`select count(*)::int as n from app_public.lifetime_passes
+       where stripe_payment_intent_id = $1 and revoked_at is not null`, [fullIntent])).toMatchObject({
+      rows: [{ n: 1 }],
+    });
+  });
+
+  it("answers 200 for a full refund that names no recorded pass, and records the event", async () => {
+    const eventId = `evt_${randomUUID()}`;
+
+    const response = await handleApiRequest(
+      signedRequest(
+        refundEvent({ paymentIntent: `pi_${randomUUID()}`, amount: 10000, amountRefunded: 10000, eventId }),
+      ),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await recordedEvent(eventId)).toEqual({ type: "charge.refunded" });
+  });
+
+  it("records a lifetime session that finished paying later, and only then, once", async () => {
+    const sessionId = `cs_${randomUUID()}`;
+    const intent = `pi_${randomUUID()}`;
+
+    // The completion arrives unpaid (a bank payment still settling): no access yet.
+    expect(
+      (await handleApiRequest(signedRequest(lifetimeEvent({ sessionId, intent, paid: false })))).status,
+    ).toBe(200);
+    expect(await passRow(sessionId)).toBeUndefined();
+
+    const settled = lifetimeEvent({ sessionId, intent, type: "checkout.session.async_payment_succeeded" });
+    expect((await handleApiRequest(signedRequest(settled))).status).toBe(200);
+    expect(await passRow(sessionId)).toMatchObject({ revoked_at: null });
+
+    await handleApiRequest(signedRequest(settled));
+    expect(await ownerPool.query(`select count(*)::int as n from app_public.lifetime_passes
+       where stripe_checkout_session_id = $1`, [sessionId])).toMatchObject({ rows: [{ n: 1 }] });
   });
 });

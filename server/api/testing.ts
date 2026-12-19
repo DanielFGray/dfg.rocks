@@ -13,6 +13,8 @@ import { ContactMethod } from "../../shared/contactOptions.js";
 import { SubscriptionPlan } from "../../shared/api/subscriptions.js";
 import { Testing } from "../services/testing.js";
 import { StripeWebhook } from "../services/stripeWebhook.js";
+import { HomeAddresses } from "../services/homeAddresses.js";
+import { MileageSettings } from "../../shared/api/homeAddresses.js";
 import {
   BillingModel,
   BooleanFromString,
@@ -116,6 +118,11 @@ const TestingSeedCreditQuery = S.Struct({
   amount_cents: S.FiniteFromString,
 });
 
+const TestingPayBillQuery = S.Struct({
+  username: S.String,
+  amount_cents: S.FiniteFromString,
+});
+
 const TestingSeedInvitationQuery = S.Struct({
   email: S.String,
   family_slug: S.optional(S.String),
@@ -124,6 +131,10 @@ const TestingSeedInvitationQuery = S.Struct({
 });
 
 const TestingSeedDeleteAccountQuery = S.Struct({
+  username: S.String,
+});
+
+const TestingMagicLinkQuery = S.Struct({
   username: S.String,
 });
 
@@ -211,6 +222,11 @@ export const testingGroup = HttpApiGroup.make("testing")
     }),
   )
   .add(
+    HttpApiEndpoint.post("seedMileageSettings", "/testing/seed-mileage-settings", {
+      payload: MileageSettings,
+    }),
+  )
+  .add(
     HttpApiEndpoint.get("seedCredit", "/testing/seed-credit", {
       query: TestingSeedCreditQuery,
     }),
@@ -223,6 +239,11 @@ export const testingGroup = HttpApiGroup.make("testing")
   .add(
     HttpApiEndpoint.get("seedDeleteAccount", "/testing/seed-delete-account", {
       query: TestingSeedDeleteAccountQuery,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("magicLink", "/testing/magic-link", {
+      query: TestingMagicLinkQuery,
     }),
   )
   .add(
@@ -248,6 +269,16 @@ export const testingGroup = HttpApiGroup.make("testing")
   .add(HttpApiEndpoint.get("connectCalendar", "/testing/connect-calendar", {}))
   .add(
     HttpApiEndpoint.get("payBookingDeposit", "/testing/pay-booking-deposit", {
+      query: S.Struct({ username: S.String }),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("payBill", "/testing/pay-bill", {
+      query: TestingPayBillQuery,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("payLifetimePass", "/testing/pay-lifetime-pass", {
       query: S.Struct({ username: S.String }),
     }),
   )
@@ -435,6 +466,15 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
       }, dieUnexpected),
     )
     .handle(
+      "magicLink",
+      Effect.fnUntraced(function* ({ query }) {
+        const token = yield* Testing.use((testingService) =>
+          testingService.seedMagicLink(query.username),
+        );
+        return HttpServerResponse.redirect(`/magic-login?token=${token}`);
+      }, dieUnexpected),
+    )
+    .handle(
       "invitationLink",
       Effect.fnUntraced(function* ({ query }) {
         const link = yield* Testing.use((testingService) =>
@@ -498,11 +538,41 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
       }, dieUnexpected),
     )
     .handle(
+      "payBill",
+      Effect.fnUntraced(function* ({ query }) {
+        // Through the real webhook, as Stripe would deliver the paid Checkout Session.
+        const event = yield* Testing.use((testingService) =>
+          testingService.paidBillEvent(query.username, query.amount_cents),
+        );
+        yield* StripeWebhook.use((webhook) => webhook.receive(event.body, event.signature));
+        return HttpServerResponse.jsonUnsafe({ success: true });
+      }, dieUnexpected),
+    )
+    .handle(
+      "payLifetimePass",
+      Effect.fnUntraced(function* ({ query }) {
+        // Through the real webhook, as Stripe would deliver the paid Checkout Session.
+        const event = yield* Testing.use((testingService) =>
+          testingService.paidPassEvent(query.username),
+        );
+        yield* StripeWebhook.use((webhook) => webhook.receive(event.body, event.signature));
+        return HttpServerResponse.jsonUnsafe({ success: true });
+      }, dieUnexpected),
+    )
+    .handle(
       "seedBill",
       Effect.fnUntraced(function* ({ query }) {
         yield* Testing.use((testingService) =>
           testingService.seedBill({ username: query.username, totalCents: query.total_cents }),
         );
+        return HttpServerResponse.jsonUnsafe({ success: true });
+      }, dieUnexpected),
+    )
+    .handle(
+      "seedMileageSettings",
+      Effect.fnUntraced(function* ({ payload }) {
+        // As the admin settings page saves them, so a new home base queues every address's miles.
+        yield* HomeAddresses.use((homeAddresses) => homeAddresses.saveSettings(payload));
         return HttpServerResponse.jsonUnsafe({ success: true });
       }, dieUnexpected),
     )

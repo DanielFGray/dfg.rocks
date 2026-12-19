@@ -1,4 +1,5 @@
 import { it, expect, describe, beforeAll, afterAll } from "vitest";
+import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { insertSubscription } from "./subscriptionRow.js";
 
@@ -277,6 +278,7 @@ describe("access policy for signed-in accounts", () => {
     expect(executable.rows.map((r) => r.fn)).toEqual([
       "app_public.accept_invitation_to_family(uuid,text)",
       "app_public.add_my_child(text,jsonb)",
+      "app_public.bill_completed_lesson(uuid)",
       "app_public.book_hold_with_credit(uuid)",
       "app_public.booked_times(timestamp with time zone,timestamp with time zone)",
       "app_public.booking_slot_is_free(timestamp with time zone,integer,uuid)",
@@ -289,7 +291,6 @@ describe("access policy for signed-in accounts", () => {
       "app_public.course_exists(uuid)",
       "app_public.create_child(uuid,text)",
       "app_public.create_family(citext,text)",
-      "app_public.create_single_booking_obligation(uuid)",
       "app_public.current_effective_user_id()",
       "app_public.current_user_family_member_ids()",
       "app_public.current_user_id()",
@@ -302,6 +303,7 @@ describe("access policy for signed-in accounts", () => {
       "app_public.family_payers(uuid)",
       "app_public.finish_onboarding()",
       "app_public.forgot_password(citext)",
+      "app_public.home_visit_mileage_cents(uuid)",
       "app_public.invite_account(text,citext,app_public.user_role,uuid,text)",
       "app_public.invite_to_family(uuid,citext,citext,text)",
       "app_public.is_acting_for_family_student(uuid)",
@@ -435,6 +437,17 @@ describe("access policy for signed-in accounts", () => {
       reader.scheduledLearner = scheduledFamily.learner;
       reader.siblingOfScheduled = scheduledFamily.sibling;
 
+      // The lifetime pass covers its buyer only: the buyer reads every course, a revoked pass
+      // reads nothing, and a member of the buyer's family reads nothing through it.
+      reader.pass = await createUser("acc_pass", "student");
+      await lifetimePass(reader.pass, false);
+      reader.revokedPass = await createUser("acc_revoked_pass", "student");
+      await lifetimePass(reader.revokedPass, true);
+      const passFamily = await family("acc_pass_fam");
+      await lifetimePass(passFamily.learner, false);
+      reader.passHolder = passFamily.learner;
+      reader.passFamilyMember = passFamily.sibling;
+
       reader.admin = ids.admin;
 
       for (const userId of Object.values(reader)) {
@@ -462,6 +475,29 @@ describe("access policy for signed-in accounts", () => {
 
     it("a self-paying student with a past_due subscription keeps access", async () => {
       expect(await reachOf(reader.selfPastDue)).toEqual(FULL);
+    });
+
+    it("a lifetime pass buyer reaches every course, and a revoked pass grants nothing", async () => {
+      expect(await reachOf(reader.pass)).toEqual(FULL);
+      expect(await reachOf(reader.revokedPass)).toEqual(NONE);
+    });
+
+    it("a lifetime pass covers its buyer only: a member of the buyer's family reaches nothing", async () => {
+      expect(await reachOf(reader.passHolder)).toEqual(FULL);
+      expect(await reachOf(reader.passFamilyMember)).toEqual(NONE);
+    });
+
+    it("a buyer's pass is reported only to staff and to members of the buyer's family", async () => {
+      const probe = (sessionId: string, readerId: string) =>
+        asVisitor(sessionId, async (c) => {
+          const r = await c.query<{ ok: boolean }>(
+            `select app_public.can_read_course($1, $2) as ok`,
+            [courseId, readerId],
+          );
+          return r.rows[0].ok;
+        });
+      expect(await probe(sessionOf.get(reader.pass)!, reader.pass)).toBe(true);
+      expect(await probe(sessions.stranger, reader.pass)).toBe(false);
     });
 
     it("a stranger reaches no course content", async () => {
@@ -594,6 +630,16 @@ describe("access policy for signed-in accounts", () => {
         status,
         periodEndInDays,
       });
+    }
+
+    /** A lifetime pass the buyer bought, optionally revoked by the full refund that took it back. */
+    async function lifetimePass(userId: string, revoked: boolean) {
+      await owner(
+        `insert into app_public.lifetime_passes
+           (user_id, stripe_checkout_session_id, amount_cents, revoked_at)
+         values ($1, $2, 10000, $3)`,
+        [userId, `cs_${randomUUID()}`, revoked ? new Date() : null],
+      );
     }
   });
 

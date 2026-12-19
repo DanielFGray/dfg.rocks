@@ -55,6 +55,12 @@ type TestingApi = {
   }): Promise<void>;
   /** An issued bill the user owes. */
   seedBill(data: { username: string; total_cents: number }): Promise<void>;
+  /** The admin mileage settings, saved as the settings page saves them. */
+  seedMileageSettings(data: {
+    home_base_address: string;
+    free_radius_miles: number;
+    rate_per_mile_cents: number;
+  }): Promise<void>;
   /** Account credit for a payer who pays their own bills. */
   seedCredit(data: { username: string; amount_cents: number }): Promise<void>;
   seedSubscription(data: {
@@ -71,6 +77,8 @@ type TestingApi = {
     expires_at?: string;
   }): Promise<string>;
   seedDeleteAccountLink(data: { username: string }): Promise<string>;
+  /** The magic link a login page would email this user: a /magic-login URL with a live token. */
+  magicLink(username: string): Promise<string>;
   /** The login link in the account invitation emailed to this address. */
   invitationLink(email: string): Promise<string>;
   /** Moves the account invitation to this address past its expiry. */
@@ -86,6 +94,10 @@ type TestingApi = {
   connectCalendar(): Promise<void>;
   /** Sends the webhook a paid Checkout event for this account's newest booking hold. */
   payBookingDeposit(username: string): Promise<void>;
+  /** Sends the webhook a paid Checkout event for the Checkout Session of this account's newest bill. */
+  payBill(username: string, amount_cents: number): Promise<void>;
+  /** Delivers the paid Checkout Session event that records the buyer's lifetime pass. */
+  payLifetimePass(username: string): Promise<void>;
   seedRate(data: {
     username: string;
     location_type: string;
@@ -311,6 +323,13 @@ export const test = base.extend<{
         await get("seed-family", data);
       },
 
+      async seedMileageSettings(data) {
+        const res = await page.request.post(`${api_url}/api/testing/seed-mileage-settings`, {
+          data,
+        });
+        expect(res.ok(), `testing/seed-mileage-settings failed: ${await res.text()}`).toBe(true);
+      },
+
       async seedCredit(data) {
         await get("seed-credit", { ...data, amount_cents: data.amount_cents.toString() });
       },
@@ -353,6 +372,11 @@ export const test = base.extend<{
         return redirectUrl(res);
       },
 
+      async magicLink(username) {
+        const res = await get("magic-link", { username });
+        return redirectUrl(res);
+      },
+
       async invitationLink(email) {
         const res = await get("invitation-link", { email });
         return redirectUrl(res);
@@ -375,6 +399,14 @@ export const test = base.extend<{
 
       async payBookingDeposit(username) {
         await get("pay-booking-deposit", { username });
+      },
+
+      async payBill(username, amount_cents) {
+        await get("pay-bill", { username, amount_cents: amount_cents.toString() });
+      },
+
+      async payLifetimePass(username) {
+        await get("pay-lifetime-pass", { username });
       },
 
       async seedRate(data) {

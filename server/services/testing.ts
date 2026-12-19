@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import fs from "fs/promises";
 import { Clock, Config, Effect, Option, Context, Layer, Redacted, Schema } from "effect";
-import { sql } from "kysely";
+import { sql, type Kysely, type NotNull } from "kysely";
 import type {
   BillingModel,
   ContentVisibility,
@@ -9,6 +9,8 @@ import type {
   LocationType,
 } from "../../shared/schemas.js";
 import { CalendarFake } from "./googleCalendarFake.js";
+import { checkoutSessionMetadata, checkoutSessionWith } from "./stripeFake.js";
+import { planPrices } from "../../shared/pricing.js";
 import type { ContactMethod } from "../../shared/contactOptions.js";
 import type { SubscriptionPlan } from "../../shared/api/subscriptions.js";
 import { extractNotationTracksFromBytes, resolveAssignedTrackIndex } from "./notationService.js";
@@ -21,6 +23,8 @@ import type { DB } from "../../generated/db.js";
 /** This file's owner queries; the seeding API runs outside any request transaction. */
 
 const IdColumns = Schema.Struct({ id: Schema.String });
+// A hold the app opened a Checkout Session for.
+const CheckoutHoldRow = Schema.Struct({ id: Schema.String, checkout_session_id: Schema.String });
 
 /** The settings a connected calendar holds, with a token the fake accepts. */
 const fakeCalendarSettings = [
@@ -236,11 +240,16 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
        */
       paidDepositEvent: Effect.fnUntraced(function* (username: string) {
         const payer = yield* queries.userIdByUsername(username);
-        const hold = yield* owner.one(IdColumns, (k) =>
+        // Only a hold with a Checkout Session can be paid. The event repeats the metadata the app
+        // gave that session, as Stripe does, so a session opened without the hold's id confirms
+        // nothing.
+        const hold = yield* owner.one(CheckoutHoldRow, (k) =>
           k
             .selectFrom("app_public.booking_holds")
-            .select("id")
+            .select(["id", "checkout_session_id"])
             .where("booked_by", "=", payer.id)
+            .where("checkout_session_id", "is not", null)
+            .$narrowType<{ checkout_session_id: NotNull }>()
             .orderBy("created_at", "desc")
             .limit(1),
         );
@@ -250,10 +259,91 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
           type: "checkout.session.completed",
           data: {
             object: {
-              id: `cs_test_${hold.id}`,
+              id: hold.checkout_session_id,
               payment_status: "paid",
               payment_intent: `pi_test_${hold.id}`,
-              metadata: { booking_hold_id: hold.id },
+              metadata: checkoutSessionMetadata(hold.checkout_session_id),
+            },
+          },
+        });
+        const timestamp = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+        const signature = crypto
+          .createHmac("sha256", Redacted.value(secret))
+          .update(`${timestamp}.${body}`)
+          .digest("hex");
+        return {
+          body: new TextEncoder().encode(body),
+          signature: `t=${timestamp},v1=${signature}`,
+        };
+      }),
+
+      /**
+       * The signed Stripe event that records the lifetime pass for the account's newest Checkout
+       * Session opened with buyer_id metadata, for the caller to pass to the webhook.
+       */
+      paidPassEvent: Effect.fnUntraced(function* (username: string) {
+        const buyer = yield* queries.userIdByUsername(username);
+        const opened = checkoutSessionWith("buyer_id", buyer.id);
+        if (opened === undefined) {
+          return yield* Effect.die(new Error(`${username} has no lifetime Checkout Session`));
+        }
+        const secret = yield* Config.Redacted("STRIPE_WEBHOOK_SECRET");
+        const body = JSON.stringify({
+          id: `evt_test_${crypto.randomUUID()}`,
+          type: "checkout.session.completed",
+          data: {
+            object: {
+              id: opened,
+              mode: "payment",
+              payment_status: "paid",
+              payment_intent: `pi_test_${crypto.randomUUID()}`,
+              amount_total: planPrices.lifetime.amountCents,
+              metadata: checkoutSessionMetadata(opened),
+            },
+          },
+        });
+        const timestamp = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+        const signature = crypto
+          .createHmac("sha256", Redacted.value(secret))
+          .update(`${timestamp}.${body}`)
+          .digest("hex");
+        return {
+          body: new TextEncoder().encode(body),
+          signature: `t=${timestamp},v1=${signature}`,
+        };
+      }),
+
+      /**
+       * The signed Stripe event that a paid bill payment sends for the account's newest bill whose
+       * Checkout Session the fake opened, for the caller to pass to the webhook.
+       */
+      paidBillEvent: Effect.fnUntraced(function* (username: string, amountCents: number) {
+        const payer = yield* queries.userIdByUsername(username);
+        const bills = yield* owner.all(Schema.Struct({ id: Schema.String }), (k) =>
+          k
+            .selectFrom("app_public.bills")
+            .select("id")
+            .where("payer_id", "=", payer.id)
+            .orderBy("created_at", "desc"),
+        );
+        const opened = bills.flatMap((bill) => {
+          const session = checkoutSessionWith("bill_id", bill.id);
+          return session === undefined ? [] : [{ session }];
+        })[0];
+        if (opened === undefined) {
+          return yield* Effect.die(new Error(`${username} has no bill with a Checkout Session`));
+        }
+        const secret = yield* Config.Redacted("STRIPE_WEBHOOK_SECRET");
+        const body = JSON.stringify({
+          id: `evt_test_${crypto.randomUUID()}`,
+          type: "checkout.session.completed",
+          data: {
+            object: {
+              id: opened.session,
+              payment_status: "paid",
+              payment_intent: `pi_test_${crypto.randomUUID()}`,
+              amount_total: amountCents,
+              metadata: checkoutSessionMetadata(opened.session),
             },
           },
         });
@@ -413,13 +503,20 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
               k.deleteFrom("app_public.refunds").where("payment_id", "in", payments),
             );
           }
-          for (const table of [
-            "app_public.credits",
-            "app_public.payments",
-            "app_public.bills",
-          ] as const) {
-            yield* owner.exec((k) => k.deleteFrom(table).where("payer_id", "in", testUserIds));
-          }
+          // A trigger refuses to delete a payment, so it is lifted while the test payers' go, and
+          // put back whether or not the deletes succeed.
+          const alterTrigger = (action: "disable" | "enable") => (k: Kysely<DB>) => ({
+            compile: () =>
+              sql`alter table app_public.payments ${sql.raw(action)} trigger _billing_payments_immutable`.compile(
+                k,
+              ),
+          });
+          yield* owner.exec(alterTrigger("disable"));
+          yield* Effect.forEach(
+            ["app_public.credits", "app_public.payments", "app_public.bills"] as const,
+            (table) => owner.exec((k) => k.deleteFrom(table).where("payer_id", "in", testUserIds)),
+            { discard: true },
+          ).pipe(Effect.ensuring(owner.exec(alterTrigger("enable")).pipe(Effect.orDie)));
         }
         yield* owner.exec((k) =>
           k.deleteFrom("app_public.users").where("username", "like", "test_%"),
@@ -736,6 +833,22 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
             .set({
               delete_account_token: token,
               delete_account_token_generated: new Date(),
+            })
+            .where("user_id", "=", user.id),
+        );
+        return token;
+      }),
+
+      /** Makes a 15-minute magic link token for the user, as the login page's request would. */
+      seedMagicLink: Effect.fnUntraced(function* (username: string) {
+        const user = yield* queries.userIdByUsername(username);
+        const token = crypto.randomBytes(16).toString("hex");
+        yield* owner.exec((k) =>
+          k
+            .updateTable("app_private.user_secrets")
+            .set({
+              magic_link_token: token,
+              magic_link_token_expires_at: sql<Date>`now() + interval '15 minutes'`,
             })
             .where("user_id", "=", user.id),
         );

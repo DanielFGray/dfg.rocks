@@ -14,6 +14,27 @@ test.describe("settings page", () => {
     await expect(page.getByText("Verified")).toBeVisible();
   });
 
+  test("message email and push start on, and turning email off leaves push on past a reload", async ({
+    page,
+    testing,
+  }) => {
+    await testing.login({ username: "test_notices", email: "notices@test.local" });
+    await loginViaUi(page, "test_notices", "testpassword123");
+    await page.getByTestId("nav-settings").click();
+
+    const messageEmail = page.getByTestId("notice-message-email");
+    const messagePush = page.getByTestId("notice-message-push");
+    await expect(messageEmail).toHaveAttribute("data-selected", "true");
+    await expect(messagePush).toHaveAttribute("data-selected", "true");
+    await messageEmail.click();
+    await expect(messageEmail).not.toHaveAttribute("data-selected");
+
+    await page.reload();
+    await expect(page.getByTestId("notice-message-email")).toBeVisible();
+    await expect(page.getByTestId("notice-message-email")).not.toHaveAttribute("data-selected");
+    await expect(page.getByTestId("notice-message-push")).toHaveAttribute("data-selected", "true");
+  });
+
   test("primary email has no Remove button", async ({ page, testing }) => {
     await testing.login({
       username: "test_no_remove",

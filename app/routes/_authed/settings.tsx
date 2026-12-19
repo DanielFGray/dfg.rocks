@@ -7,6 +7,7 @@ import { AdminSection } from "../../components/settings/AdminSection.js";
 import { HomeAddressCard } from "../../components/students/HomeAddressCard.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
 import { EmailSection } from "../../components/settings/EmailSection.js";
+import { NoticesSection } from "../../components/settings/NoticesSection.js";
 import { DeleteAccountSection } from "../../components/settings/DeleteAccountSection.js";
 import { SubscriptionSettings } from "../../components/subscriptions/SubscriptionSettings.js";
 import { TestimonialEditor } from "../../components/testimonials/TestimonialEditor.js";
@@ -17,6 +18,7 @@ import { GoogleCalendar } from "../../../server/services/googleCalendar.js";
 import { TestimonialReminder } from "../../../server/services/testimonialReminder.js";
 import { serializeUserEmail, serializeTestimonial } from "../../../shared/responseMappers.js";
 import { Sessions } from "../../../server/services/sessions.js";
+import { userCan } from "../../lib/capabilities.js";
 
 const getSettingsPageData = createServerFn({ method: "GET" }).handler(() =>
   runServerEffect(
@@ -27,7 +29,7 @@ const getSettingsPageData = createServerFn({ method: "GET" }).handler(() =>
       return yield* Effect.gen(function* () {
         const emailsEffect = Account.use((accountService) => accountService.myEmails());
 
-        if (session.user.role !== "admin") {
+        if (!userCan(session.user, "administer")) {
           const [emails, testimonial] = yield* Effect.all([
             emailsEffect,
             Testimonials.use((testimonialService) =>
@@ -122,6 +124,8 @@ function SettingsPage() {
       )}
 
       {user?.role === "student" ? <HomeAddressCard studentId={user.id} isStaff={false} /> : null}
+
+      <NoticesSection />
 
       <EmailSection emails={emails} onRefresh={() => router.invalidate()} />
 

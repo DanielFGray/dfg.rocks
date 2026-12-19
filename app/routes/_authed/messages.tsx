@@ -3,20 +3,20 @@ import { useMove, useSeparator, mergeProps } from "react-aria";
 import { Effect } from "effect";
 import { withAuthContext } from "../../../server/visitor.js";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { api } from "../../lib/api.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
+import { userCan } from "../../lib/capabilities.js";
 import { Button } from "../../components/ui/Button.js";
 import { EmptyState } from "../../components/ui/EmptyState.js";
-import { groupByPartner } from "../../components/messages/helpers.js";
+import { conversationView, groupByMember } from "../../components/messages/helpers.js";
 import { MessageThread } from "../../components/messages/MessageThread.js";
 import { ConversationList } from "../../components/messages/ConversationList.js";
 import { runServerEffect } from "../../lib/serverEffect.js";
 import { Messages } from "../../../server/services/messages.js";
-import { People } from "../../../server/services/people.js";
-import { serializeMessage, normalizeStudents } from "../../../shared/responseMappers.js";
+import { serializeMessage } from "../../../shared/responseMappers.js";
 import { Sessions, resolveEffectiveStudent } from "../../../server/services/sessions.js";
 
 const getMessagesPageData = createServerFn({ method: "GET" }).handler(() =>
@@ -38,18 +38,14 @@ const getMessagesPageData = createServerFn({ method: "GET" }).handler(() =>
           },
           filterStudentId,
         );
-        const serializedMessages: ReturnType<typeof serializeMessage>[] =
-          messages.map(serializeMessage);
-
-        let students: ReturnType<typeof normalizeStudents> | null = null;
-        if (session.user.role === "admin") {
-          const peopleSvc = yield* People;
-          students = normalizeStudents(yield* peopleSvc.listPeople("student"));
-        }
+        const participantIds = new Set(messages.flatMap((m) => [m.sender_id, m.recipient_id]));
+        const participants = yield* messageService.participants([...participantIds]);
 
         return {
-          messages: serializedMessages,
-          students,
+          messages: messages.map(serializeMessage),
+          participants,
+          /** The member whose conversation a viewer outside staff reads and writes in. */
+          ownMemberId: effective.studentId,
         };
       }).pipe(withAuthContext(session.session.id));
     }),
@@ -124,36 +120,39 @@ function ResizableSidebar({
 
 function MessagesPage() {
   const router = useRouter();
-  const { user, isAdmin } = useAuth();
+  const queryClient = useQueryClient();
+  const { user, can, effectiveUserId } = useAuth();
+  // Staff read every member's conversation; a member reads and writes only their own.
+  const staffInbox = can("messageStudents");
+  const writesToStaff = can("messageStaff");
   const [sidebarWidth, setSidebarWidth] = useState(288);
-  const { messages: allMessages, students } = Route.useLoaderData();
+  const { messages: allMessages, participants, ownMemberId } = Route.useLoaderData();
 
-  const nameMap = new Map<string, string>();
-  if (isAdmin && students) {
-    students.forEach((s: { id: string; name: string }) => {
-      nameMap.set(s.id, s.name);
-    });
-  }
-
-  const getName = (partnerId: string): string => {
-    if (isAdmin) return nameMap.get(partnerId) ?? "Unknown Student";
-    return "Teacher";
+  const people = new Map(participants.map((p) => [p.id, p]));
+  const isStaff = (id: string) => userCan(people.get(id), "messageStudents");
+  const getName = (memberId: string): string => {
+    const person = people.get(memberId);
+    return person ? (person.name ?? person.username) : "Unknown member";
   };
 
-  if (!user) return null;
+  if (!user || !effectiveUserId) return null;
 
-  const conversations = groupByPartner(allMessages, user.id);
-  const partnerIds = Array.from(conversations.keys());
+  const allConversations = groupByMember(allMessages, isStaff);
+  const ownThread = writesToStaff ? allConversations.get(ownMemberId) : undefined;
+  const conversations = staffInbox
+    ? allConversations
+    : new Map(ownThread ? [[ownMemberId, ownThread]] : []);
+  const memberIds = Array.from(conversations.keys());
 
-  const [selectedPartner, setSelectedPartner] = useState<string | null>(null);
+  const [selectedMember, setSelectedMember] = useState<string | null>(null);
   const [composeText, setComposeText] = useState("");
 
   // Auto-select first conversation if none selected
-  const activePartner =
-    selectedPartner && conversations.has(selectedPartner)
-      ? selectedPartner
-      : partnerIds.length > 0
-        ? partnerIds[0]!
+  const activeMember =
+    selectedMember && conversations.has(selectedMember)
+      ? selectedMember
+      : memberIds.length > 0
+        ? memberIds[0]!
         : null;
 
   // ---- Mutations ----
@@ -175,12 +174,14 @@ function MessagesPage() {
       ),
     onSettled: () => {
       void router.invalidate();
+      // The nav's unread count is a query of its own, and marking a message read changes it.
+      void queryClient.invalidateQueries({ queryKey: ["messages"] });
     },
   });
 
   // ---- No conversations: empty or compose ----
   if (conversations.size === 0) {
-    if (isAdmin) {
+    if (!writesToStaff) {
       return (
         <main data-testid="messages" className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 md:px-8">
           <h1 className="mb-8 text-3xl font-bold tracking-tight">Messages</h1>
@@ -189,7 +190,7 @@ function MessagesPage() {
       );
     }
 
-    // Student with no messages: show compose form
+    // A member with no messages yet: the first one goes to staff.
     const onSend = () => {
       const body = composeText.trim();
       if (!body) return;
@@ -234,23 +235,23 @@ function MessagesPage() {
     );
   }
 
-  const activeThread = activePartner ? (conversations.get(activePartner) ?? []) : [];
+  const activeThread = activeMember ? (conversations.get(activeMember) ?? []) : [];
 
   return (
     <main data-testid="messages" className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 md:px-8">
       <h1 className="mb-6 text-3xl font-bold tracking-tight">Messages</h1>
 
-      <div className={`flex h-[calc(100vh-12rem)] ${isAdmin ? "gap-0" : "gap-4"}`}>
+      <div className={`flex h-[calc(100vh-12rem)] ${staffInbox ? "gap-0" : "gap-4"}`}>
         {/* Conversation list sidebar */}
-        {isAdmin && (
+        {staffInbox && (
           <ResizableSidebar width={sidebarWidth} onWidthChange={setSidebarWidth}>
             <ConversationList
               conversations={conversations}
-              activePartner={activePartner}
-              myId={user.id}
+              activeMember={activeMember}
+              myId={effectiveUserId}
               getName={getName}
               onSelect={(id) => {
-                setSelectedPartner(id);
+                setSelectedMember(id);
                 setComposeText("");
               }}
             />
@@ -259,12 +260,14 @@ function MessagesPage() {
 
         {/* Thread panel */}
         <div className="flex-1 overflow-hidden rounded-xl border border-overlay/6 bg-card">
-          {activePartner ? (
+          {activeMember ? (
             <MessageThread
               thread={activeThread}
-              myId={user.id}
-              partnerName={getName(activePartner)}
-              partnerId={activePartner}
+              view={conversationView(activeMember, activeThread, getName(activeMember), {
+                staffSide: staffInbox,
+                viewPeople: can("viewPeople"),
+              })}
+              readerId={effectiveUserId}
               composeText={composeText}
               setComposeText={setComposeText}
               sendMessageMutation={sendMessageMutation}

@@ -2,23 +2,25 @@ import { useEffect, useRef } from "react";
 import type { useMutation } from "@tanstack/react-query";
 import type { Message } from "../../../shared/schemas.js";
 import { Button } from "../ui/Button.js";
-import { formatTime } from "./helpers.js";
+import { formatTime, unreadMessages, type ConversationView } from "./helpers.js";
 import { Link } from "@tanstack/react-router";
 
 export function MessageThread({
   thread,
-  myId,
-  partnerName,
-  partnerId,
+  view,
+  readerId,
   composeText,
   setComposeText,
   sendMessageMutation,
   markReadMutation,
 }: {
   thread: Message[];
-  myId: string;
-  partnerName: string;
-  partnerId: string;
+  view: ConversationView;
+  /**
+   * The effective reader. Opening the thread marks the messages to this member read; RLS lets the
+   * recipient, or a parent acting for that child, do so.
+   */
+  readerId: string;
   composeText: string;
   setComposeText: (text: string) => void;
   sendMessageMutation: ReturnType<
@@ -37,20 +39,18 @@ export function MessageThread({
 
   // Mark unread messages as read
   useEffect(() => {
-    const unread = thread.filter(
-      (m) => m.recipient_id === myId && !m.is_read && !markedRef.current.has(m.id),
-    );
+    const unread = unreadMessages(thread, readerId).filter((m) => !markedRef.current.has(m.id));
     unread.forEach((m) => {
       markedRef.current.add(m.id);
       markReadMutation.mutate(m.id);
     });
-  }, [thread, myId, markReadMutation]);
+  }, [thread, readerId, markReadMutation]);
 
   const onSend = () => {
     const body = composeText.trim();
     if (!body) return;
     sendMessageMutation.mutate(
-      { recipient_id: partnerId, body },
+      { recipient_id: view.replyTo, body },
       { onSuccess: () => setComposeText("") },
     );
   };
@@ -63,34 +63,34 @@ export function MessageThread({
   };
 
   return (
-    <div className="flex h-full flex-col">
+    <div data-testid="message-thread" className="flex h-full flex-col">
       {/* Header */}
       <div className="shrink-0 border-b border-overlay/6 px-5 py-3">
         <h2 className="text-lg font-semibold text-primary">
-          <Link to="/people/$id" params={{ id: partnerId }}>
-            {partnerName}
-          </Link>
+          {view.linkedPersonId ? (
+            <Link to="/people/$id" params={{ id: view.linkedPersonId }}>
+              {view.title}
+            </Link>
+          ) : (
+            view.title
+          )}
         </h2>
       </div>
 
       {/* Messages */}
       <div ref={scrollRef} className="flex flex-1 flex-col gap-3 overflow-y-auto px-5 py-4">
         {thread.map((msg) => {
-          const isMine = msg.sender_id === myId;
+          const isMine = view.fromViewerSide(msg);
           return (
             <div key={msg.id} className={`flex ${isMine ? "justify-end" : "justify-start"}`}>
               <div
                 className={[
                   "max-w-[75%] rounded-xl px-4 py-2.5 text-sm leading-relaxed",
-                  isMine
-                    ? "bg-accent/20 text-primary"
-                    : "bg-overlay/6 text-primary",
+                  isMine ? "bg-accent/20 text-primary" : "bg-overlay/6 text-primary",
                 ].join(" ")}
               >
                 <p className="wrap-break-word whitespace-pre-wrap">{msg.body}</p>
-                <p
-                  className={`mt-1 text-xs ${isMine ? "text-accent/50" : "text-muted/40"}`}
-                >
+                <p className={`mt-1 text-xs ${isMine ? "text-accent/50" : "text-muted/40"}`}>
                   {formatTime(msg.created_at)}
                 </p>
               </div>

@@ -1,0 +1,101 @@
+<mjml>
+  <mj-head>
+    <mj-attributes>
+      <mj-class name="background" background-color="#f5f5f5" font-size="13px" />
+      <mj-class
+        name="bold-text"
+        align="center"
+        font-size="20px"
+        font-family="Helvetica"
+        font-weight="bold"
+      />
+      <mj-class name="text" font-size="16px" font-family="Helvetica" />
+      <mj-class name="small-text" align="center" font-size="13px" font-family="Helvetica" />
+      <mj-class name="accent-section" background-color="#1a1a2e" />
+      <mj-class name="white-section" background-color="#fff" />
+    </mj-attributes>
+    <mj-style inline="inline">
+      .message-body { white-space: pre-line; }
+    </mj-style>
+  </mj-head>
+
+  <mj-body mj-class="background">
+    <mj-section padding-bottom="20px"></mj-section>
+
+    <mj-section mj-class="accent-section">
+      <mj-column width="100%">
+        <mj-text
+          mj-class="bold-text"
+          color="#FFF"
+          padding-left="25px"
+          padding-right="25px"
+          padding-bottom="28px"
+          padding-top="28px"
+        >
+          New messages in the [[projectName]] portal
+        </mj-text>
+      </mj-column>
+    </mj-section>
+
+    <mj-section mj-class="white-section">
+      <mj-column width="100%">
+        <mj-text mj-class="text" padding-bottom="10px">
+          Hi [[displayName]], you have unread messages:
+        </mj-text>
+        <% if (earlier > 0) { %>
+        <mj-text mj-class="text" color="#777" padding-bottom="0">
+          …and [[earlier]] earlier unread messages, which the portal shows.
+        </mj-text>
+        <% } %>
+        <% rows.forEach((row) => { %>
+        <mj-divider border-width="1px" border-color="#eee" />
+        <mj-text mj-class="text" padding-bottom="4px">
+          <strong>[[row.from]]</strong><% if (row.to) { %> to [[row.to]]<% } %>
+          <span style="color: #777"> · [[row.sentAt]]</span>
+        </mj-text>
+        <mj-text mj-class="text" css-class="message-body" padding-top="0">[[row.body]]</mj-text>
+        <% }) %>
+        <mj-button
+          mj-class="text"
+          background-color="#1a1a2e"
+          color="#FFF"
+          font-weight="bold"
+          border="none"
+          padding="15px 30px"
+          border-radius="10px"
+          href="[[messagesLink]]"
+          font-family="Helvetica"
+          padding-left="25px"
+          padding-right="25px"
+          padding-bottom="20px"
+        >
+          Open messages
+        </mj-button>
+      </mj-column>
+    </mj-section>
+
+    <mj-section>
+      <mj-column width="100%">
+        <mj-text
+          mj-class="small-text"
+          color="#777"
+          padding-left="25px"
+          padding-right="25px"
+          padding-top="20px"
+        >
+          You get this email because new-message emails are on.
+          <a href="[[unsubscribeLink]]" style="color: #777">Turn them off</a>.
+        </mj-text>
+        <mj-text
+          mj-class="small-text"
+          color="#777"
+          padding-left="25px"
+          padding-right="25px"
+          padding-bottom="20px"
+        >
+          [[legalText]]
+        </mj-text>
+      </mj-column>
+    </mj-section>
+  </mj-body>
+</mjml>

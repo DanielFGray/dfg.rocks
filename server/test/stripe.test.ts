@@ -63,22 +63,42 @@ const fakeStripe = HttpClient.make((request, url) => {
   }
   if (!stripeFails && url.pathname === "/v1/prices") {
     const asked = url.searchParams.getAll("lookup_keys[]");
-    const data =
-      monthlyPriceListed && asked.includes("monthly")
-        ? [
-            {
-              id: monthlyPriceId,
-              object: "price",
-              active: true,
-              lookup_key: "monthly",
-              currency: "usd",
-              unit_amount: 1000,
-              recurring: { interval: "month", interval_count: 1 },
-            },
-          ]
-        : [];
+    // Each sold plan's price, as the sync declares it: monthly recurring, lifetime one-time.
+    const listed: Record<string, Record<string, unknown>> = {
+      monthly: {
+        id: monthlyPriceId,
+        object: "price",
+        active: true,
+        lookup_key: "monthly",
+        currency: "usd",
+        unit_amount: 1000,
+        recurring: { interval: "month", interval_count: 1 },
+      },
+      lifetime: {
+        id: "price_test_lifetime",
+        object: "price",
+        active: true,
+        lookup_key: "lifetime",
+        currency: "usd",
+        unit_amount: 10000,
+        recurring: null,
+      },
+    };
+    const data = Object.entries(listed)
+      .filter(([lookupKey]) => asked.includes(lookupKey))
+      .filter(([lookupKey]) => lookupKey !== "monthly" || monthlyPriceListed)
+      .map(([, price]) => price);
     return Effect.succeed(
       HttpClientResponse.fromWeb(request, Response.json({ object: "list", data })),
+    );
+  }
+  // A subscription update, as the webhook's cancellation asks for.
+  if (!stripeFails && request.method === "POST" && /^\/v1\/subscriptions\/[^/]+$/.test(url.pathname)) {
+    return Effect.succeed(
+      HttpClientResponse.fromWeb(
+        request,
+        Response.json({ id: url.pathname.split("/").at(-1), cancel_at_period_end: true }),
+      ),
     );
   }
   if (stripeFails || page === undefined || body._tag !== "Uint8Array") {
@@ -258,7 +278,7 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
           sent.length = 0;
           const stripe = yield* Stripe;
           const customer = yield* stripe
-            .checkoutCustomer(ids.stranger)
+            .checkoutCustomer(ids.stranger, "monthly")
             .pipe(withAuthContext(sessions.stranger));
           yield* expireCachedPrices;
           const url = yield* stripe.createCheckoutSession(ids.stranger, "monthly", customer);
@@ -284,7 +304,7 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
                 allow_promotion_codes: "true",
                 client_reference_id: ids.stranger,
                 "subscription_data[metadata][payer_id]": ids.stranger,
-                success_url: `${root}/subscribe/success`,
+                success_url: `${root}/subscribe/success?plan=monthly`,
                 cancel_url: `${root}/pricing`,
               },
             },
@@ -300,7 +320,7 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
         yield* expireCachedPrices;
         const stripe = yield* Stripe;
         const customer = yield* stripe
-          .checkoutCustomer(ids.parent)
+          .checkoutCustomer(ids.parent, "monthly")
           .pipe(withAuthContext(sessions.parent));
         yield* stripe.createCheckoutSession(ids.parent, "monthly", customer);
 
@@ -315,7 +335,7 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
           "customer_update[address]": "auto",
           client_reference_id: ids.parent,
           "subscription_data[metadata][payer_id]": ids.parent,
-          success_url: `${root}/subscribe/success`,
+          success_url: `${root}/subscribe/success?plan=monthly`,
           cancel_url: `${root}/pricing`,
         });
       }),
@@ -325,7 +345,7 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
       Effect.gen(function* () {
         const stripe = yield* Stripe;
         const error = yield* stripe
-          .checkoutCustomer(ids.pendingKid)
+          .checkoutCustomer(ids.pendingKid, "monthly")
           .pipe(withAuthContext(sessions.pendingKid), Effect.flip);
         expect(error).toMatchObject({
           _tag: "Forbidden",
@@ -338,7 +358,7 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
       Effect.gen(function* () {
         const stripe = yield* Stripe;
         const error = yield* stripe
-          .checkoutCustomer(ids.orphanParent)
+          .checkoutCustomer(ids.orphanParent, "monthly")
           .pipe(withAuthContext(sessions.orphanParent), Effect.flip);
         expect(error).toMatchObject({
           _tag: "Forbidden",
@@ -351,10 +371,10 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
       Effect.gen(function* () {
         const stripe = yield* Stripe;
         const coveredError = yield* stripe
-          .checkoutCustomer(ids.coveredKid)
+          .checkoutCustomer(ids.coveredKid, "monthly")
           .pipe(withAuthContext(sessions.coveredKid), Effect.flip);
         const ownError = yield* stripe
-          .checkoutCustomer(ids.ownLive)
+          .checkoutCustomer(ids.ownLive, "monthly")
           .pipe(withAuthContext(sessions.ownLive), Effect.flip);
         expect(coveredError).toMatchObject({ _tag: "Conflict" });
         expect(ownError).toMatchObject({ _tag: "Conflict" });
@@ -432,6 +452,7 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
 
         expect(prices).toEqual([
           { plan: "monthly", amount: 1000, currency: "usd", interval: "month" },
+          { plan: "lifetime", amount: 10000, currency: "usd", interval: null },
         ]);
         expect(sent.map((request) => request.path)).toEqual(["/v1/prices"]);
 
@@ -488,6 +509,7 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
             checkout: "not_billing_contact",
             own: null,
             covering: null,
+            pass: null,
           });
         }),
     );
@@ -499,6 +521,7 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
           checkout: "no_billing_contact",
           own: null,
           covering: null,
+          pass: null,
         });
       }),
     );
@@ -510,6 +533,7 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
           checkout: "allowed",
           own: null,
           covering: null,
+          pass: null,
         });
       }),
     );
@@ -522,6 +546,87 @@ it.layer(stripeTestLayer)("Stripe service", (it) => {
           own: { status: "active", live: true },
           covering: null,
         });
+      }),
+    );
+  });
+
+  describe("Lifetime pass", () => {
+    it.effect("opens a one-time Checkout session that names its buyer", () =>
+      Effect.gen(function* () {
+        sent.length = 0;
+        yield* expireCachedPrices;
+        const stripe = yield* Stripe;
+        const url = yield* stripe.createCheckoutSession(ids.stranger, "lifetime", Option.none());
+
+        expect(url).toBe(checkoutPage);
+        expect(sent[sent.length - 1].form).toEqual({
+          mode: "payment",
+          "line_items[0][price]": "price_test_lifetime",
+          "line_items[0][quantity]": "1",
+          "automatic_tax[enabled]": "true",
+          allow_promotion_codes: "true",
+          client_reference_id: ids.stranger,
+          "metadata[buyer_id]": ids.stranger,
+          success_url: `${root}/subscribe/success?plan=lifetime`,
+          cancel_url: `${root}/pricing`,
+        });
+      }),
+    );
+
+    it.effect(
+      "lets a family member buy a pass, whom the subscription rules forbid from subscribing",
+      () =>
+        Effect.gen(function* () {
+          const stripe = yield* Stripe;
+          const customer = yield* stripe
+            .checkoutCustomer(ids.pendingKid, "lifetime")
+            .pipe(withAuthContext(sessions.pendingKid));
+          expect(customer).toEqual(Option.none());
+        }),
+    );
+
+    it.effect("refuses a buyer who already holds an unrevoked pass, with 409", () =>
+      Effect.gen(function* () {
+        yield* Effect.promise(() =>
+          owner(
+            `insert into app_public.lifetime_passes
+               (user_id, stripe_checkout_session_id, amount_cents) values ($1, $2, 10000)`,
+            [ids.stranger, `cs_pass_${runId}`],
+          ),
+        );
+        const stripe = yield* Stripe;
+        const error = yield* stripe
+          .checkoutCustomer(ids.stranger, "lifetime")
+          .pipe(withAuthContext(sessions.stranger), Effect.flip);
+        expect(error).toMatchObject({
+          _tag: "Conflict",
+          message: "You already have lifetime access",
+        });
+
+        // The pass the buyer holds is the billing status shows it.
+        const status = yield* stripe
+          .billingStatus(ids.stranger)
+          .pipe(withAuthContext(sessions.stranger));
+        expect(status.pass).toEqual({ purchased_at: expect.any(Date) });
+      }),
+    );
+  });
+
+  describe("Cancel a subscription", () => {
+    it.effect("asks Stripe to stop renewing it at its period end", () =>
+      Effect.gen(function* () {
+        sent.length = 0;
+        const stripe = yield* Stripe;
+        yield* stripe.cancelSubscriptionAtPeriodEnd("sub_test_cancel");
+
+        expect(sent).toEqual([
+          {
+            path: "/v1/subscriptions/sub_test_cancel",
+            authorization: "Bearer sk_test_placeholder",
+            stripeVersion: stripeApiVersion,
+            form: { cancel_at_period_end: "true" },
+          },
+        ]);
       }),
     );
   });

@@ -15,6 +15,8 @@ import { CoursesApiGroupLive, CoursesAdminApiGroupLive } from "./api/courses.js"
 import { MaterialsApiGroupLive, MaterialsAdminApiGroupLive } from "./api/materials.js";
 import { PracticeApiGroupLive, PracticeAdminApiGroupLive } from "./api/practice.js";
 import { MessagesApiGroupLive } from "./api/messages.js";
+import { NoticesApiGroupLive, NoticesPublicApiGroupLive } from "./api/notices.js";
+import { PushApiGroupLive } from "./api/push.js";
 import { LessonsApiGroupLive, LessonsAdminApiGroupLive } from "./api/lessons.js";
 import { AccountsApiGroupLive } from "./api/accounts.js";
 import { TestimonialsApiGroupLive, TestimonialsAdminApiGroupLive } from "./api/testimonials.js";
@@ -54,6 +56,8 @@ import { Stripe } from "./services/stripe.js";
 import { StripeWebhook } from "./services/stripeWebhook.js";
 import { GoogleCalendar } from "./services/googleCalendar.js";
 import { HomeAddresses } from "./services/homeAddresses.js";
+import { PaymentHandles } from "./services/paymentHandles.js";
+import { PaymentHandlesAdminApiGroupLive } from "./api/paymentHandles.js";
 import { DrivingRoutes } from "./services/drivingRoutes.js";
 import { LessonPolicy } from "./services/lessonPolicy.js";
 import { Contact } from "./services/contact.js";
@@ -63,6 +67,8 @@ import { RateLimit } from "./rateLimit.js";
 import { RecurringSchedule } from "./services/recurringSchedule.js";
 import { Realtime } from "./services/realtime.js";
 import { Messages } from "./services/messages.js";
+import { Notices } from "./services/notices.js";
+import { Push } from "./services/push.js";
 import { Practice } from "./services/practice.js";
 import { Materials } from "./services/materials.js";
 import { Courses } from "./services/courses.js";
@@ -144,6 +150,15 @@ const drivingRoutesLayer = Layer.unwrap(
   }),
 );
 
+// E2E runs (NODE_ENV=test) post pushes to a fake push service, so no push leaves the test server.
+const pushLayer = Layer.unwrap(
+  Effect.gen(function* () {
+    if ((yield* Config.String("NODE_ENV")) !== "test") return Push.layer;
+    const { PushFake } = yield* Effect.promise(() => import("./services/pushFake.js"));
+    return Push.layer.pipe(Layer.provide(PushFake.layerHttp), Layer.provideMerge(PushFake.layer));
+  }),
+).pipe(Layer.provide(Notices.layer));
+
 const servicesLayer = Layer.mergeAll(
   Realtime.layer,
   googleCalendarLayer,
@@ -154,8 +169,10 @@ const servicesLayer = Layer.mergeAll(
   LessonPolicy.layer,
   Auth.layer,
   MyBills.layer,
+  PaymentHandles.layer,
   stripeLayer,
-  StripeWebhook.layer,
+  // The webhook calls Stripe through the same client as the app, so E2E's fake answers it too.
+  StripeWebhook.layer.pipe(Layer.provide(stripeLayer)),
   Pdf.layer,
   BillingLedger.layer,
   rateLimitLayer,
@@ -171,6 +188,8 @@ const servicesLayer = Layer.mergeAll(
   Materials.layer,
   Practice.layer,
   Messages.layer,
+  Notices.layer,
+  pushLayer,
   Storage.layer,
   StaticScores.layer,
   TestimonialReminder.layer,
@@ -199,6 +218,9 @@ const GroupHandlersLive = Layer.mergeAll(
   PracticeApiGroupLive,
   PracticeAdminApiGroupLive,
   MessagesApiGroupLive,
+  NoticesApiGroupLive,
+  NoticesPublicApiGroupLive,
+  PushApiGroupLive,
   LessonsApiGroupLive,
   LessonsAdminApiGroupLive,
   AccountsApiGroupLive,
@@ -226,6 +248,7 @@ const GroupHandlersLive = Layer.mergeAll(
   HomeAddressesApiGroupLive,
   HomeAddressesStaffApiGroupLive,
   MileageSettingsAdminApiGroupLive,
+  PaymentHandlesAdminApiGroupLive,
 );
 
 const ApiLive = HttpApiBuilder.layer(Contract).pipe(

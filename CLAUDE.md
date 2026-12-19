@@ -87,7 +87,10 @@ Routes live in `app/routes/`. Auth-guarded routes under `app/routes/_authed/` (l
 
 - **Server state**: TanStack Query (`useQuery`, `useSuspenseQuery`, `useMutation`)
 - **Local UI state**: `useState` (modals, form inputs, toggles)
-- **Auth**: `useAuth()` hook backed by `useQuery(["me"])` — returns `{ user, isAdmin }`
+- **Auth**: `useAuth()` hook backed by `useQuery(["me"])`. It returns `{ user, can }`,
+  where `can(capability)` reads the role policy in `app/lib/capabilities.ts`. Guard a
+  route with `beforeLoad: requireCapability(capability)`; a server function asks
+  `userCan(session.user, capability)`.
 - **Data refresh**: `queryClient.invalidateQueries({ queryKey: [...] })`
 
 ### Server: Effect HttpApi + Kysely + RLS
@@ -177,7 +180,8 @@ Benign warning, no functionality impact.
 | `shared/schemas.ts`                        | Response schemas (UserResponse, CourseResponse, etc.) |
 | `app/lib/api.ts`                           | Typed fetch client (all endpoint wrappers)            |
 | `app/lib/types.ts`                         | Type aliases derived from shared schemas              |
-| `app/lib/hooks/useAuth.ts`                 | Auth hook (useQuery + isAdmin)                        |
+| `app/lib/hooks/useAuth.ts`                 | Auth hook (useQuery + can(capability))                |
+| `app/lib/capabilities.ts`                  | Role policy: which capability each role holds         |
 | `app/routes/__root.tsx`                    | Root layout (html, head, providers)                   |
 | `app/routes/_authed.tsx`                   | Auth guard layout route                               |
 | `app/config.ts`                            | Site metadata (name, city, testimonials, etc.)        |

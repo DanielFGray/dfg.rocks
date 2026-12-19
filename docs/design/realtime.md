@@ -1,0 +1,24 @@
+# Realtime outbox
+
+Signed-in pages refetch their data when a row they show changes. The database records each change in an outbox table, and the API reads the outbox and sends each affected user a message over Server-Sent Events (`/api/events`).
+
+## Writing
+
+- A row trigger, `app_public.tg__graphql_subscription`, on each realtime table inserts one row in `app_private.realtime_events`: a topic, an event name and a subject (the id the API resolves to recipients).
+- Each row records the transaction that wrote it, in `tx` (`pg_current_xact_id()`).
+- A statement trigger sends an empty `NOTIFY realtime_events`. Postgres delivers it when the transaction commits.
+- Writers take no lock for the outbox. They do not wait on each other, so a writer that holds a row lock cannot deadlock with another writer through the outbox.
+
+## Reading
+
+`server/services/realtimeOutbox.ts` reads; `server/services/realtime.ts` resolves recipients and publishes.
+
+- An event's id is taken when the row is written, not when it commits. Ids therefore commit out of order, and a reader that remembers the last id it read would skip an event that commits late.
+- The reader remembers a transaction watermark instead. In one statement it takes the snapshot's xmin, the oldest transaction still running, and the events with `tx` in `[watermark, xmin)`. Every transaction below xmin has ended, so that window is complete. The watermark then moves to xmin, so each transaction's events are read once.
+- It reads on each notification. While committed events wait at or past xmin, it also reads every 250 ms: the older transaction that holds them back may end without writing an event, and so without a notification.
+- A new process starts its watermark at the current xmin. Events from before it started were delivered by whichever process listened then.
+- Rows older than 24 hours are deleted every hour.
+
+## Cost
+
+Delivery waits for the oldest open write transaction on the whole Postgres cluster, in any database, because xmin covers them all. Transactions are normally short, so the wait is milliseconds. A write transaction left open stalls delivery until it ends. When the watermark has not moved for 30 seconds while events wait, the API logs a warning.

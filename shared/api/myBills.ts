@@ -1,6 +1,6 @@
 import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
-import { Session } from "./guards.js";
+import { Csrf, Session } from "./guards.js";
 import { Schema as S } from "effect";
 import {
   MyBill,
@@ -28,6 +28,13 @@ export const myBillsGroup = HttpApiGroup.make("myBills")
       params: params("id"),
       success: MyBillDetailResponse,
     }),
+  )
+  .add(
+    HttpApiEndpoint.post("payBill", "/bills/:id/checkout", {
+      params: params("id"),
+      payload: S.Struct({ amount_cents: S.Int }),
+      success: S.Struct({ url: S.String }),
+    }).middleware(Csrf),
   )
   .add(
     HttpApiEndpoint.get("payments", "/payments", {

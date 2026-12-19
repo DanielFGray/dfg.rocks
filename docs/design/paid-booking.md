@@ -35,7 +35,15 @@ How it is stored and computed:
 - A row trigger queues `home_addresses__miles` when an address is inserted or changed. Saving a new home base address queues `home_addresses__miles_all`, which queues one `home_addresses__miles` job per stored address.
 - The job geocodes the home base and the address (`/geocode/search`), asks for the driving route (`/v2/directions/driving-car`), and stores twice the one-way miles, to a tenth of a mile. An address OpenRouteService cannot find becomes `failed`. A transport error or an unexpected status fails the job, and graphile-worker retries it.
 - The API key is `OPENROUTESERVICE_API_KEY`, read on each call. Without it the job fails with a "not configured" error and the address stays `pending`.
-- `shared/mileage.ts` holds the charge: `mileageCents` works in whole tenths of a mile and rounds the cents half up; `effectiveMiles` picks the override over the computed miles. A booking uses these.
+- `app_public.mileage_cents` holds the charge: it works in whole tenths of a mile and rounds the cents half up. `app_public.home_address_miles` picks staff's override over the computed miles.
+
+How a lesson gets its mileage:
+
+- `lessons.mileage_cents` and `booking_holds.mileage_cents` are set by a trigger when the row is made, and again when a lesson's place or student changes: 0 away from the student's home or while mileage is off, else the student's current mileage. A paid booking's lesson keeps the price its hold was given.
+- A booking or a staff lesson at home is refused while the student's miles are not known (no address, the job has not finished, or the address was not found and staff have entered no miles). The booking page shows the address form in place of the open times until the miles are known, then shows the mileage.
+- A recurring lesson is made by a monthly job, with no one there to answer a refusal. When the miles are not known it stores null mileage; setting the address's miles (the job, or staff's override) fills in that student's scheduled home visits still null. Completing a lesson with null mileage is refused until staff set the miles.
+- Lessons that existed before mileage carry 0, except scheduled home visits, which took the student's mileage when the migration ran (null where the miles were not known).
+- Only the database's own code writes `mileage_cents`; the visitor role has no grant on the column.
 
 ## Deposit
 
@@ -79,20 +87,35 @@ A reschedule, a staff booking and a staff edit of the time or length check the s
 
 ## Bill and invoice
 
-A single-booking lesson's bill is created when staff mark the lesson complete, not at booking:
+A lesson's bill is made when staff mark it complete, not when it is booked. `completeLesson` marks the lesson completed and calls `app_public.bill_completed_lesson` in the same transaction, under the lesson's row lock:
 
 - pay-per-lesson: lesson price + mileage − deposit;
-- monthly plan: extra minutes + mileage, when either is above zero.
+- monthly plan: extra minutes + mileage, when either is above zero. The extra minutes are the lesson's length less the plan's length, priced with `app_public.lesson_price_cents` at the plan rate in effect on the lesson's date (`student_rate_history`).
 
-Creating the bill queues an invoice email to the payer. Its link signs the payer in once and opens their bill on the "My bills" page, which serves every payer (parent or adult student).
+The bill's lines are the price (`single_booking`, one per lesson) and the mileage (`fee`). Its total is the full charge; the deposit is a credit applied to it, so the open balance is price + mileage − deposit. The held deposit is captured at this step: it becomes a credit for the payer, applied up to the bill's total, and the rest stays as credit. A bill the deposit covers is paid, and nothing is owed or emailed. A lesson with null mileage (a home visit booked while the miles were unknown) is refused until staff set the miles, and the lesson stays scheduled. A second completion finds the first one's bill, so a lesson never has two.
+
+A lesson booked before bills moved to completion already has an issued bill for its price alone, made at booking. Completion keeps that bill (an issued bill's amounts cannot change) and applies the deposit to it; the bill does not gain a mileage line. Cancelling such a lesson cancels the bill.
+
+A bill with an open balance queues a `bills__email` job. The job (`server/services/billEmails.ts`) emails the payer the lines and the amount due, and records a `bill_notifications` row. Bill emails always go: payers cannot switch them off, and they are not in the notice settings.
+
+The email's button opens `/magic-login`, a page whose button signs the payer in once and opens the bill at `/bills/<id>`. Opening the page spends nothing, because mail scanners open links; pressing the button posts the token. The token lives in `app_private.sign_in_links`, which keeps only the token's SHA-256 hash, the bill it belongs to and an expiry of 8 days: a day longer than the 7 days between reminders, so the newest email's link is always live. A trigger on `app_public.bills` deletes a bill's links when its status leaves `issued` (paid or voided), whatever paid it; another open bill's links stay. The 15-minute magic link keeps one token per user, and several bill emails can be unread together, so the two do not share a slot. `app_private.verify_magic_link` consumes either kind, so `/magic-login` serves both. An address the payer has not verified gets a plain link to the bill instead: it opens after a normal sign-in.
 
 ## Paying a bill
 
-- A Pay button opens Stripe Checkout in payment mode for an amount the payer chooses, from half the open balance up to the whole balance. Card, Cash App Pay and US bank account are offered. A bank payment settles days later, through `checkout.session.async_payment_succeeded` or `checkout.session.async_payment_failed`.
-- The webhook records each settled payment once, in the ledger, through `BillingLedger.recordPayment`.
+- Only an account that holds the `payBills` capability (`app/lib/capabilities.ts`: a parent or student) can start a payment; staff get a 403. A Pay button opens Stripe Checkout in payment mode for an amount the payer chooses, from half the open balance up to the whole balance (`shared/billPayment.ts`). Stripe cannot charge under 50 cents, so half of a small balance is raised to 50 cents, and a balance under 50 cents has no online payment. The server refuses any other amount before it calls Stripe. Card, Cash App Pay and US bank account are offered. A bank payment settles days later, through `checkout.session.async_payment_succeeded` or `checkout.session.async_payment_failed`.
+- The session carries the bill's id in its metadata. The webhook records a settled payment, once, through `app_private.record_checkout_payment`: on `checkout.session.completed` with `payment_status=paid`, and on `async_payment_succeeded`. A completed session that is still unpaid (a bank payment) and an expired session record nothing. The payment intent id is the payment's reference, and a unique index on it makes a replay, or the same payment arriving under two events, change nothing.
+- The webhook has no signed-in user, so it cannot use `BillingLedger.recordPayment`, which runs as one. The SQL function does the same work: it records the whole amount Stripe charged, allocates up to the bill's open balance, and marks the bill paid when nothing is open. What the bill cannot take becomes the payer's credit (the way `recordPayment` treats an excess). That happens when the balance shrank before a bank payment settled, or when the bill was voided or paid meanwhile.
+- A failed bank payment (`async_payment_failed`) records nothing and emails the payer (`bills__email`, kind `payment_failed`), who can pay again.
 - The studio absorbs the Stripe fee. Card surcharges are banned on debit cards and banned or limited in some US states, and the Checkout page cannot tell a debit card from a credit card before it charges.
-- The bill page also shows the studio's Venmo, Zelle and PayPal handles (admin settings) and asks the payer to put the bill number in the note. Staff record those payments by hand.
+- The bill page also shows the studio's Venmo, Zelle and PayPal handles and asks the payer to put the bill number in the note. Staff save the handles in admin settings (`payment_handles` in `app_private.admin_settings`) and record those payments by hand.
 
 ## Reminders
 
-A worker job emails a reminder every 7 days for each issued bill with an open balance, until it is paid or voided. Each email is a row in `app_public.bill_notifications`.
+A daily worker job (`bills__remind`, in `worker/crontab`) emails a reminder for each issued bill with an open balance that nobody has emailed about for 7 days, until it is paid or voided. `app_private.bills_due_reminder` names those bills. A bill is due only when all of these hold:
+
+- It was issued after reminders started. `app_private.bill_reminder_settings` holds that moment, set when the migration first runs on a database, so the bills open when the feature ships get no first-run mail.
+- Its lesson, if it has one, is completed. A bill made at booking, before bills moved to completion, is issued for a lesson that has not happened; a monthly bill has no lesson.
+- Its payer has an email address, so the job never queues mail it cannot send.
+- Its last email is at least 7 days old. A bill never emailed counts from the day it was issued, so a monthly bill gets its first email 7 days after issue.
+
+Each bill's reminder is one `bills__email` job (kind `reminder`), so a sweep that runs twice queues one email; the email carries a fresh sign-in link. Each email sent about a bill, whatever its kind, is a row in `app_public.bill_notifications`, so a failed-payment notice also delays the next reminder.

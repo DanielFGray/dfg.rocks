@@ -3,7 +3,7 @@ import { withAuthContext } from "../../../server/visitor.js";
 import * as S from "effect/Schema";
 import { useState } from "react";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { requireAdmin } from "../../lib/adminRoute.js";
+import { requireCapability } from "../../lib/requireCapability.js";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
@@ -81,7 +81,7 @@ const getLessonNote = createServerFn({ method: "GET" })
  * --------------------------------------------------------------------------- */
 
 export const Route = createFileRoute("/_authed/lessons")({
-  beforeLoad: requireAdmin,
+  beforeLoad: requireCapability("administer"),
   head: () => ({ meta: [{ title: "Lessons | DFG Portal" }] }),
   loader: () => getLessonsPageData(),
   component: LessonsPage,

@@ -6,6 +6,9 @@ import { Contract } from "../../shared/httpApi.js";
 import { CurrentSession } from "../../shared/api/guards.js";
 import { MyBill, MyPayment, type Bill, type Payment, type Credit } from "../../shared/schemas.js";
 import { MyBills } from "../services/myBills.js";
+import { PaymentHandles } from "../services/paymentHandles.js";
+import { Stripe } from "../services/stripe.js";
+import { userCan } from "../../app/lib/capabilities.js";
 import { Forbidden } from "@danielfgray/stompbox/http";
 import type { Schema } from "effect";
 import { BillRow, CreditRow, PaymentRow } from "../services/myBills.js";
@@ -128,7 +131,33 @@ export const MyBillsApiGroupLive = HttpApiBuilder.group(Contract, "myBills", (ha
             created_at: adj.created_at,
           })),
           credit_applications: result.creditApplications,
+          outstanding_cents: result.outstandingCents,
+          payment_handles: yield* PaymentHandles.use((handles) => handles.get()),
         };
+      }),
+    )
+    .handle(
+      "payBill",
+      Effect.fnUntraced(function* ({ params, payload }) {
+        const auth = yield* CurrentSession;
+        if (!userCan(auth.user, "payBills")) {
+          return yield* new Forbidden({ message: "Forbidden", reason: "access_denied" });
+        }
+        const bill = yield* MyBills.use((myBillsService) =>
+          myBillsService
+            .payableBill(params.id, payload.amount_cents)
+            .pipe(withAuthContext(auth.session.id)),
+        );
+        // Stripe is called after the visitor transaction ends: no HTTP call runs inside it.
+        const session = yield* Stripe.use((stripe) =>
+          stripe.createBillCheckout({
+            billId: bill.id,
+            billNumber: bill.billNumber,
+            payerId: bill.payerId,
+            amountCents: payload.amount_cents,
+          }),
+        );
+        return { url: session.url };
       }),
     )
     .handle(

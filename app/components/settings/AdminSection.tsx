@@ -5,6 +5,7 @@ import { api } from "../../lib/api.js";
 import type { Testimonial, WorkingHours } from "../../../shared/schemas.js";
 import { defaultWorkingHours } from "../../../shared/workingHours.js";
 import type { MileageSettings } from "../../../shared/api/homeAddresses.js";
+import type { PaymentHandles } from "../../../shared/api/paymentHandles.js";
 import { Button } from "../ui/Button.js";
 import { Card } from "../ui/Card.js";
 import { Input } from "../ui/Input.js";
@@ -121,6 +122,7 @@ export function AdminSection({
       <WorkingHoursForm saved={workingHoursData} onRefresh={onRefresh} />
 
       <MileageSettingsForm />
+      <PaymentHandlesForm />
 
       {/* Cancellation Policy */}
       <h3 className="mt-8 mb-4 text-lg font-semibold">Cancellation Policy</h3>
@@ -567,6 +569,94 @@ function MileageFields({ saved, onSaved }: { saved: MileageSettings; onSaved: ()
           data-testid="save-mileage-settings"
         >
           {save.isPending ? "Saving..." : "Save mileage settings"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The studio's Venmo, Zelle and PayPal handles. A payer sees them on a bill's page, beside the
+ * bill number to put in the payment's note; staff record those payments by hand.
+ */
+export function PaymentHandlesForm() {
+  const queryClient = useQueryClient();
+  const handles = useQuery({
+    queryKey: ["admin", "payment-handles"],
+    queryFn: () => Effect.runPromise(api.paymentHandlesAdmin.paymentHandles()),
+  });
+  const saved = handles.data;
+  return (
+    <>
+      <h3 className="mt-8 mb-4 text-lg font-semibold">Payment Handles</h3>
+      <Card data-testid="payment-handles">
+        {saved === undefined ? (
+          <p className="text-sm text-muted">Loading...</p>
+        ) : (
+          <PaymentHandleFields
+            key={JSON.stringify(saved)}
+            saved={saved}
+            onSaved={() =>
+              queryClient.invalidateQueries({ queryKey: ["admin", "payment-handles"] })
+            }
+          />
+        )}
+      </Card>
+    </>
+  );
+}
+
+function PaymentHandleFields({ saved, onSaved }: { saved: PaymentHandles; onSaved: () => void }) {
+  const [venmo, setVenmo] = useState(saved.venmo);
+  const [zelle, setZelle] = useState(saved.zelle);
+  const [paypal, setPaypal] = useState(saved.paypal);
+  const save = useMutation({
+    mutationFn: (next: PaymentHandles) =>
+      Effect.runPromise(api.paymentHandlesAdmin.savePaymentHandles({ payload: next })),
+    onSuccess: onSaved,
+  });
+  const next: PaymentHandles = { venmo: venmo.trim(), zelle: zelle.trim(), paypal: paypal.trim() };
+  const changed = JSON.stringify(next) !== JSON.stringify(saved);
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-sm text-muted">
+        Shown on each bill. Leave a handle empty to leave that way of paying out.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Input
+          id="handle-venmo"
+          name="handle-venmo"
+          label="Venmo"
+          value={venmo}
+          onChange={setVenmo}
+          data-testid="handle-venmo-input"
+        />
+        <Input
+          id="handle-zelle"
+          name="handle-zelle"
+          label="Zelle"
+          value={zelle}
+          onChange={setZelle}
+          data-testid="handle-zelle-input"
+        />
+        <Input
+          id="handle-paypal"
+          name="handle-paypal"
+          label="PayPal"
+          value={paypal}
+          onChange={setPaypal}
+          data-testid="handle-paypal-input"
+        />
+      </div>
+      <div>
+        <Button
+          variant="primary"
+          disabled={!changed || save.isPending}
+          onClick={() => save.mutate(next)}
+          data-testid="save-payment-handles"
+        >
+          {save.isPending ? "Saving..." : "Save payment handles"}
         </Button>
       </div>
     </div>

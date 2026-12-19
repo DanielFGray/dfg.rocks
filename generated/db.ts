@@ -48,12 +48,43 @@ export interface AppPrivateAdminSettings {
   value: Json;
 }
 
+export interface AppPrivateBillReminderSettings {
+  singleton: Generated<boolean>;
+  starts_at: Generated<Timestamp>;
+}
+
+export interface AppPrivatePushKeys {
+  created_at: Generated<Timestamp>;
+  private_key: string;
+  public_key: string;
+  site_url: string;
+}
+
+export interface AppPrivatePushSubscriptions {
+  auth: string;
+  created_at: Generated<Timestamp>;
+  endpoint: string;
+  p256dh: string;
+  session_id: string;
+  site_url: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface AppPrivateRealtimeEvents {
   created_at: Generated<Timestamp>;
   event: string;
   id: Generated<number>;
   subject: string;
   topic: string;
+  /**
+   * The transaction that wrote the event. Events are read once their transaction is older than every running one.
+   */
+  tx: Generated<string>;
+}
+
+export interface AppPrivateRefundedPayments {
+  refunded_at: Generated<Timestamp>;
+  stripe_payment_intent_id: string;
 }
 
 export interface AppPrivateSessions {
@@ -67,11 +98,21 @@ export interface AppPrivateSessions {
   cookie_id: Generated<string>;
   created_at: Generated<Timestamp>;
   expires_at: Generated<Timestamp>;
+  focused_tab: string | null;
+  focused_until: Timestamp | null;
   id: Generated<string>;
   /**
    * SHA-256 hash of the bearer secret paired with cookie_id. The raw secret is never stored.
    */
   secret_hash: Generated<Buffer>;
+  user_id: string;
+}
+
+export interface AppPrivateSignInLinks {
+  bill_id: string;
+  created_at: Generated<Timestamp>;
+  expires_at: Timestamp;
+  token_hash: string;
   user_id: string;
 }
 
@@ -120,6 +161,8 @@ export interface AppPrivateUserSecrets {
   last_login_at: Generated<Timestamp>;
   magic_link_token: string | null;
   magic_link_token_expires_at: Timestamp | null;
+  messages_emailed_until: Generated<Timestamp>;
+  notice_token: Generated<string>;
   password_hash: string | null;
   reset_password_token: string | null;
   reset_password_token_generated: Timestamp | null;
@@ -321,6 +364,10 @@ export interface AppPublicBookingHolds {
   expires_at: Timestamp;
   id: Generated<string>;
   location_type: AppPublicLocationType;
+  /**
+   * Mileage the held booking will carry, priced when the slot was held. The lesson copies it.
+   */
+  mileage_cents: Generated<number>;
   scheduled_at: Timestamp;
   student_id: string;
 }
@@ -604,6 +651,10 @@ export interface AppPublicLessons {
   id: Generated<string>;
   location_type: AppPublicLocationType;
   /**
+   * Mileage for a lesson at the student's home, copied when the lesson was made; 0 for any other place. Null on a home visit made while the student's miles were not known (a recurring lesson, or one booked before mileage); the miles fill it in once they are known.
+   */
+  mileage_cents: number | null;
+  /**
    * Local calendar date of this recurring lesson occurrence.
    */
   recurrence_date: string | null;
@@ -625,6 +676,17 @@ export interface AppPublicLessons {
   status: Generated<AppPublicLessonStatus>;
   student_id: string;
   updated_at: Generated<Timestamp>;
+}
+
+export interface AppPublicLifetimePasses {
+  amount_cents: number;
+  id: Generated<string>;
+  monthly_ended_at: Timestamp | null;
+  purchased_at: Generated<Timestamp>;
+  revoked_at: Timestamp | null;
+  stripe_checkout_session_id: string;
+  stripe_payment_intent_id: string | null;
+  user_id: string;
 }
 
 export interface AppPublicMaterials {
@@ -718,6 +780,13 @@ export interface AppPublicMonthlyPayments {
   paid_at: Generated<Timestamp>;
   student_id: string;
   updated_at: Generated<Timestamp>;
+}
+
+export interface AppPublicNoticeOptOuts {
+  channel: string;
+  created_at: Generated<Timestamp>;
+  kind: string;
+  user_id: Generated<string>;
 }
 
 export interface AppPublicPaymentAllocations {
@@ -1115,8 +1184,13 @@ export interface GraphileWorkerPrivateTasks {
 
 export interface DB {
   "app_private.admin_settings": AppPrivateAdminSettings;
+  "app_private.bill_reminder_settings": AppPrivateBillReminderSettings;
+  "app_private.push_keys": AppPrivatePushKeys;
+  "app_private.push_subscriptions": AppPrivatePushSubscriptions;
   "app_private.realtime_events": AppPrivateRealtimeEvents;
+  "app_private.refunded_payments": AppPrivateRefundedPayments;
   "app_private.sessions": AppPrivateSessions;
+  "app_private.sign_in_links": AppPrivateSignInLinks;
   "app_private.stripe_events": AppPrivateStripeEvents;
   "app_private.unregistered_email_password_resets": AppPrivateUnregisteredEmailPasswordResets;
   "app_private.user_authentication_secrets": AppPrivateUserAuthenticationSecrets;
@@ -1145,12 +1219,14 @@ export interface DB {
   "app_public.lesson_deposits": AppPublicLessonDeposits;
   "app_public.lesson_notes": AppPublicLessonNotes;
   "app_public.lessons": AppPublicLessons;
+  "app_public.lifetime_passes": AppPublicLifetimePasses;
   "app_public.materials": AppPublicMaterials;
   "app_public.messages": AppPublicMessages;
   "app_public.module_materials": AppPublicModuleMaterials;
   "app_public.modules": AppPublicModules;
   "app_public.monthly_billing_runs": AppPublicMonthlyBillingRuns;
   "app_public.monthly_payments": AppPublicMonthlyPayments;
+  "app_public.notice_opt_outs": AppPublicNoticeOptOuts;
   "app_public.payment_allocations": AppPublicPaymentAllocations;
   "app_public.payments": AppPublicPayments;
   "app_public.practice_logs": AppPublicPracticeLogs;

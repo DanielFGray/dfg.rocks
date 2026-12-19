@@ -6,6 +6,7 @@ import { ConfigProvider, Effect, Layer } from "effect";
 import {
   accountActivity,
   accountInvitation,
+  billEmail,
   contactSubmission,
   deleteAccount,
   EmailDeliveryLive,
@@ -15,6 +16,7 @@ import {
   passwordResetUnregistered,
   type QueuedEmail,
   testimonialReminder,
+  unreadMessages,
   verifyEmail,
 } from "./mailKinds.js";
 
@@ -137,6 +139,37 @@ const jobs: ReadonlyArray<readonly [job: QueuedEmail, expected: string]> = [
     "https://x.invalid/dashboard",
   ],
   [contactJob({}), "https://x.invalid/submissions?id=1&action=call"],
+  [
+    {
+      options,
+      template: unreadMessages.template,
+      variables: {
+        displayName: "Pat",
+        rows: [
+          { from: "Dan", to: "Sam", sentAt: "Tue, Dec 8, 2:11 PM", body: "Bring your sticks" },
+        ],
+        earlier: 0,
+        messagesLink: "https://x.invalid/messages",
+        unsubscribeLink: "https://x.invalid/unsubscribe?token=t",
+      },
+    },
+    "Dan to Sam",
+  ],
+  [
+    {
+      options,
+      template: billEmail.template,
+      variables: {
+        displayName: "Pat",
+        heading: "Invoice #12",
+        intro: "here is your invoice.",
+        amountDue: "$70.00",
+        rows: [{ description: "90-minute lesson", amount: "$90.00" }],
+        billLink: "https://x.invalid/magic-login?token=t&redirect=%2Fbills%2F1",
+      },
+    },
+    "90-minute lesson: $90.00",
+  ],
 ];
 
 layer(
@@ -168,6 +201,30 @@ layer(
       const html = delivered.at(-1)?.html ?? "";
       expect(html).toContain("action=text");
       expect(html).not.toContain('href=""');
+    }),
+  );
+
+  // A message body is the sender's own text, so it must not become markup in the email.
+  it.effect("escape message bodies and count the unread messages left out", () =>
+    Effect.gen(function* () {
+      const { send } = yield* EmailDelivery;
+      yield* send({
+        options,
+        template: unreadMessages.template,
+        variables: {
+          displayName: "Pat",
+          rows: [{ from: "Dan", to: "", sentAt: "now", body: "<img src=x onerror=alert(1)>" }],
+          earlier: 3,
+          messagesLink: "https://x.invalid/messages",
+          unsubscribeLink: "https://x.invalid/unsubscribe?token=t",
+        },
+      });
+      const delivered = yield* MailCapture.use((capture) => capture.sent);
+      const mail = delivered.at(-1);
+      expect(mail?.html).toContain("&lt;img src=x");
+      expect(mail?.html).not.toContain("<img src=x");
+      expect(mail?.text).toContain("3 earlier unread messages");
+      expect(mail?.text).not.toContain(" to ");
     }),
   );
 

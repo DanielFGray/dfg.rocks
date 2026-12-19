@@ -17,6 +17,7 @@ export const subscriptionPlansQuery = queryOptions({
 
 export const planName: Record<SubscriptionPlan, string> = {
   monthly: "Monthly",
+  lifetime: "Lifetime",
 };
 
 /** A plan's price for display. Stripe states amounts in minor units; the app's currency has two decimal places. */
@@ -25,4 +26,9 @@ export function formatPlanAmount(price: PlanPrice): string {
     style: "currency",
     currency: price.currency.toUpperCase(),
   }).format(price.amount / 100);
+}
+
+/** How the plan bills: "per month" for a subscription, "once" for a one-time purchase. */
+export function formatPlanInterval(price: PlanPrice): string {
+  return price.interval === null ? "once" : `per ${price.interval}`;
 }

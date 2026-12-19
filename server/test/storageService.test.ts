@@ -23,12 +23,6 @@ const exerciseStorage = Effect.fnUntraced(function* (location: StorageLocation) 
 });
 
 describe("StorageService", () => {
-  it.layer(Storage.layerTest)((it) => {
-    it.effect("provides replaceable in-memory storage through generated accessors", () =>
-      exerciseStorage({ storageBackend: "local", storageKey: "test/in-memory.bin" }),
-    );
-  });
-
   it.layer(Storage.layer.pipe(Layer.provide(NodeFileSystem.layer)))((it) => {
     it.effect("uses the platform filesystem and returns a web-readable Node stream", () =>
       exerciseStorage({

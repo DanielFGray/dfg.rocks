@@ -10,10 +10,21 @@ import { DrivingRoutes } from "../../server/services/drivingRoutes.js";
 import { openRouteServiceFakeHttp } from "../../server/services/openRouteServiceFake.js";
 import { testDatabaseEnv } from "../../scripts/testDatabase.js";
 import { databaseLayer } from "../../server/databaseLayer.js";
+import { Notices } from "../../server/services/notices.js";
+import { Push } from "../../server/services/push.js";
+import { PushFake } from "../../server/services/pushFake.js";
 
 /** Builds the production job list without starting a runner. */
 export const workerTestLayer = WorkerJobs.layer.pipe(
   Layer.provide(GoogleCalendar.layer),
+  // Pushes go to the fake push service, which keeps them for the test to read.
+  Layer.provideMerge(
+    Push.layer.pipe(
+      Layer.provide(PushFake.layerHttp),
+      Layer.provide(Notices.layer),
+      Layer.provideMerge(PushFake.layer),
+    ),
+  ),
   // OpenRouteService answers from its fake, so a job test sends no request out.
   Layer.provide(
     HomeAddresses.layerNoDeps.pipe(

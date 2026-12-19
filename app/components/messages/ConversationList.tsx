@@ -5,18 +5,18 @@ import { formatTime, unreadCount } from "./helpers.js";
 
 export function ConversationList({
   conversations,
-  activePartner,
+  activeMember,
   myId,
   getName,
   onSelect,
 }: {
   conversations: Map<string, Message[]>;
-  activePartner: string | null;
+  activeMember: string | null;
   myId: string;
   getName: (id: string) => string;
   onSelect: (id: string) => void;
 }) {
-  const partnerIds = Array.from(conversations.keys());
+  const memberIds = Array.from(conversations.keys());
 
   return (
     <div className="flex flex-col overflow-hidden rounded-xl border border-overlay/6 bg-card">
@@ -31,7 +31,7 @@ export function ConversationList({
         selectionMode="single"
         selectionBehavior="replace"
         disallowEmptySelection
-        selectedKeys={activePartner ? [activePartner] : []}
+        selectedKeys={activeMember ? [activeMember] : []}
         onSelectionChange={(keys) => {
           if (keys === "all") return;
           const id = keys.values().next().value;
@@ -39,17 +39,17 @@ export function ConversationList({
         }}
         className="min-h-0 flex-1 overflow-y-auto outline-hidden"
       >
-        {partnerIds.map((pid) => {
-          const thread = conversations.get(pid)!;
+        {memberIds.map((memberId) => {
+          const thread = conversations.get(memberId)!;
           const lastMsg = thread[thread.length - 1]!;
           const unread = unreadCount(thread, myId);
 
           return (
             <GridListItem
-              key={pid}
-              id={pid}
-              textValue={getName(pid)}
-              data-testid={`conv-${pid}`}
+              key={memberId}
+              id={memberId}
+              textValue={getName(memberId)}
+              data-testid={`conv-${memberId}`}
               className={cn(
                 "w-full cursor-pointer border-b border-overlay/4 px-4 py-3 text-left transition-colors",
                 "hover:bg-overlay/4",
@@ -58,7 +58,7 @@ export function ConversationList({
               )}
             >
               <div className="mb-1 flex items-center justify-between">
-                <span className="text-sm font-semibold text-primary">{getName(pid)}</span>
+                <span className="text-sm font-semibold text-primary">{getName(memberId)}</span>
                 <span className="ml-2 shrink-0 text-xs text-muted/40">
                   {formatTime(lastMsg.created_at)}
                 </span>

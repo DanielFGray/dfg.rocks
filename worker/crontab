@@ -1,6 +1,9 @@
 # Run the testimonial reminder sweep once per hour.
 0 * * * * testimonials__reminder_sweep ?jobKey=testimonials__reminder_sweep
 
+# Email a reminder for each bill left unpaid for 7 days, once a day (mid-morning in Chicago).
+0 15 * * * bills__remind ?jobKey=bills__remind
+
 # Bill the current America/Chicago month once per day.
 0 0 * * * bills__issue_monthly ?jobKey=bills__issue_monthly
 

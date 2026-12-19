@@ -538,6 +538,31 @@ describe("DFG Portal API", () => {
   );
 
   it.effect(
+    "materials: a notation file the importer cannot read uploads without notation tracks",
+    Effect.fnUntraced(function* () {
+      // Cut off inside the score-partwise header, so the importer throws while it reads the version.
+      const truncated = Buffer.from(
+        '<?xml version="1.0" encoding="UTF-8"?>\n<score-partwise version="3.1">\n  <part-list>\n',
+      );
+      const formData = new FormData();
+      formData.append(
+        "file",
+        new File([truncated], `truncated-${Date.now()}.musicxml`, { type: "application/xml" }),
+      );
+      formData.append("title", "Truncated Score");
+      formData.append("visibility", "global");
+      const upload = yield* reqEffect("POST", "/api/admin/materials/upload", {
+        body: formData,
+        cookie: adminCookie,
+      });
+      expect(upload.status).toBe(200);
+      const material = yield* resJson(upload);
+      expect(material.title).toBe("Truncated Score");
+      expect(material.notation_tracks).toBeNull();
+    }),
+  );
+
+  it.effect(
     "materials: upload dedupes by hash and repairs missing blobs",
     Effect.fnUntraced(function* () {
       const bytes = Buffer.from(`%PDF-1.4\n% dedupe test ${Date.now()}\n`);
@@ -1467,44 +1492,35 @@ describe("DFG Portal API", () => {
       expect(bookingResponse.status).toBe(200);
       // A pay-per-lesson booking holds the slot and sends the payer to Checkout for the deposit.
       expect((yield* resJson(bookingResponse))._tag).toBe("PayDeposit");
-      const hold = yield* Effect.tryPromise(() =>
+      // Stripe reports the paid Checkout Session to the webhook, with the metadata the booking
+      // gave the session; the lesson, its deposit and its bill follow.
+      expect(
+        (yield* reqEffect("GET", "/api/testing/pay-booking-deposit?username=student1")).status,
+      ).toBe(200);
+      const confirmed = yield* Effect.tryPromise(() =>
         testDb.query(
-          `select id from app_public.booking_holds
+          `select id as lesson_id from app_public.lessons
             where student_id = $1 and scheduled_at = '2027-01-12T22:30:00.000Z'`,
           [studentId],
         ),
       );
-      // The Stripe webhook confirms the paid hold; the lesson, its deposit and its bill follow.
-      const confirmed = yield* Effect.tryPromise(() =>
-        testDb.query(`select lesson_id from app_private.confirm_booking_hold($1, 'pi_api_test')`, [
-          hold.rows[0].id,
-        ]),
-      );
-      const obligation = yield* Effect.tryPromise(() =>
+      expect(confirmed.rows).toHaveLength(1);
+      // The deposit is held and the lesson has no bill: the bill is made when staff complete it.
+      const booked = yield* Effect.tryPromise(() =>
         testDb.query(
-          `select b.payer_id, b.status, b.total_cents, bli.line_type, d.amount_cents, d.status as deposit_status
-             from app_public.bill_line_items bli
-             join app_public.bills b on b.id = bli.bill_id
-             join app_public.lesson_deposits d on d.lesson_id = bli.lesson_id
-            where bli.lesson_id = $1`,
+          `select d.amount_cents, d.status as deposit_status,
+                  (select count(*)::int from app_public.bill_line_items where lesson_id = d.lesson_id) as bills
+             from app_public.lesson_deposits d
+            where d.lesson_id = $1`,
           [confirmed.rows[0].lesson_id],
         ),
       );
-      expect(obligation.rows).toEqual([
-        {
-          payer_id: studentId,
-          status: "issued",
-          total_cents: 12000,
-          line_type: "single_booking",
-          amount_cents: 2000,
-          deposit_status: "held",
-        },
-      ]);
+      expect(booked.rows).toEqual([{ amount_cents: 2000, deposit_status: "held", bills: 0 }]);
     }),
   );
 
   it.effect(
-    "admin-scheduled single-booking lessons are billed, and cancel or delete cancels the bill",
+    "a lesson has no bill until staff complete it, and deleting a completed lesson cancels its bill",
     Effect.fnUntraced(function* () {
       const created = yield* Effect.tryPromise(() =>
         testDb.query(
@@ -1554,17 +1570,24 @@ describe("DFG Portal API", () => {
       const deleted = yield* schedule("2027-02-09T22:00:00.000Z", "studio");
       const prepaid = yield* schedule("2027-02-16T22:00:00.000Z", "online");
 
-      expect(yield* billFor(cancelled)).toEqual([
-        { payer_id: bookedStudentId, status: "issued", total_cents: 9000, deposits: 0 },
-      ]);
-      expect(yield* billFor(prepaid)).toEqual([]);
-
+      // Scheduling bills nothing, and a cancel owes nothing.
+      expect(yield* billFor(cancelled)).toEqual([]);
       const cancel = yield* reqEffect("POST", `/api/admin/lessons/${cancelled}/cancel`, {
         cookie: adminCookie,
         body: {},
       });
       expect(cancel.status).toBe(200);
-      expect((yield* billFor(cancelled))[0].status).toBe("cancelled");
+      expect(yield* billFor(cancelled)).toEqual([]);
+
+      const complete = (lessonId: string) =>
+        reqEffect("POST", `/api/admin/lessons/${lessonId}/complete`, { cookie: adminCookie });
+      // A pay-per-lesson lesson is billed at completion; a lesson inside a monthly plan is not.
+      expect((yield* complete(deleted)).status).toBe(200);
+      expect(yield* billFor(deleted)).toEqual([
+        { payer_id: bookedStudentId, status: "issued", total_cents: 9000, deposits: 0 },
+      ]);
+      expect((yield* complete(prepaid)).status).toBe(200);
+      expect(yield* billFor(prepaid)).toEqual([]);
 
       const deletedBill = yield* Effect.tryPromise(() =>
         testDb.query(`select bill_id from app_public.bill_line_items where lesson_id = $1`, [
@@ -1641,16 +1664,15 @@ describe("DFG Portal API", () => {
     const rows = (text: string, values: unknown[]) =>
       Effect.tryPromise(() => testDb.query(text, values)).pipe(Effect.map((result) => result.rows));
 
-    /** The lesson, its deposit and its bill, and the credit the payer holds. */
+    /** The lesson, its deposit, how many bills name it (none until it is completed), and the payer's credit. */
     const state = (lessonId: string, student: string) =>
       Effect.gen(function* () {
         const [lesson] = yield* rows(
           `select l.status, l.scheduled_at,
                   d.status as deposit_status, d.refund_method, d.stripe_refund_id,
                   (select count(*)::int from app_public.lesson_deposits where lesson_id = l.id) as deposits,
-                  (select b.status from app_public.bill_line_items bli
-                     join app_public.bills b on b.id = bli.bill_id
-                    where bli.lesson_id = l.id) as bill_status
+                  (select count(*)::int from app_public.bill_line_items bli
+                    where bli.lesson_id = l.id) as bills
              from app_public.lessons l
              join app_public.lesson_deposits d on d.lesson_id = l.id
             where l.id = $1`,
@@ -1678,7 +1700,7 @@ describe("DFG Portal API", () => {
           deposit_status: "refunded",
           refund_method: "credit",
           stripe_refund_id: null,
-          bill_status: "cancelled",
+          bills: 0,
         });
         expect(after.credits).toEqual([2000]);
       }),
@@ -1698,7 +1720,7 @@ describe("DFG Portal API", () => {
           status: "cancelled",
           deposit_status: "captured",
           refund_method: null,
-          bill_status: "cancelled",
+          bills: 0,
         });
         expect(after.credits).toEqual([]);
       }),
@@ -1723,7 +1745,7 @@ describe("DFG Portal API", () => {
           status: "scheduled",
           deposit_status: "held",
           deposits: 1,
-          bill_status: "issued",
+          bills: 0,
         });
         expect(after.lesson.scheduled_at.toISOString()).toBe(target.toISOString());
         expect(
@@ -1786,7 +1808,7 @@ describe("DFG Portal API", () => {
           deposit_status: "refunded",
           refund_method: "card",
           stripe_refund_id: `re_fake_${paid.paymentIntent}`,
-          bill_status: "cancelled",
+          bills: 0,
         });
         expect(after.credits).toEqual([]);
       }),
@@ -1807,7 +1829,7 @@ describe("DFG Portal API", () => {
           deposit_status: "refunded",
           refund_method: "credit",
           stripe_refund_id: null,
-          bill_status: "cancelled",
+          bills: 0,
         });
         expect(after.credits).toEqual([2000]);
       }),
@@ -2143,6 +2165,57 @@ describe("DFG Portal API", () => {
       const msgList = yield* resJson(msgs);
       expect(msgList.some((m: any) => m.sender_id === childId)).toBe(true);
 
+      // The teacher writes to the child. The parent, acting for the child, reads and clears it.
+      const teacherResult = yield* Effect.tryPromise(() =>
+        testDb.query(
+          `select * from app_private.really_create_user($1::citext, $2, null, true, $3::citext, $4)`,
+          ["teacher1", "Test Teacher", "teacher1@test.com", "teacher123"],
+        ),
+      );
+      const teacherId = teacherResult.rows[0].id;
+      yield* Effect.tryPromise(() =>
+        testDb.query(`update app_public.users set role = 'teacher' where id = $1`, [teacherId]),
+      );
+      const sendToChild = (body: string) =>
+        Effect.tryPromise(() =>
+          testDb.query(
+            `insert into app_public.messages (sender_id, recipient_id, body) values ($1, $2, $3) returning id`,
+            [teacherId, childId, body],
+          ),
+        ).pipe(Effect.map((result) => result.rows[0].id as string));
+      const isRead = (messageId: string) =>
+        Effect.tryPromise(() =>
+          testDb.query(`select is_read from app_public.messages where id = $1`, [messageId]),
+        ).pipe(Effect.map((result) => result.rows[0].is_read as boolean));
+
+      const toChild = yield* sendToChild("Practise your scales");
+      const listed = yield* resJson(
+        yield* reqEffect("GET", "/api/messages", { cookie: parentCookie }),
+      );
+      expect(listed.find((m: any) => m.id === toChild)?.is_read).toBe(false);
+      const readByParent = yield* reqEffect("PATCH", `/api/messages/${toChild}`, {
+        body: { is_read: true },
+        cookie: parentCookie,
+      });
+      expect(readByParent.status).toBe(200);
+      expect(yield* isRead(toChild)).toBe(true);
+
+      // Acting for no one, the same parent no longer clears the child's messages.
+      const notActing = yield* sendToChild("Bring your book");
+      yield* Effect.tryPromise(() =>
+        testDb.query(`update app_private.sessions set active_student_id = null where id = $1`, [
+          sessionResult.rows[0].id,
+        ]),
+      );
+      yield* reqEffect("PATCH", `/api/messages/${notActing}`, {
+        body: { is_read: true },
+        cookie: parentCookie,
+      });
+      expect(yield* isRead(notActing)).toBe(false);
+
+      yield* Effect.tryPromise(() =>
+        testDb.query("delete from app_public.users where id = $1", [teacherId]),
+      );
       yield* Effect.tryPromise(() =>
         testDb.query("delete from app_public.student_materials where material_id = $1", [
           materialId,
@@ -2294,6 +2367,18 @@ describe("DFG Portal API", () => {
           cookie: otherPayer.cookie,
         }).pipe(Effect.flatMap(resJson));
         expect(otherBills).toEqual([]);
+
+        // Paying online needs the payBills capability: staff hold none, the payer does. An amount
+        // under half the open balance is refused with 400 before any payment page is made, so
+        // the 403s below are the role check alone.
+        const checkout = (cookie: string) =>
+          reqEffect("POST", `/api/my-bills/bills/${billId}/checkout`, {
+            cookie,
+            body: { amount_cents: 100 },
+          }).pipe(Effect.map((res) => res.status));
+        expect(yield* checkout(teacher.cookie)).toBe(403);
+        expect(yield* checkout(adminCookie)).toBe(403);
+        expect(yield* checkout(payer.cookie)).toBe(400);
 
         // The payer reads every one of the same URLs, so the refusals above come from access rules.
         expect(yield* statuses(all, payer.cookie)).toEqual(all.map((path) => [path, 200]));
@@ -2551,6 +2636,35 @@ describe("DFG Portal API", () => {
       );
       expect(byOther.status).toBe(200);
       expect(yield* resJson(byOther)).toEqual([]);
+    }),
+  );
+
+  it.effect("a focus report records on a live session and answers success after sign-out", () =>
+    Effect.gen(function* () {
+      yield* Effect.tryPromise(() =>
+        testDb.query(
+          `select app_private.really_create_user('focus_reporter', 'Focus Reporter', null, true, 'focus_reporter@test.com', 'focus_reporter123')`,
+        ),
+      );
+      const login = yield* reqEffect("POST", "/api/login", {
+        body: { id: "focus_reporter", password: "focus_reporter123" },
+      });
+      expect(login.status).toBe(200);
+      const cookie = getCookie(login)!;
+      const tab = crypto.randomUUID();
+      const report = (focused: boolean, cookie?: string) =>
+        reqEffect("POST", "/api/push/focus", { body: { tab, focused }, cookie });
+
+      expect((yield* report(true, cookie)).status).toBe(200);
+      const focused = yield* Effect.tryPromise(() =>
+        testDb.query(`select 1 from app_private.sessions where focused_tab = $1`, [tab]),
+      );
+      expect(focused.rowCount).toBe(1);
+
+      // A closing tab's last report can arrive after its session ended.
+      yield* reqEffect("POST", "/api/logout", { cookie });
+      expect((yield* report(false, cookie)).status).toBe(200);
+      expect((yield* report(false)).status).toBe(200);
     }),
   );
 });

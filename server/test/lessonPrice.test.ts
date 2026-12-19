@@ -94,6 +94,8 @@ describe("booking options", () => {
           { minutes: 60, price_cents: 3000 },
           { minutes: 90, price_cents: 6000 },
         ],
+        // Away from the student's home, no mileage.
+        mileage_cents: 0,
       },
       {
         location_type: "online",
@@ -104,6 +106,7 @@ describe("booking options", () => {
           { minutes: 60, price_cents: 6000 },
           { minutes: 90, price_cents: 9000 },
         ],
+        mileage_cents: 0,
       },
     ]);
   });

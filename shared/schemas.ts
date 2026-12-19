@@ -1,3 +1,4 @@
+import { PaymentHandles } from "./api/paymentHandles.js";
 import * as S from "effect/Schema";
 import { StudentInstrument } from "./studentProfile.js";
 import { ContactMethod } from "./contactOptions.js";
@@ -260,6 +261,16 @@ export const Message = S.Struct({
 });
 
 export type Message = S.Schema.Type<typeof Message>;
+
+/** An account on one side of a message: its role decides which side, its name labels it. */
+export const MessageParticipant = S.Struct({
+  id: S.String,
+  username: S.String,
+  name: S.NullOr(S.String),
+  role: UserRole,
+});
+
+export type MessageParticipant = S.Schema.Type<typeof MessageParticipant>;
 
 export const Family = S.Struct({
   id: S.String,
@@ -753,6 +764,10 @@ export const MyBillDetailResponse = S.Struct({
       created_at: S.DateFromString,
     }),
   ),
+  // What the payer still owes: the total and adjustments less credits and payments. Zero unless
+  // the bill is issued.
+  outstanding_cents: S.Finite,
+  payment_handles: PaymentHandles,
 });
 export type MyBillDetailResponse = S.Schema.Type<typeof MyBillDetailResponse>;
 

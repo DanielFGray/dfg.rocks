@@ -38,6 +38,15 @@ const loginAsParentWithTwoChildren = async (page: Page) => {
   return { one, two };
 };
 
+/**
+ * Picks a student from the cards a parent sees with none active. The dashboard shows before and
+ * after the switch, so this waits for the nav switcher, which shows the server's active student.
+ */
+const switchViaCard = async (page: Page, student: Child, name: string) => {
+  await page.getByTestId(`switch-to-${student.id}`).click();
+  await expect(page.locator('[data-testid="student-switcher"]:visible')).toContainText(name);
+};
+
 /** The nav switcher is the way to change student once one is active; the cards show only with none. */
 const switchViaNav = async (page: Page, student: Child, name: string) => {
   await page.locator('[data-testid="student-switcher"]:visible').click();
@@ -100,8 +109,7 @@ test.describe("active-student switching parity", () => {
     await expect(page.getByTestId(`student-card-${two.id}`)).toBeVisible();
 
     // Switch to Ada; the greeting uses the active child's first name
-    await page.getByTestId(`switch-to-${one.id}`).click();
-    await expect(page.getByTestId("dashboard")).toBeVisible();
+    await switchViaCard(page, one, "Ada Parity");
     await expect(page.getByText("Welcome back, Ada")).toBeVisible();
     await expect(page.getByText("No upcoming lessons")).toBeVisible();
 
@@ -130,7 +138,7 @@ test.describe("active-student switching parity", () => {
     await testing.enroll(two.username, "Guitar Fundamentals");
 
     // Switch to Ada
-    await page.getByTestId(`switch-to-${one.id}`).click();
+    await switchViaCard(page, one, "Ada Parity");
     await page.goto("/courses");
     await expect(page.getByTestId("courses")).toBeVisible();
     await expect(page.getByText("Piano Basics")).toBeVisible();
@@ -153,8 +161,7 @@ test.describe("active-student switching parity", () => {
     const { one, two } = await loginAsParentWithTwoChildren(page);
 
     // Each child writes to the teacher while active, so each message belongs to one child.
-    await page.getByTestId(`switch-to-${one.id}`).click();
-    await expect(page.getByTestId("dashboard")).toBeVisible();
+    await switchViaCard(page, one, "Ada Parity");
     await postAsActiveStudent(page, "/api/messages", {
       recipient_id: teacherId,
       body: "Message from Ada",
@@ -199,6 +206,47 @@ test.describe("active-student switching parity", () => {
     await expect(page.getByText("A message I sent")).toBeVisible();
   });
 
+  test("a parent acting for a child reads and clears the child's unread message", async ({
+    page,
+    testing,
+  }) => {
+    await testing.login({ username: "test_teacher_parity", role: "teacher", name: "Test Teacher" });
+    const { one, two } = await loginAsParentWithTwoChildren(page);
+    await testing.seedMessage({
+      sender_username: "test_teacher_parity",
+      recipient_username: one.username,
+      body: "Practise your scales",
+    });
+    await testing.seedMessage({
+      sender_username: "test_teacher_parity",
+      recipient_username: two.username,
+      body: "Bring your book",
+    });
+    const navUnread = page.getByTestId("portal-nav").getByTestId("nav-messages-unread");
+
+    // The nav count and the dashboard both count the child's message, not the parent's.
+    await switchViaCard(page, one, "Ada Parity");
+    await page.goto("/dashboard");
+    await expect(page.getByText("New Messages")).toBeVisible();
+    await expect(navUnread).toHaveText("1");
+
+    // Opening the thread marks it read for the child, and it stays read.
+    await page.goto("/messages");
+    await expect(page.getByText("Practise your scales")).toBeVisible();
+    await expect(navUnread).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByText("Practise your scales")).toBeVisible();
+    await expect(navUnread).toHaveCount(0);
+    await page.goto("/dashboard");
+    await expect(page.getByText("New Messages")).not.toBeVisible();
+
+    // Switching to Ben shows Ben's unread message, not Ada's cleared count, with no reload.
+    await switchViaNav(page, two, "Ben Parity");
+    await expect(navUnread).toHaveText("1");
+    await switchViaNav(page, one, "Ada Parity");
+    await expect(navUnread).toHaveCount(0);
+  });
+
   test("practice log shows only on the dashboard of the child who logged it", async ({
     page,
     testing,
@@ -215,8 +263,7 @@ test.describe("active-student switching parity", () => {
     });
     await testing.assignMaterial(one.username, title, 0);
 
-    await page.getByTestId(`switch-to-${one.id}`).click();
-    await expect(page.getByTestId("dashboard")).toBeVisible();
+    await switchViaCard(page, one, "Ada Parity");
     await postAsActiveStudent(page, "/api/practice-logs", {
       material_id: materialId,
       rating: 4,

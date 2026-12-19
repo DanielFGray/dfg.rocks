@@ -4,8 +4,7 @@ import { runnerOn } from "@danielfgray/stompbox/db";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
 import { sql } from "kysely";
 import type { DB } from "../../generated/db.js";
-import { MilesStatus, MileageSettings, type HomeAddress } from "../../shared/api/homeAddresses.js";
-import { effectiveMiles } from "../../shared/mileage.js";
+import { MilesStatus, MileageSettings } from "../../shared/api/homeAddresses.js";
 import { makeAddJob } from "../addJob.js";
 import { OwnerPool } from "../pools.js";
 import { DrivingRoutes } from "./drivingRoutes.js";
@@ -31,23 +30,19 @@ const AddressRow = S.Struct({
   miles_status: MilesStatus,
   round_trip_miles: S.NullOr(S.Finite),
   miles_override: S.NullOr(S.Finite),
+  miles: S.NullOr(S.Finite),
 });
 
-const addressColumns = [
-  "student_id",
-  "address",
-  "miles_status",
-  "round_trip_miles",
-  "miles_override",
-] as const;
-
-const toHomeAddress = (row: typeof AddressRow.Type): HomeAddress => ({
-  ...row,
-  miles: effectiveMiles({
-    roundTripMiles: row.round_trip_miles,
-    milesOverride: row.miles_override,
-  }),
-});
+/** The address row's columns and the miles a booking uses (app_public.home_address_miles). */
+const addressColumns = (row: string) =>
+  [
+    "student_id",
+    "address",
+    "miles_status",
+    "round_trip_miles",
+    "miles_override",
+    sql<number | null>`app_public.home_address_miles(${sql.ref(row)})`.as("miles"),
+  ] as const;
 
 /**
  * Students' home addresses, their driving miles from the studio's home base, and the admin
@@ -79,10 +74,10 @@ export class HomeAddresses extends Context.Service<HomeAddresses>()("dfg-rocks/h
         const row = yield* visitor.maybe(AddressRow, (k) =>
           k
             .selectFrom("app_public.home_addresses")
-            .select(addressColumns)
+            .select(addressColumns("home_addresses"))
             .where("student_id", "=", studentId),
         );
-        return Option.map(row, toHomeAddress);
+        return row;
       }),
 
       /** Saves the address. A changed address resets its miles, and a trigger queues the miles job. */
@@ -92,9 +87,9 @@ export class HomeAddresses extends Context.Service<HomeAddresses>()("dfg-rocks/h
             .insertInto("app_public.home_addresses")
             .values({ student_id: studentId, address })
             .onConflict((oc) => oc.column("student_id").doUpdateSet({ address }))
-            .returning(addressColumns),
+            .returning(addressColumns("home_addresses")),
         );
-        return toHomeAddress(row);
+        return row;
       }),
 
       /** Staff's correction of the miles, or null to remove it. Refused for anyone but staff. */
@@ -106,14 +101,14 @@ export class HomeAddresses extends Context.Service<HomeAddresses>()("dfg-rocks/h
           k
             .selectFrom(
               sql<
-                typeof AddressRow.Encoded
+                Omit<typeof AddressRow.Encoded, "miles">
               >`app_public.set_home_address_miles(${studentId}::uuid, ${miles}::double precision)`.as(
                 "h",
               ),
             )
-            .selectAll(),
+            .select(addressColumns("h")),
         );
-        return toHomeAddress(row);
+        return row;
       }),
 
       settings: readSettings,

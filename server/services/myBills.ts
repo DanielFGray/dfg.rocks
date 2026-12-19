@@ -5,6 +5,8 @@ import type { DB } from "../../generated/db.js";
 import { Pdf } from "./pdf.js";
 import { BillingLedger } from "./billingLedger.js";
 import { NotFound } from "@danielfgray/stompbox/http";
+import { Denied } from "../../shared/api/errors.js";
+import { isPayableAmount } from "../../shared/billPayment.js";
 
 /**
  * This file's queries, typed by the generated tables and run on the visitor
@@ -119,6 +121,59 @@ export class MyBills extends Context.Service<MyBills>()("dfg-rocks/myBills", {
     const pdf = yield* Pdf;
     const ledger = yield* BillingLedger;
 
+    // What the payments recorded against the bill add up to, as RLS shows them to the caller.
+    const paymentsAllocatedTo = (billId: string) =>
+      visitor
+        .one(Schema.Struct({ cents: Schema.Finite }), (k) =>
+          k
+            .selectFrom("app_public.payment_allocations")
+            .select(sql<number>`coalesce(sum(amount_cents), 0)::int`.as("cents"))
+            .where("bill_id", "=", billId),
+        )
+        .pipe(Effect.map((row) => row.cents));
+
+    const billDetail = Effect.fn("billDetail")(function* (billId: string) {
+      const bill = yield* visitor.maybe(BillRow, (k) =>
+        k.selectFrom("app_public.bills").selectAll().where("id", "=", billId),
+      );
+      const found = yield* Effect.fromOption(bill, () =>
+        new NotFound({ message: "Bill not found" }),
+      );
+
+      const lineItems = yield* visitor.all(BillLineItemRow, (k) =>
+        k
+          .selectFrom("app_public.bill_line_items")
+          .selectAll()
+          .where("bill_id", "=", billId)
+          .orderBy("created_at"),
+      );
+
+      const adjustments = yield* visitor.all(BillAdjustmentRow, (k) =>
+        k
+          .selectFrom("app_public.bill_adjustments")
+          .selectAll()
+          .where("bill_id", "=", billId)
+          .orderBy("created_at"),
+      );
+
+      const creditApplications = yield* visitor.all(CreditApplicationRow, (k) =>
+        k
+          .selectFrom("app_public.credit_applications")
+          .selectAll()
+          .where("bill_id", "=", billId)
+          .orderBy("created_at"),
+      );
+
+      const paidCents = yield* paymentsAllocatedTo(billId);
+      return {
+        ...found,
+        lineItems,
+        adjustments,
+        creditApplications,
+        outstandingCents: outstandingCents(found, adjustments, creditApplications, paidCents),
+      };
+    });
+
     return {
       overview: Effect.fn("overview")(function* () {
         const bills = yield* visitor.all(BillRow, (k) =>
@@ -181,39 +236,24 @@ export class MyBills extends Context.Service<MyBills>()("dfg-rocks/myBills", {
         );
       }),
 
-      billDetail: Effect.fn("billDetail")(function* (billId: string) {
-        const bill = yield* visitor.maybe(BillRow, (k) =>
-          k.selectFrom("app_public.bills").selectAll().where("id", "=", billId),
-        );
-        const found = yield* Effect.fromOption(bill, () =>
-          new NotFound({ message: "Bill not found" }),
-        );
+      billDetail,
 
-        const lineItems = yield* visitor.all(BillLineItemRow, (k) =>
-          k
-            .selectFrom("app_public.bill_line_items")
-            .selectAll()
-            .where("bill_id", "=", billId)
-            .orderBy("created_at"),
-        );
-
-        const adjustments = yield* visitor.all(BillAdjustmentRow, (k) =>
-          k
-            .selectFrom("app_public.bill_adjustments")
-            .selectAll()
-            .where("bill_id", "=", billId)
-            .orderBy("created_at"),
-        );
-
-        const creditApplications = yield* visitor.all(CreditApplicationRow, (k) =>
-          k
-            .selectFrom("app_public.credit_applications")
-            .selectAll()
-            .where("bill_id", "=", billId)
-            .orderBy("created_at"),
-        );
-
-        return { ...found, lineItems, adjustments, creditApplications };
+      /**
+       * The bill a payer is about to pay online, when `amountCents` is an amount they may pay: the
+       * bill is issued and the amount is from half its open balance up to all of it.
+       */
+      payableBill: Effect.fn("payableBill")(function* (billId: string, amountCents: number) {
+        const detail = yield* billDetail(billId);
+        if (detail.status !== "issued" || !isPayableAmount(detail.outstandingCents, amountCents)) {
+          return yield* new Denied({
+            message: "That amount cannot be paid on this bill",
+          });
+        }
+        return {
+          id: detail.id,
+          billNumber: detail.bill_number,
+          payerId: detail.payer_id,
+        };
       }),
 
       payments: Effect.fn("payments")(function* () {
@@ -362,4 +402,17 @@ export class MyBills extends Context.Service<MyBills>()("dfg-rocks/myBills", {
   static readonly layer = Layer.effect(this, this.make).pipe(
     Layer.provide(Layer.mergeAll(Pdf.layer, BillingLedger.layer)),
   );
+}
+
+/** What a bill still asks of its payer, or zero for a bill that is not issued. */
+function outstandingCents(
+  bill: { total_cents: number; status: string },
+  adjustments: ReadonlyArray<{ amount_cents: number }>,
+  creditApplications: ReadonlyArray<{ amount_cents: number }>,
+  paidCents: number,
+): number {
+  if (bill.status !== "issued") return 0;
+  const sum = (rows: ReadonlyArray<{ amount_cents: number }>) =>
+    rows.reduce((total, row) => total + row.amount_cents, 0);
+  return Math.max(0, bill.total_cents + sum(adjustments) - sum(creditApplications) - paidCents);
 }

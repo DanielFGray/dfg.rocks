@@ -2,7 +2,6 @@ import { Effect } from "effect";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api.js";
-import { useAuth } from "../../lib/hooks/useAuth.js";
 import { Main } from "../../components/ui/Container.js";
 import { Card } from "../../components/ui/Card.js";
 import { Button } from "../../components/ui/Button.js";
@@ -15,26 +14,28 @@ import {
   billStatusBadge,
   statusLabel,
 } from "../../components/billing/helpers.js";
+import { PayBillPanel } from "../../components/billing/PayBillPanel.js";
 import { Table, TableHead, TableFoot, Tr, Th, Td } from "../../components/ui/Table.js";
 
 export const Route = createFileRoute("/_authed/bills/$billId")({
   head: () => ({ meta: [{ title: "Bill | DFG Portal" }] }),
+  validateSearch: (search: Record<string, unknown>): { paid?: boolean } =>
+    // The router has already parsed the query value, so ?paid=1 arrives as a number and the
+    // ?paid=true it rewrites to arrives as a boolean.
+    search.paid ? { paid: true } : {},
   component: BillDetailPage,
   pendingComponent: () => <Main className="text-muted">Loading...</Main>,
 });
 
 function BillDetailPage() {
   const { billId } = Route.useParams();
-  const { user } = useAuth();
+  const paidReturn = Route.useSearch().paid === true;
   const [tab, setTab] = useState<string | number>("lineItems");
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["my-bills", "bill", billId],
     queryFn: () => Effect.runPromise(api.myBills.billDetail({ params: { id: billId } })),
-    enabled: !!user && user.role !== "admin",
   });
-
-  if (!user || user.role === "admin") return null;
 
   if (isLoading) {
     return (
@@ -82,10 +83,25 @@ function BillDetailPage() {
         </div>
       </div>
 
-      {/*
-        Payment goes here: the Pay button, and the studio's Venmo, Zelle and PayPal handles with the
-        bill number to put in the note (docs/design/paid-booking.md, "Paying a bill").
-      */}
+      {paidReturn && (
+        <p
+          role="status"
+          className="mb-6 rounded-lg bg-green-500/15 p-3 text-sm text-green-700 dark:text-green-300"
+          data-testid="payment-returned"
+        >
+          Thank you. Your payment shows here once Stripe confirms it. A bank payment can take a few
+          days.
+        </p>
+      )}
+
+      {bill.outstanding_cents > 0 && (
+        <PayBillPanel
+          billId={bill.id}
+          billNumber={bill.bill_number}
+          outstandingCents={bill.outstanding_cents}
+          handles={bill.payment_handles}
+        />
+      )}
 
       <div className="mb-6 grid gap-4 sm:grid-cols-4">
         <Card>

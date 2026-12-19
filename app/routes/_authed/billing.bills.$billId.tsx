@@ -14,15 +14,16 @@ export const Route = createFileRoute("/_authed/billing/bills/$billId")({
 
 function BillDetailPage() {
   const { billId } = Route.useParams();
-  const { isAdmin } = useAuth();
+  const { can } = useAuth();
+  const canAdminister = can("administer");
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["admin", "billing", "bill", billId],
     queryFn: () => Effect.runPromise(api.billsAdmin.getBill({ params: { id: billId } })),
-    enabled: isAdmin,
+    enabled: canAdminister,
   });
 
-  if (!isAdmin) return null;
+  if (!canAdminister) return null;
 
   return (
     <Main>

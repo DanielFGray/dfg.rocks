@@ -8,6 +8,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { api } from "../../lib/api.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
+import { userCan } from "../../lib/capabilities.js";
 import { AdminDashboard } from "../../components/dashboard/AdminDashboard.js";
 import { StudentDashboard } from "../../components/dashboard/StudentDashboard.js";
 import { ParentOnboarding } from "../../components/dashboard/ParentOnboarding.js";
@@ -44,7 +45,7 @@ const getDashboardPageData = createServerFn({ method: "GET" }).handler(() =>
         const effective = resolveEffectiveStudent(session);
         const filterStudentId = effective.isActing ? effective.studentId : undefined;
 
-        if (session.user.role === "admin") {
+        if (userCan(session.user, "administer")) {
           const today = todayRange();
           const week = weekRange();
           const data = yield* Effect.all({
@@ -193,7 +194,7 @@ function EmailVerificationBanner() {
 
 function DashboardPage() {
   const router = useRouter();
-  const { user, isAdmin, isParent, familyStudents, activeStudentId } = useAuth();
+  const { user, can, isParent, familyStudents, activeStudentId } = useAuth();
   const data = Route.useLoaderData();
 
   const showParentOnboarding = isParent && familyStudents.length === 0;
@@ -201,7 +202,7 @@ function DashboardPage() {
   return (
     <main data-testid="dashboard" className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 md:px-8">
       {user && !user.is_verified ? <EmailVerificationBanner /> : null}
-      {isAdmin && data.kind === "admin" ? (
+      {can("administer") && data.kind === "admin" ? (
         <AdminDashboard
           todayLessons={data.todayLessons}
           weekLessons={data.weekLessons}

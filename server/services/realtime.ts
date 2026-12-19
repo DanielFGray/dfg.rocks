@@ -16,6 +16,7 @@ import { sql } from "kysely";
 import * as S from "effect/Schema";
 import pg from "pg";
 import { OwnerPool } from "../pools.js";
+import { outboxStart, readOutbox } from "./realtimeOutbox.js";
 import { runnerOn } from "@danielfgray/stompbox/db";
 import type { DB } from "../../generated/db.js";
 type QueryKey = readonly string[];
@@ -73,7 +74,8 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
   make: Effect.gen(function* () {
     // The pool is bound here, so the service's methods stay free of
     // OwnerPool in their context: handlers call them where no pool is provided.
-    const owner = runnerOn<DB, never>(Effect.succeed(yield* OwnerPool));
+    const pool = yield* OwnerPool;
+    const owner = runnerOn<DB, never>(Effect.succeed(pool));
     const databaseUrl = yield* Config.Redacted("DATABASE_URL");
     const hub = yield* PubSub.unbounded<RealtimeMessage>();
 
@@ -256,35 +258,36 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
     });
 
     // Events written before this process started were delivered by whoever listened then.
-    let highWater =
-      Option.getOrUndefined(
-        yield* owner.maybe(
-          MaxIdColumns,
-          (k) =>
-            k
-              .selectFrom("app_private.realtime_events")
-              .select((eb) => eb.fn.coalesce(eb.fn.max("id"), eb.lit(0)).as("max")),
-        ),
-      )?.max ?? 0;
+    let watermark = yield* outboxStart.pipe(Effect.provideService(OwnerPool, pool));
+    let waiting = false;
+    let watermarkMovedAt = Date.now();
+    let stallReported = false;
 
-    const drainNewRows = Effect.gen(function* () {
-      const rows = yield* owner.all(
-        EventColumns,
-        (k) =>
-          k
-            .selectFrom("app_private.realtime_events")
-            .select(["id", "topic", "event", "subject"])
-            .where("id", ">", highWater)
-            .orderBy("id"),
-      );
-      for (const row of rows) {
+    const drainOutbox = Effect.gen(function* () {
+      const window = yield* readOutbox(watermark).pipe(Effect.provideService(OwnerPool, pool));
+      for (const row of window.events) {
         yield* processEvent(row);
-        highWater = row.id;
+      }
+      if (window.bound !== watermark) {
+        watermark = window.bound;
+        watermarkMovedAt = Date.now();
+        stallReported = false;
+      }
+      waiting = window.waiting;
+      if (waiting && !stallReported && Date.now() - watermarkMovedAt > STALL_WARNING_MS) {
+        stallReported = true;
+        yield* Effect.logWarning(
+          "Realtime events are held back by a write transaction that has stayed open",
+          { watermark, heldForMs: Date.now() - watermarkMovedAt },
+        );
       }
     });
 
     // One connection's lifetime: LISTEN, read rows that arrived while nothing
     // listened, then read again on each notification until the connection is lost.
+    // While committed events wait behind an older open transaction, a timer reads
+    // again: that transaction may end without writing an event, and so without a
+    // notification.
     const listen = Effect.scoped(
       Effect.gen(function* () {
         const lost = yield* Deferred.make<never, SqlError>();
@@ -297,10 +300,15 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
           try: () => client.query("LISTEN realtime_events"),
           catch: toSqlError("LISTEN realtime_events failed"),
         });
-        yield* drainNewRows;
+        yield* Effect.forkScoped(
+          Effect.sync(() => {
+            if (waiting) Queue.offerUnsafe(notifications, undefined);
+          }).pipe(Effect.repeat(Schedule.spaced(WAITING_RETRY))),
+        );
+        yield* drainOutbox;
         yield* Effect.raceFirst(
           Stream.fromQueue(notifications).pipe(
-            Stream.mapEffect(() => drainNewRows),
+            Stream.mapEffect(() => drainOutbox),
             Stream.runDrain,
           ),
           Deferred.await(lost),
@@ -345,13 +353,11 @@ const toSqlError = (message: string) => (cause: unknown) =>
 const StaffIdColumns = S.Struct({ id: S.String });
 const UserIdColumns = S.Struct({ user_id: S.String });
 const StudentIdColumns = S.Struct({ student_id: S.String });
-const MaxIdColumns = S.Struct({ max: S.Finite });
-const EventColumns = S.Struct({
-  id: S.Finite,
-  topic: S.String,
-  event: S.String,
-  subject: S.String,
-});
+
+/** How often to read again while committed events wait behind an older open transaction. */
+const WAITING_RETRY = "250 millis";
+/** How long the watermark may stay still, with events waiting, before a warning is logged. */
+const STALL_WARNING_MS = 30_000;
 
 /**
  * A dedicated LISTEN connection outside the pool. pg reports a dropped
