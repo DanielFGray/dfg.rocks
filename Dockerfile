@@ -1,4 +1,4 @@
-FROM oven/bun:1.4.4 AS base
+FROM oven/bun:1.5.0 AS base
 WORKDIR /app
 
 FROM base AS deps
@@ -26,4 +26,4 @@ ENV NODE_ENV=production
 ENV PORT=3000
 EXPOSE 3000
 
-CMD ["bun", "run", "start"]
+CMD ["bun", "server/main.ts"]
