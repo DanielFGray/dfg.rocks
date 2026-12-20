@@ -8,6 +8,7 @@
 export const forTeachers = {
   headline: "Your studio, your site, your students' music, playable.",
   sub: "A studio website and student portal for independent music teachers and small studios, set up for you. Built by a working drum teacher.",
+  featuresHeading: "What you get",
   features: [
     "Your own studio site with lessons, rates and a contact form",
     "A student and family portal with lessons, notes and assignments",
@@ -19,16 +20,24 @@ export const forTeachers = {
   demo: { label: "See the live demo", href: "/" },
   beta: {
     spots: 5,
-    freeMonths: 2,
-    founderPrice: "$9 a month for 12 months",
-    regularPrice: "$14 a month or $140 a year",
+    heading: "Beta",
+    offer:
+      "Free for the first 2 months, then the founding price: $9 a month for 12 months (regular $14 a month or $140 a year).",
     multiTeacher: "Studios with several teachers: ask me.",
+    spotsOpen: (open: number, total: number) => `${open} of ${total} spots open.`,
+    allTaken: "All spots are taken.",
     fullHeading: "The beta is full.",
     fullBody: "Leave your details and I'll put you on the waitlist for the next round.",
+    applyHeading: "Apply for the beta",
+    waitlistHeading: "Join the waitlist",
+    applyButton: "Send application",
+    waitlistButton: "Join the waitlist",
+    thanks: "Thanks. Your application is in. I reply within a few days.",
+    waitlistThanks: "Thanks. You're on the waitlist for the next round. I reply within a few days.",
   },
   openSource: {
     text: "Open source (AGPL): the code is free to run yourself. You pay for the hosting, setup and support.",
     repo: { label: "View the repository", href: "https://github.com/DanielFGray/dfg.rocks" },
   },
   formNote: "I set up each beta studio myself, so spots are limited. I'll reply within a few days.",
-} as const;
+};

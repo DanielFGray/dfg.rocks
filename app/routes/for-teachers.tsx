@@ -42,7 +42,7 @@ function ForTeachersPage() {
       </section>
 
       <section className="space-y-3">
-        <h2 className="text-2xl font-semibold">What you get</h2>
+        <h2 className="text-2xl font-semibold">{forTeachers.featuresHeading}</h2>
         <ul className="list-disc space-y-2 pl-6 text-muted">
           {forTeachers.features.map((feature) => (
             <li key={feature}>{feature}</li>
@@ -51,17 +51,19 @@ function ForTeachersPage() {
       </section>
 
       <Card className="space-y-2" data-testid="beta-offer">
-        <h2 className="text-2xl font-semibold">Beta: {forTeachers.beta.spots} spots</h2>
-        <p>
-          Free for the first {forTeachers.beta.freeMonths} months, then the founding price:{" "}
-          {forTeachers.beta.founderPrice}. Regular price {forTeachers.beta.regularPrice}.
-        </p>
+        <h2 className="text-2xl font-semibold">
+          {forTeachers.beta.heading}: {forTeachers.beta.spots} spots
+        </h2>
+        <p>{forTeachers.beta.offer}</p>
         <p className="text-muted">{forTeachers.beta.multiTeacher}</p>
         {status.isSuccess ? (
           <p data-testid="beta-spots-left" className="text-sm text-muted">
             {full
-              ? "All spots are taken."
-              : `${forTeachers.beta.spots - accepted} of ${forTeachers.beta.spots} spots open.`}
+              ? forTeachers.beta.allTaken
+              : forTeachers.beta.spotsOpen(
+                  forTeachers.beta.spots - accepted,
+                  forTeachers.beta.spots,
+                )}
           </p>
         ) : null}
       </Card>
@@ -140,11 +142,7 @@ function BetaApplicationForm({ waitlist }: { waitlist: boolean }) {
   if (submit.isSuccess) {
     return (
       <Card data-testid="beta-thanks">
-        <p>
-          Thanks.{" "}
-          {waitlist ? "You're on the waitlist for the next round." : "Your application is in."} I
-          reply within a few days.
-        </p>
+        <p>{waitlist ? forTeachers.beta.waitlistThanks : forTeachers.beta.thanks}</p>
       </Card>
     );
   }
@@ -159,7 +157,7 @@ function BetaApplicationForm({ waitlist }: { waitlist: boolean }) {
       }}
     >
       <h2 className="text-2xl font-semibold">
-        {waitlist ? "Join the waitlist" : "Apply for the beta"}
+        {waitlist ? forTeachers.beta.waitlistHeading : forTeachers.beta.applyHeading}
       </h2>
       <p className="text-sm text-muted">{forTeachers.formNote}</p>
       <Input
@@ -231,7 +229,7 @@ function BetaApplicationForm({ waitlist }: { waitlist: boolean }) {
         </p>
       ) : null}
       <Button type="submit" variant="primary" disabled={submit.isPending}>
-        {waitlist ? "Join the waitlist" : "Send application"}
+        {waitlist ? forTeachers.beta.waitlistButton : forTeachers.beta.applyButton}
       </Button>
     </form>
   );

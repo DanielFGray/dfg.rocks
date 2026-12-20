@@ -79,20 +79,7 @@ export class BetaApplications extends Context.Service<BetaApplications>()(
         /** Every application, newest first. Runs as the visitor, so only staff see the rows. */
         listApplications: Effect.fn("listApplications")(function* () {
           return yield* visitor.all(BetaApplicationRow, (k) =>
-            k
-              .selectFrom("app_public.beta_applications")
-              .select([
-                "id",
-                "name",
-                "email",
-                "instruments",
-                "student_count",
-                "current_tools",
-                "teacher_count",
-                "accepted",
-                "created_at",
-              ])
-              .orderBy("created_at", "desc"),
+            k.selectFrom("app_public.beta_applications").selectAll().orderBy("created_at", "desc"),
           );
         }),
         setAccepted: Effect.fn("setAccepted")(function* (id: string, accepted: boolean) {
