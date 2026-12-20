@@ -68,7 +68,8 @@ export const Route = createFileRoute("/")({
       },
       {
         property: "og:description",
-        content: "Private drum, guitar, piano & bass lessons for all ages. Free 20-minute intro, first lesson half off.",
+        content:
+          "Private drum, guitar, piano & bass lessons for all ages. Free 20-minute intro, first lesson half off.",
       },
       { property: "og:url", content: "https://dfg.rocks/" },
       { property: "og:type", content: "website" },
@@ -677,6 +678,11 @@ function Footer() {
     <footer className="border-t border-overlay/5 px-8 py-12 text-center text-[0.85rem] text-muted">
       <p>
         &copy; {site.year} {site.business}. All rights reserved.
+      </p>
+      <p className="mt-3">
+        <Link to="/for-teachers" className="text-muted">
+          For teachers
+        </Link>
       </p>
     </footer>
   );

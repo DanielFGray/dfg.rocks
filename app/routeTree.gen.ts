@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthedRouteImport } from './routes/_authed'
 import { Route as AcceptInviteRouteImport } from './routes/accept-invite'
 import { Route as ConfirmDeleteAccountRouteImport } from './routes/confirm-delete-account'
+import { Route as ForTeachersRouteImport } from './routes/for-teachers'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as InviteRouteImport } from './routes/invite'
 import { Route as LoginRouteImport } from './routes/login'
@@ -23,6 +24,7 @@ import { Route as UnsubscribeRouteImport } from './routes/unsubscribe'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as AuthedAssignmentNotesRouteImport } from './routes/_authed/assignment-notes'
 import { Route as AuthedAssignmentsRouteImport } from './routes/_authed/assignments'
+import { Route as AuthedBetaApplicationsRouteImport } from './routes/_authed/beta-applications'
 import { Route as AuthedBillingRouteImport } from './routes/_authed/billing'
 import { Route as AuthedBillsRouteImport } from './routes/_authed/bills'
 import { Route as AuthedBookLessonRouteImport } from './routes/_authed/book-lesson'
@@ -69,6 +71,11 @@ const AcceptInviteRoute = AcceptInviteRouteImport.update({
 const ConfirmDeleteAccountRoute = ConfirmDeleteAccountRouteImport.update({
   id: '/confirm-delete-account',
   path: '/confirm-delete-account',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ForTeachersRoute = ForTeachersRouteImport.update({
+  id: '/for-teachers',
+  path: '/for-teachers',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
@@ -119,6 +126,11 @@ const AuthedAssignmentNotesRoute = AuthedAssignmentNotesRouteImport.update({
 const AuthedAssignmentsRoute = AuthedAssignmentsRouteImport.update({
   id: '/assignments',
   path: '/assignments',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedBetaApplicationsRoute = AuthedBetaApplicationsRouteImport.update({
+  id: '/beta-applications',
+  path: '/beta-applications',
   getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedBillingRoute = AuthedBillingRouteImport.update({
@@ -271,6 +283,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/accept-invite': typeof AcceptInviteRoute
   '/confirm-delete-account': typeof ConfirmDeleteAccountRoute
+  '/for-teachers': typeof ForTeachersRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
@@ -281,6 +294,7 @@ export interface FileRoutesByFullPath {
   '/verify-email': typeof VerifyEmailRoute
   '/assignment-notes': typeof AuthedAssignmentNotesRoute
   '/assignments': typeof AuthedAssignmentsRouteWithChildren
+  '/beta-applications': typeof AuthedBetaApplicationsRoute
   '/billing': typeof AuthedBillingRouteWithChildren
   '/bills': typeof AuthedBillsRouteWithChildren
   '/book-lesson': typeof AuthedBookLessonRoute
@@ -314,6 +328,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/accept-invite': typeof AcceptInviteRoute
   '/confirm-delete-account': typeof ConfirmDeleteAccountRoute
+  '/for-teachers': typeof ForTeachersRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
@@ -323,6 +338,7 @@ export interface FileRoutesByTo {
   '/unsubscribe': typeof UnsubscribeRoute
   '/verify-email': typeof VerifyEmailRoute
   '/assignment-notes': typeof AuthedAssignmentNotesRoute
+  '/beta-applications': typeof AuthedBetaApplicationsRoute
   '/book-lesson': typeof AuthedBookLessonRoute
   '/dashboard': typeof AuthedDashboardRoute
   '/family': typeof AuthedFamilyRoute
@@ -356,6 +372,7 @@ export interface FileRoutesById {
   '/_authed': typeof AuthedRouteWithChildren
   '/accept-invite': typeof AcceptInviteRoute
   '/confirm-delete-account': typeof ConfirmDeleteAccountRoute
+  '/for-teachers': typeof ForTeachersRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/invite': typeof InviteRoute
   '/login': typeof LoginRoute
@@ -366,6 +383,7 @@ export interface FileRoutesById {
   '/verify-email': typeof VerifyEmailRoute
   '/_authed/assignment-notes': typeof AuthedAssignmentNotesRoute
   '/_authed/assignments': typeof AuthedAssignmentsRouteWithChildren
+  '/_authed/beta-applications': typeof AuthedBetaApplicationsRoute
   '/_authed/billing': typeof AuthedBillingRouteWithChildren
   '/_authed/bills': typeof AuthedBillsRouteWithChildren
   '/_authed/book-lesson': typeof AuthedBookLessonRoute
@@ -401,6 +419,7 @@ export interface FileRouteTypes {
     | '/'
     | '/accept-invite'
     | '/confirm-delete-account'
+    | '/for-teachers'
     | '/forgot-password'
     | '/invite'
     | '/login'
@@ -411,6 +430,7 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/assignment-notes'
     | '/assignments'
+    | '/beta-applications'
     | '/billing'
     | '/bills'
     | '/book-lesson'
@@ -444,6 +464,7 @@ export interface FileRouteTypes {
     | '/'
     | '/accept-invite'
     | '/confirm-delete-account'
+    | '/for-teachers'
     | '/forgot-password'
     | '/invite'
     | '/login'
@@ -453,6 +474,7 @@ export interface FileRouteTypes {
     | '/unsubscribe'
     | '/verify-email'
     | '/assignment-notes'
+    | '/beta-applications'
     | '/book-lesson'
     | '/dashboard'
     | '/family'
@@ -485,6 +507,7 @@ export interface FileRouteTypes {
     | '/_authed'
     | '/accept-invite'
     | '/confirm-delete-account'
+    | '/for-teachers'
     | '/forgot-password'
     | '/invite'
     | '/login'
@@ -495,6 +518,7 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/_authed/assignment-notes'
     | '/_authed/assignments'
+    | '/_authed/beta-applications'
     | '/_authed/billing'
     | '/_authed/bills'
     | '/_authed/book-lesson'
@@ -530,6 +554,7 @@ export interface RootRouteChildren {
   AuthedRoute: typeof AuthedRouteWithChildren
   AcceptInviteRoute: typeof AcceptInviteRoute
   ConfirmDeleteAccountRoute: typeof ConfirmDeleteAccountRoute
+  ForTeachersRoute: typeof ForTeachersRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   InviteRoute: typeof InviteRoute
   LoginRoute: typeof LoginRoute
@@ -569,6 +594,13 @@ declare module '@tanstack/react-router' {
       path: '/confirm-delete-account'
       fullPath: '/confirm-delete-account'
       preLoaderRoute: typeof ConfirmDeleteAccountRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/for-teachers': {
+      id: '/for-teachers'
+      path: '/for-teachers'
+      fullPath: '/for-teachers'
+      preLoaderRoute: typeof ForTeachersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/forgot-password': {
@@ -639,6 +671,13 @@ declare module '@tanstack/react-router' {
       path: '/assignments'
       fullPath: '/assignments'
       preLoaderRoute: typeof AuthedAssignmentsRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/beta-applications': {
+      id: '/_authed/beta-applications'
+      path: '/beta-applications'
+      fullPath: '/beta-applications'
+      preLoaderRoute: typeof AuthedBetaApplicationsRouteImport
       parentRoute: typeof AuthedRoute
     }
     '/_authed/billing': {
@@ -892,6 +931,7 @@ const AuthedBillsRouteWithChildren = AuthedBillsRoute._addFileChildren(
 interface AuthedRouteChildren {
   AuthedAssignmentNotesRoute: typeof AuthedAssignmentNotesRoute
   AuthedAssignmentsRoute: typeof AuthedAssignmentsRouteWithChildren
+  AuthedBetaApplicationsRoute: typeof AuthedBetaApplicationsRoute
   AuthedBillingRoute: typeof AuthedBillingRouteWithChildren
   AuthedBillsRoute: typeof AuthedBillsRouteWithChildren
   AuthedBookLessonRoute: typeof AuthedBookLessonRoute
@@ -914,6 +954,7 @@ interface AuthedRouteChildren {
 const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedAssignmentNotesRoute: AuthedAssignmentNotesRoute,
   AuthedAssignmentsRoute: AuthedAssignmentsRouteWithChildren,
+  AuthedBetaApplicationsRoute: AuthedBetaApplicationsRoute,
   AuthedBillingRoute: AuthedBillingRouteWithChildren,
   AuthedBillsRoute: AuthedBillsRouteWithChildren,
   AuthedBookLessonRoute: AuthedBookLessonRoute,
@@ -942,6 +983,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthedRoute: AuthedRouteWithChildren,
   AcceptInviteRoute: AcceptInviteRoute,
   ConfirmDeleteAccountRoute: ConfirmDeleteAccountRoute,
+  ForTeachersRoute: ForTeachersRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
   InviteRoute: InviteRoute,
   LoginRoute: LoginRoute,
