@@ -179,7 +179,7 @@ function BetaApplicationForm({ waitlist, error }: { waitlist: boolean; error?: s
         </label>
       </div>
       {error ? (
-        <p role="alert" className="text-sm text-red-500">
+        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
           {error}
         </p>
       ) : null}
