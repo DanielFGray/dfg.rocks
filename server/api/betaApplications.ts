@@ -10,22 +10,14 @@ export const BetaApplicationsApiGroupLive = HttpApiBuilder.group(
   Contract,
   "betaApplications",
   (handlers) =>
-    handlers
-      .handle(
-        "submit",
-        Effect.fnUntraced(function* ({ request, payload }) {
-          yield* checkRateLimit("beta-application", request.headers);
-          yield* BetaApplications.use((service) => service.submitApplication(payload));
-          return { success: true as const };
-        }),
-      )
-      .handle(
-        "status",
-        Effect.fnUntraced(function* () {
-          const accepted = yield* BetaApplications.use((service) => service.acceptedCount());
-          return { accepted };
-        }),
-      ),
+    handlers.handle(
+      "submit",
+      Effect.fnUntraced(function* ({ request, payload }) {
+        yield* checkRateLimit("beta-application", request.headers);
+        yield* BetaApplications.use((service) => service.submitApplication(payload));
+        return { success: true as const };
+      }),
+    ),
 );
 
 export const BetaApplicationsAdminApiGroupLive = HttpApiBuilder.group(
