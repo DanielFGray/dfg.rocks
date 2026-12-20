@@ -26,6 +26,8 @@ const rules = {
   "reset-password": { limit: 10, window: "1 hour", whenStoreDown: "allow" },
   contact: { limit: 5, window: "1 minute", whenStoreDown: "deny" },
   feedback: { limit: 5, window: "1 minute", whenStoreDown: "deny" },
+  // The beta form emails the operator, so an open gate there is the abuse.
+  "beta-application": { limit: 5, window: "1 hour", whenStoreDown: "deny" },
   // Each checkout call creates a Stripe session, and each portal call opens one. An outage of the
   // store must not open either gate.
   checkout: { limit: 10, window: "1 minute", whenStoreDown: "deny" },

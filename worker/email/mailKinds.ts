@@ -74,6 +74,16 @@ export const contactSubmission = mailKind("contact_submission.mjml", {
   calendarLink: Schema.String,
 });
 
+/** A new beta application, for the operator. `teacherCount` reads "solo teacher" or "N teachers". */
+export const betaApplication = mailKind("beta_application.mjml", {
+  name: Schema.String,
+  email: Schema.String,
+  instruments: Schema.String,
+  studentCount: Schema.String,
+  teacherCount: Schema.String,
+  currentTools: Schema.String,
+});
+
 /**
  * The unread messages a user is told about (server/services/messageNotices.ts). `to` names the
  * child a parent's message was for, and is empty on the recipient's own email. `earlier` counts
@@ -115,6 +125,7 @@ const kinds = [
   accountInvitation,
   testimonialReminder,
   contactSubmission,
+  betaApplication,
   unreadMessages,
   billEmail,
 ];

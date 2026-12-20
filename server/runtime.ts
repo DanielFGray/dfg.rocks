@@ -43,6 +43,10 @@ import {
 } from "./api/homeAddresses.js";
 import { HealthApiGroupLive } from "./api/health.js";
 import { PublicApiGroupLive } from "./api/public.js";
+import {
+  BetaApplicationsApiGroupLive,
+  BetaApplicationsAdminApiGroupLive,
+} from "./api/betaApplications.js";
 import { databaseLayer } from "./databaseLayer.js";
 import { ValkeyReady } from "./dependencies.js";
 import { Lessons } from "./services/lessons.js";
@@ -61,6 +65,7 @@ import { PaymentHandlesAdminApiGroupLive } from "./api/paymentHandles.js";
 import { DrivingRoutes } from "./services/drivingRoutes.js";
 import { LessonPolicy } from "./services/lessonPolicy.js";
 import { Contact } from "./services/contact.js";
+import { BetaApplications } from "./services/betaApplications.js";
 import { OAuth } from "./services/oauth.js";
 import { Pdf } from "./services/pdf.js";
 import { RateLimit } from "./rateLimit.js";
@@ -178,6 +183,7 @@ const servicesLayer = Layer.mergeAll(
   rateLimitLayer,
   Files.layer,
   Contact.layer,
+  BetaApplications.layer,
   OAuth.layer,
   Testimonials.layer,
   Account.layer,
@@ -217,6 +223,8 @@ const GroupHandlersLive = Layer.mergeAll(
   MaterialsAdminApiGroupLive,
   PracticeApiGroupLive,
   PracticeAdminApiGroupLive,
+  BetaApplicationsApiGroupLive,
+  BetaApplicationsAdminApiGroupLive,
   MessagesApiGroupLive,
   NoticesApiGroupLive,
   NoticesPublicApiGroupLive,
