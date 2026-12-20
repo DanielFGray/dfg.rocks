@@ -72,3 +72,22 @@ test.describe("for teachers beta", () => {
     await expect(page.getByRole("button", { name: "Join the waitlist" })).toBeVisible();
   });
 });
+
+test.describe("for teachers beta without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("a form post before hydration saves the application and shows the thanks", async ({
+    page,
+  }) => {
+    await page.goto("/for-teachers");
+    await page.getByLabel("Name", { exact: true }).fill("Beta Studio 9");
+    await page.getByLabel("Email", { exact: true }).fill("beta-studio-9@example.com");
+    await page.getByLabel("Instruments you teach").fill("drums");
+    await page.getByLabel("Roughly how many students").fill("10");
+    await page.getByLabel("Teachers in your studio").fill("1");
+    // The earlier test fills the beta, so the button may read "Join the waitlist".
+    await page.locator('[data-testid="beta-form"] button[type="submit"]').click();
+    await expect(page.getByTestId("beta-thanks")).toBeVisible();
+    await expect(page).toHaveURL(/sent=true/);
+  });
+});

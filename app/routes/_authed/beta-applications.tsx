@@ -34,7 +34,6 @@ function BetaApplicationsPage() {
       ),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: applicationsQuery.queryKey });
-      void queryClient.invalidateQueries({ queryKey: ["beta-status"] });
     },
   });
 

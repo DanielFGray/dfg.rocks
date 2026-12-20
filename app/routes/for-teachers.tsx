@@ -1,15 +1,60 @@
-import { useState } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Effect } from "effect";
-import { api } from "../lib/api.js";
+import { Effect, Result, Schema as S } from "effect";
+import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { createServerFn } from "@tanstack/react-start";
 import { getErrorMessage } from "../lib/errors.js";
+import { runServerEffect } from "../lib/serverEffect.js";
+import { callApi } from "../lib/inProcessCall.js";
 import { forTeachers } from "../forTeachersContent.js";
+import { BetaApplicationPayload } from "../../shared/api/betaApplications.js";
+import { BetaApplications } from "../../server/services/betaApplications.js";
 import { Main } from "../components/ui/Container.js";
 import { Card } from "../components/ui/Card.js";
 import { Button } from "../components/ui/Button.js";
 import { Input } from "../components/ui/Input.js";
 import { Textarea } from "../components/ui/Textarea.js";
+
+/** How many applications staff have accepted, read on the server so the first paint knows it. */
+export const getBetaStatus = createServerFn({ method: "GET" }).handler(() =>
+  runServerEffect(
+    BetaApplications.use((service) => service.acceptedCount()).pipe(
+      Effect.map((accepted) => ({ accepted })),
+    ),
+  ),
+);
+
+// The form posts here, so it works before the page hydrates or with JavaScript off. The
+// submission goes through /api/beta-applications in this process, which holds the honeypot and
+// rate limit. Both outcomes redirect back to the page, which shows the result.
+export const submitBetaApplication = createServerFn({ method: "POST" })
+  .validator((data) => {
+    if (!(data instanceof FormData)) throw new Error("FormData expected");
+    const decoded = S.decodeUnknownResult(BetaApplicationPayload)({
+      name: data.get("name"),
+      email: data.get("email"),
+      instruments: data.get("instruments"),
+      student_count: countField(data.get("student_count")),
+      current_tools: data.get("current_tools") ?? "",
+      teacher_count: countField(data.get("teacher_count")),
+      website: data.get("website") ?? "",
+    });
+    // A form the visitor can fix (a missing field, a count that is not a number) goes back to it.
+    return Result.getOrThrowWith(decoded, (issue) =>
+      redirect({ to: "/for-teachers", search: { error: issue.message } }),
+    );
+  })
+  .handler(async ({ data }) => {
+    await callApi((api) => api.betaApplications.submit({ payload: data })).catch((error) => {
+      throw redirect({
+        to: "/for-teachers",
+        search: { error: getErrorMessage(error, "The application could not be sent. Try again.") },
+      });
+    });
+    throw redirect({ to: "/for-teachers", search: { sent: true as const } });
+  });
+
+/** A number field's text as a number. An empty field is NaN, so the schema refuses it. */
+const countField = (value: FormDataEntryValue | null) =>
+  typeof value === "string" && value.trim() !== "" ? Number(value) : Number.NaN;
 
 export const Route = createFileRoute("/for-teachers")({
   head: () => ({
@@ -18,17 +63,17 @@ export const Route = createFileRoute("/for-teachers")({
       { name: "description", content: forTeachers.sub },
     ],
   }),
+  loader: () => getBetaStatus(),
+  validateSearch: (search: Record<string, unknown>) => ({
+    ...(search.sent === true || search.sent === "true" ? { sent: true as const } : {}),
+    ...(typeof search.error === "string" ? { error: search.error } : {}),
+  }),
   component: ForTeachersPage,
 });
 
-const betaStatusQuery = {
-  queryKey: ["beta-status"],
-  queryFn: () => Effect.runPromise(api.betaApplications.status()),
-};
-
 function ForTeachersPage() {
-  const status = useQuery(betaStatusQuery);
-  const accepted = status.data?.accepted ?? 0;
+  const { accepted } = Route.useLoaderData();
+  const { sent, error } = Route.useSearch();
   const full = accepted >= forTeachers.beta.spots;
 
   return (
@@ -56,16 +101,11 @@ function ForTeachersPage() {
         </h2>
         <p>{forTeachers.beta.offer}</p>
         <p className="text-muted">{forTeachers.beta.multiTeacher}</p>
-        {status.isSuccess ? (
-          <p data-testid="beta-spots-left" className="text-sm text-muted">
-            {full
-              ? forTeachers.beta.allTaken
-              : forTeachers.beta.spotsOpen(
-                  forTeachers.beta.spots - accepted,
-                  forTeachers.beta.spots,
-                )}
-          </p>
-        ) : null}
+        <p data-testid="beta-spots-left" className="text-sm text-muted">
+          {full
+            ? forTeachers.beta.allTaken
+            : forTeachers.beta.spotsOpen(forTeachers.beta.spots - accepted, forTeachers.beta.spots)}
+        </p>
       </Card>
 
       <section className="space-y-3">
@@ -89,109 +129,37 @@ function ForTeachersPage() {
         </section>
       ) : null}
 
-      <BetaApplicationForm waitlist={full} />
+      {sent ? (
+        <Card data-testid="beta-thanks">
+          <p>{full ? forTeachers.beta.waitlistThanks : forTeachers.beta.thanks}</p>
+        </Card>
+      ) : (
+        <BetaApplicationForm waitlist={full} error={error} />
+      )}
     </Main>
   );
 }
 
-type FormValues = {
-  name: string;
-  email: string;
-  instruments: string;
-  studentCount: string;
-  currentTools: string;
-  teacherCount: string;
-};
-
-const emptyForm: FormValues = {
-  name: "",
-  email: "",
-  instruments: "",
-  studentCount: "",
-  currentTools: "",
-  teacherCount: "1",
-};
-
-function BetaApplicationForm({ waitlist }: { waitlist: boolean }) {
-  const [values, setValues] = useState<FormValues>(emptyForm);
-  const [website, setWebsite] = useState("");
-  const queryClient = useQueryClient();
-  const submit = useMutation({
-    mutationFn: () =>
-      Effect.runPromise(
-        api.betaApplications.submit({
-          payload: {
-            name: values.name,
-            email: values.email,
-            instruments: values.instruments,
-            student_count: Number(values.studentCount),
-            current_tools: values.currentTools,
-            teacher_count: Number(values.teacherCount),
-            website,
-          },
-        }),
-      ),
-    onSuccess: () => {
-      setValues(emptyForm);
-      void queryClient.invalidateQueries({ queryKey: betaStatusQuery.queryKey });
-    },
-  });
-  const set = (field: keyof FormValues) => (value: string) =>
-    setValues((prev) => ({ ...prev, [field]: value }));
-
-  if (submit.isSuccess) {
-    return (
-      <Card data-testid="beta-thanks">
-        <p>{waitlist ? forTeachers.beta.waitlistThanks : forTeachers.beta.thanks}</p>
-      </Card>
-    );
-  }
-
+function BetaApplicationForm({ waitlist, error }: { waitlist: boolean; error?: string }) {
   return (
     <form
       data-testid="beta-form"
+      method="post"
+      action={submitBetaApplication.url}
       className="space-y-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        submit.mutate();
-      }}
     >
       <h2 className="text-2xl font-semibold">
         {waitlist ? forTeachers.beta.waitlistHeading : forTeachers.beta.applyHeading}
       </h2>
       <p className="text-sm text-muted">{forTeachers.formNote}</p>
-      <Input
-        id="beta-name"
-        name="name"
-        label="Name"
-        value={values.name}
-        onChange={set("name")}
-        required
-      />
-      <Input
-        id="beta-email"
-        name="email"
-        type="email"
-        label="Email"
-        value={values.email}
-        onChange={set("email")}
-        required
-      />
-      <Input
-        id="beta-instruments"
-        name="instruments"
-        label="Instruments you teach"
-        value={values.instruments}
-        onChange={set("instruments")}
-        required
-      />
+      <Input id="beta-name" name="name" label="Name" required />
+      <Input id="beta-email" name="email" type="email" label="Email" required />
+      <Input id="beta-instruments" name="instruments" label="Instruments you teach" required />
       <Input
         id="beta-students"
         name="student_count"
         type="number"
         label="Roughly how many students"
-        value={values.studentCount}
-        onChange={set("studentCount")}
         required
       />
       <Input
@@ -199,36 +167,23 @@ function BetaApplicationForm({ waitlist }: { waitlist: boolean }) {
         name="teacher_count"
         type="number"
         label="Teachers in your studio (1 if you teach alone)"
-        value={values.teacherCount}
-        onChange={set("teacherCount")}
+        defaultValue="1"
         required
       />
-      <Textarea
-        id="beta-tools"
-        name="current_tools"
-        label="What you use now (optional)"
-        value={values.currentTools}
-        onChange={set("currentTools")}
-      />
+      <Textarea id="beta-tools" name="current_tools" label="What you use now (optional)" />
       {/* A field people never see; a bot that fills it is refused. */}
       <div aria-hidden="true" className="hidden">
         <label>
           Website
-          <input
-            tabIndex={-1}
-            autoComplete="off"
-            name="website"
-            value={website}
-            onChange={(event) => setWebsite(event.target.value)}
-          />
+          <input tabIndex={-1} autoComplete="off" name="website" />
         </label>
       </div>
-      {submit.isError ? (
+      {error ? (
         <p role="alert" className="text-sm text-red-500">
-          {getErrorMessage(submit.error, "The application could not be sent. Try again.")}
+          {error}
         </p>
       ) : null}
-      <Button type="submit" variant="primary" disabled={submit.isPending}>
+      <Button type="submit" variant="primary">
         {waitlist ? forTeachers.beta.waitlistButton : forTeachers.beta.applyButton}
       </Button>
     </form>
