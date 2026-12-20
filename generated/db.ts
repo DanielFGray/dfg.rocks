@@ -213,6 +213,21 @@ export interface AppPublicAssignmentReviews {
   student_id: string;
 }
 
+export interface AppPublicBetaApplications {
+  /**
+   * Set by staff. Accepted rows fill the beta's spots, which the page reads.
+   */
+  accepted: Generated<boolean>;
+  created_at: Generated<Timestamp>;
+  current_tools: Generated<string>;
+  email: string;
+  id: Generated<string>;
+  instruments: string;
+  name: string;
+  student_count: number;
+  teacher_count: number;
+}
+
 export interface AppPublicBillAdjustments {
   amount_cents: number;
   bill_id: string;
@@ -1199,6 +1214,7 @@ export interface DB {
   "app_public.assignment_notes": AppPublicAssignmentNotes;
   "app_public.assignment_progress": AppPublicAssignmentProgress;
   "app_public.assignment_reviews": AppPublicAssignmentReviews;
+  "app_public.beta_applications": AppPublicBetaApplications;
   "app_public.bill_adjustments": AppPublicBillAdjustments;
   "app_public.bill_line_items": AppPublicBillLineItems;
   "app_public.bill_notifications": AppPublicBillNotifications;
