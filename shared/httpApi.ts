@@ -33,6 +33,7 @@ import {
   mileageSettingsAdminGroup,
 } from "./api/homeAddresses.js";
 import { paymentHandlesAdminGroup } from "./api/paymentHandles.js";
+import { betaApplicationsAdminGroup, betaApplicationsGroup } from "./api/betaApplications.js";
 
 /** Every endpoint the server serves, except the testing routes. The browser client uses it too. */
 export const Contract = HttpApi.make("dfg")
@@ -77,5 +78,7 @@ export const Contract = HttpApi.make("dfg")
   .add(homeAddressesStaffGroup)
   .add(mileageSettingsAdminGroup)
   .add(paymentHandlesAdminGroup)
+  .add(betaApplicationsGroup)
+  .add(betaApplicationsAdminGroup)
   // Added last, so it wraps every other middleware of the endpoints too.
   .middleware(FailureBoundary);

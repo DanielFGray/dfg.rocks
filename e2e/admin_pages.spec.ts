@@ -8,6 +8,7 @@ const adminPages = [
   "/people",
   "/people/00000000-0000-0000-0000-000000000000",
   "/submissions",
+  "/beta-applications",
 ];
 
 test("a student who opens an admin page is sent to the dashboard", async ({ page, testing }) => {

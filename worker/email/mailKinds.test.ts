@@ -6,6 +6,7 @@ import { ConfigProvider, Effect, Layer } from "effect";
 import {
   accountActivity,
   accountInvitation,
+  betaApplication,
   billEmail,
   contactSubmission,
   deleteAccount,
@@ -169,6 +170,21 @@ const jobs: ReadonlyArray<readonly [job: QueuedEmail, expected: string]> = [
       },
     },
     "90-minute lesson: $90.00",
+  ],
+  [
+    {
+      options,
+      template: betaApplication.template,
+      variables: {
+        name: "Beta Studio",
+        email: "beta@example.invalid",
+        instruments: "drums, bass",
+        studentCount: "14",
+        teacherCount: "3 teachers",
+        currentTools: "a paper calendar",
+      },
+    },
+    "a paper calendar",
   ],
 ];
 

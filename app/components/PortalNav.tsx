@@ -48,6 +48,12 @@ const navItems: Array<{
     label: "Submissions",
     needs: "administer",
   },
+  {
+    to: "/beta-applications",
+    id: "nav-beta-applications",
+    label: "Beta",
+    needs: "administer",
+  },
   { to: "/bills", id: "nav-my-bills", label: "My bills", payerOnly: true },
   { to: "/family", id: "nav-family", label: "Family", parentOnly: true },
   { to: "/settings", id: "nav-settings", label: "Settings" },
