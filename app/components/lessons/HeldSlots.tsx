@@ -1,6 +1,5 @@
 import { Effect } from "effect";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "@tanstack/react-router";
 import { api } from "../../lib/api.js";
 import { Button, LinkButton } from "../ui/Button.js";
 import { formatDateTime } from "./helpers.js";
@@ -10,7 +9,6 @@ import { formatDateTime } from "./helpers.js";
  * Checkout returns here to finish paying, or releases the slot so it is free again at once.
  */
 export function HeldSlots() {
-  const router = useRouter();
   const queryClient = useQueryClient();
   const { data: holds = [] } = useQuery({
     queryKey: ["booking-holds"],
@@ -22,7 +20,7 @@ export function HeldSlots() {
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["booking-holds"] });
       // The released slot shows again among the open times.
-      void router.invalidate();
+      void queryClient.invalidateQueries({ queryKey: ["available-slots"] });
     },
   });
 

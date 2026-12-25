@@ -1,4 +1,3 @@
-import { useRouter } from "@tanstack/react-router";
 import { Button } from "../ui/Button.js";
 import { Card } from "../ui/Card.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
@@ -7,16 +6,11 @@ import { useSwitchActiveStudent } from "../../lib/queries.js";
 export function ParentDashboard() {
   const { user, familyStudents, activeStudentId } = useAuth();
   const switchStudent = useSwitchActiveStudent();
-  const router = useRouter();
 
   const firstName = user?.name ? user.name.split(" ")[0] : null;
 
   const handleSwitch = (studentId: string) => {
-    switchStudent.mutate(studentId, {
-      onSuccess: () => {
-        router.invalidate();
-      },
-    });
+    switchStudent.mutate(studentId);
   };
 
   return (

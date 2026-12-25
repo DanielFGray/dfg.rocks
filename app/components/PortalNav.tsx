@@ -86,11 +86,13 @@ export function PortalNav() {
   // The server lists the acting child's messages, so the query is keyed by that child: switching
   // student refreshes it. The count is of the messages to the effective reader, the ones opening
   // their thread marks read.
-  const { data: messages } = useQuery({
+  const { data: messagesData } = useQuery({
     ...messagesQuery(activeStudentId ?? undefined),
     enabled: Boolean(user),
   });
-  const unreadMessages = effectiveUserId ? unreadCount(messages ?? [], effectiveUserId) : 0;
+  const unreadMessages = effectiveUserId
+    ? unreadCount(messagesData?.messages ?? [], effectiveUserId)
+    : 0;
   const label = (it: (typeof navItems)[number], text: string) =>
     it.id === "nav-messages" && unreadMessages > 0 ? (
       <>
@@ -121,11 +123,8 @@ export function PortalNav() {
   }));
 
   const handleSwitchStudent = (value: string) => {
-    // Query-key invalidation runs in useSwitchActiveStudent via invalidateStudentQueries;
-    // the router refresh re-runs the SSR loaders, which hold the page data.
-    switchStudent.mutate(value, {
-      onSuccess: () => router.invalidate(),
-    });
+    // Query-key invalidation runs in useSwitchActiveStudent via invalidateStudentQueries.
+    switchStudent.mutate(value);
   };
 
   useEffect(

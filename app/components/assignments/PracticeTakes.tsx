@@ -10,10 +10,7 @@ export function formatOffset(ms: number): string {
   return `${String(rounded)} ms ${ms < 0 ? "early" : "late"}`;
 }
 
-/**
- * One student's saved Listen takes for a score, oldest first, with how % on time and the
- * average early/late offset moved across them. Renders nothing until a take exists.
- */
+/** Reads one student's takes for a score and lists them. */
 export function PracticeTakes({
   materialId,
   studentId,
@@ -22,6 +19,14 @@ export function PracticeTakes({
   studentId: string;
 }) {
   const { data: takes = [] } = useQuery(practiceTakesQuery(materialId, studentId));
+  return <PracticeTakeList takes={takes} />;
+}
+
+/**
+ * One student's saved Listen takes for a score, oldest first, with how % on time and the
+ * average early/late offset moved across them. Renders nothing until a take exists.
+ */
+export function PracticeTakeList({ takes }: { takes: readonly PracticeTake[] }) {
   if (takes.length === 0) return null;
 
   return (

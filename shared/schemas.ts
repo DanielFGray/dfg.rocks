@@ -219,6 +219,19 @@ export const PracticeTake = S.Struct({
 
 export type PracticeTake = S.Schema.Type<typeof PracticeTake>;
 
+/** One student as the staff assignments page shows them: each material with their click takes. */
+export const StudentAssignments = S.Struct({
+  id: S.String,
+  username: S.String,
+  name: S.NullOr(S.String),
+  email: S.NullOr(S.String),
+  materials: S.Array(
+    S.Struct({ ...AssignedMaterial.fields, takes: S.Array(PracticeTake) }),
+  ),
+});
+
+export type StudentAssignments = S.Schema.Type<typeof StudentAssignments>;
+
 export const AssignmentProgress = S.Struct({
   material_id: S.String,
   listened_seconds: S.Finite,
@@ -328,6 +341,13 @@ export type DepositStatus = S.Schema.Type<typeof DepositStatus>;
 /** The lengths, in minutes, a person may book a lesson for. */
 export const LessonLength = S.Literals([30, 45, 60, 90]);
 export type LessonLength = S.Schema.Type<typeof LessonLength>;
+
+export const defaultLessonLength: LessonLength = 60;
+
+export function parseLessonLength(value: unknown): LessonLength {
+  const minutes = Number(value);
+  return LessonLength.literals.find((length) => length === minutes) ?? defaultLessonLength;
+}
 
 export const BillingModel = S.Literals(["single_booking", "monthly_prepaid"]);
 

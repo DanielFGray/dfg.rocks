@@ -63,6 +63,35 @@ test.describe("lesson management", () => {
     await expect(page.locator("main").getByText("New Lesson Student")).toBeVisible();
   });
 
+  test("a student invited on People appears in the New Lesson form right away", async ({
+    page,
+    testing,
+  }) => {
+    await testing.login();
+    await loginViaUi(page, "test_admin", "testpassword123");
+
+    // Warm the lessons cache first.
+    await page.getByTestId("nav-lessons").click();
+    await expect(page.getByTestId("lessons")).toBeVisible();
+
+    await page.getByTestId("nav-people").click();
+    await expect(page.getByTestId("people")).toBeVisible();
+    await page.getByTestId("invite-student").click();
+    const inviteForm = page.getByTestId("invite-form");
+    await inviteForm.getByLabel("Name").fill("Freshly Invited Student");
+    await inviteForm.getByLabel("Email").fill("fresh-invite@example.com");
+    await inviteForm.getByRole("button", { name: "Send Invite" }).click();
+    await expect(page.getByTestId("invite-sent")).toBeVisible();
+
+    // Return via nav link so the cached lessons query is tested.
+    await page.getByTestId("nav-lessons").click();
+    await expect(page.getByTestId("lessons")).toBeVisible();
+    await page.getByTestId("new-lesson").click();
+    const lessonForm = page.getByTestId("lesson-form");
+    await lessonForm.getByRole("button", { name: /Student/ }).click();
+    await expect(page.getByRole("option", { name: "Freshly Invited Student" })).toBeVisible();
+  });
+
   test("admin can mark a lesson as completed", async ({ page, testing }) => {
     await testing.login();
     await testing.login({

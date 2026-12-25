@@ -1,5 +1,4 @@
 import { useEffect } from "react";
-import { useRouter } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 
 let sharedEventSource: EventSource | null = null;
@@ -7,7 +6,6 @@ let sharedConnected = false;
 
 export function useRealtimeSync(enabled = true) {
   const queryClient = useQueryClient();
-  const router = useRouter();
 
   useEffect(() => {
     if (!enabled) return;
@@ -21,9 +19,8 @@ export function useRealtimeSync(enabled = true) {
         const data = JSON.parse(event.data);
         const queryKeys = Array.isArray(data.queryKeys) ? data.queryKeys : [];
         for (const key of queryKeys) {
-          queryClient.invalidateQueries({ queryKey: key });
+          void queryClient.invalidateQueries({ queryKey: key });
         }
-        void router.invalidate();
       } catch {
         // Ignore malformed messages
       }
@@ -31,8 +28,7 @@ export function useRealtimeSync(enabled = true) {
 
     es.onopen = () => {
       if (sharedConnected) {
-        queryClient.invalidateQueries();
-        void router.invalidate();
+        void queryClient.invalidateQueries();
       }
       sharedConnected = true;
     };
@@ -51,5 +47,5 @@ export function useRealtimeSync(enabled = true) {
         sharedConnected = false;
       }
     };
-  }, [enabled, queryClient, router]);
+  }, [enabled, queryClient]);
 }
