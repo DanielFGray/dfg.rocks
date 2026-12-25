@@ -314,3 +314,10 @@ test("an admin sets the studio price that a visitor is shown", async ({ page, te
   await page.goto(`/book-lesson?date=${mondayNextWeek()}`);
   await expect(page.getByTestId("booking-length")).toContainText("$52");
 });
+
+test("the open times anyone may ask for are bounded", async ({ page }) => {
+  for (const query of ["date=2030-01-07&duration=0", "date=2030-01-07&days=100000", "date=soon"]) {
+    const response = await page.request.get(`/api/available-slots?${query}`);
+    expect(response.status(), query).toBe(400);
+  }
+});

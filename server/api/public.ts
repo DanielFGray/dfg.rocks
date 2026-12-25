@@ -93,13 +93,9 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
       Effect.fnUntraced(function* ({ request, query }) {
         // Each call reads the teacher's calendar from Google, and anyone may make it.
         yield* checkRateLimit("available-slots", request.headers);
-        if (!query.date) {
-          return yield* new Denied({ message: "Missing date" });
-        }
-        const date = query.date;
         return yield* GoogleCalendar.use((calendar) =>
           calendar.getAvailableSlots({
-            date,
+            date: query.date,
             days: query.days ?? 7,
             duration: query.duration ?? 60,
           }),

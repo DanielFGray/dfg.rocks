@@ -25,10 +25,11 @@ const MyLessonsQuery = S.Struct({
   to: S.optional(S.String),
 });
 
+/** Bounded, because anyone may ask and each day and each short length is more work. */
 export const AvailableSlotsQuery = S.Struct({
-  date: S.String,
-  days: S.optional(S.FiniteFromString),
-  duration: S.optional(S.FiniteFromString),
+  date: S.String.check(S.isPattern(/^\d{4}-\d{2}-\d{2}$/)),
+  days: S.optional(S.FiniteFromString.check(S.isBetween({ minimum: 1, maximum: 31 }))),
+  duration: S.optional(S.FiniteFromString.check(S.isBetween({ minimum: 30, maximum: 90 }))),
 });
 
 export const AvailableSlots = S.Union([
