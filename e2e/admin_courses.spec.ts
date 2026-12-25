@@ -34,6 +34,47 @@ test.describe("admin course management", () => {
     await expect(page.getByRole("button", { name: "Delete" }).first()).toBeVisible();
   });
 
+  test("admin can create a module from a course page", async ({ page, testing }) => {
+    await testing.login();
+    await testing.seedCourse({
+      title: "Test: Module Host",
+      instrument: "Guitar",
+    });
+    await loginViaUi(page, "test_admin", "testpassword123");
+    await page.getByTestId("nav-courses").click();
+    await page.getByRole("link", { name: /Test: Module Host/ }).click();
+    await expect(page.getByRole("heading", { name: "Test: Module Host" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Add Module" }).first().click();
+    const form = page.getByTestId("module-form");
+    await form.getByLabel("Title").fill("Test: First Module");
+    await form.getByRole("button", { name: "Create & Edit" }).click();
+
+    await expect(page.getByText("Module not found.")).toHaveCount(0);
+    await expect(page.getByLabel("Module Title")).toHaveValue("Test: First Module");
+  });
+
+  test("admin renaming a course on its page updates the course list", async ({ page, testing }) => {
+    await testing.login();
+    await testing.seedCourse({
+      title: "Test: Old Title",
+      instrument: "Piano",
+    });
+    await loginViaUi(page, "test_admin", "testpassword123");
+    await page.getByTestId("nav-courses").click();
+    await page.getByRole("link", { name: /Test: Old Title/ }).click();
+    await expect(page.getByRole("heading", { name: "Test: Old Title" })).toBeVisible();
+
+    await page.getByTestId("edit-course").click();
+    const form = page.getByTestId("course-form");
+    await form.getByLabel("Title").fill("Test: Renamed Title");
+    await page.getByTestId("course-submit").click();
+    await expect(page.getByRole("heading", { name: "Test: Renamed Title" })).toBeVisible();
+
+    await page.getByRole("link", { name: /Courses/ }).first().click();
+    await expect(page.getByText("Test: Renamed Title")).toBeVisible();
+  });
+
   test.describe("escape while a create is pending", () => {
     test("does not close the course modal", async ({ page, testing }) => {
       await testing.login();

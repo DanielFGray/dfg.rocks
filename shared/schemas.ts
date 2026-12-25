@@ -337,6 +337,13 @@ export type DepositStatus = S.Schema.Type<typeof DepositStatus>;
 export const LessonLength = S.Literals([30, 45, 60, 90]);
 export type LessonLength = S.Schema.Type<typeof LessonLength>;
 
+export const defaultLessonLength: LessonLength = 60;
+
+export function parseLessonLength(value: unknown): LessonLength {
+  const minutes = Number(value);
+  return LessonLength.literals.find((length) => length === minutes) ?? defaultLessonLength;
+}
+
 export const BillingModel = S.Literals(["single_booking", "monthly_prepaid"]);
 
 export type BillingModel = S.Schema.Type<typeof BillingModel>;

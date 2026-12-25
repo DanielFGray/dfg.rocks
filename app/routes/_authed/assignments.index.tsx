@@ -1,17 +1,17 @@
 import { useState } from "react";
 import { Effect } from "effect";
-import { withAuthContext } from "../../../server/visitor.js";
-import * as S from "effect/Schema";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { createServerFn } from "@tanstack/react-start";
 import { api } from "../../lib/api.js";
 import type { AssignedMaterial, Material, StudentAssignments } from "../../../shared/schemas.js";
-import * as SharedSchemas from "../../../shared/schemas.js";
 import { formatNotationTrackLabel } from "../../../shared/notationTracks.js";
-import { refreshStudentAssignments, studentAssignmentsQuery } from "../../lib/queries.js";
+import {
+  assignmentsPageQuery,
+  fetchAuthUser,
+  refreshStudentAssignments,
+  studentAssignmentsQuery,
+} from "../../lib/queries.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
-import { userCan } from "../../lib/capabilities.js";
 import { getErrorMessage } from "../../lib/errors.js";
 import {
   formatDuration,
@@ -19,11 +19,6 @@ import {
 } from "../../components/assignments/StudentAssignmentDetail.js";
 import { PracticeTakeList } from "../../components/assignments/PracticeTakes.js";
 import { categorize, categoryColor, categoryLabel } from "../../components/library/helpers.js";
-import { runServerEffect } from "../../lib/serverEffect.js";
-import { Materials } from "../../../server/services/materials.js";
-import { Sessions, resolveEffectiveStudent } from "../../../server/services/sessions.js";
-import { getCookie } from "@tanstack/react-start/server";
-import { serializeMaterial } from "../../../shared/responseMappers.js";
 import { Button } from "../../components/ui/Button.js";
 import { Card } from "../../components/ui/Card.js";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog.js";
@@ -32,58 +27,13 @@ import { Modal } from "../../components/ui/Modal.js";
 import { ComboBox } from "../../components/ui/ComboBox.js";
 import { Main } from "../../components/ui/Container.js";
 
-const getAssignmentsPageData = createServerFn({ method: "GET" }).handler(() =>
-  runServerEffect(
-    Effect.gen(function* () {
-      const token = yield* Effect.sync(() => getCookie("session"));
-      const session = yield* Sessions.use((sessionService) =>
-        sessionService.validateSessionToken(token),
-      );
-      if (!session) throw new Error("Unauthorized");
-      return yield* Effect.gen(function* () {
-        const effective = resolveEffectiveStudent(session);
-        const filterStudentId = effective.isActing ? effective.studentId : undefined;
-
-        const materialService = yield* Materials;
-
-        if (userCan(session.user, "manageAssignments")) {
-          const libraryResult = yield* materialService.library({ limit: 1000, offset: 0 });
-
-          return {
-            kind: "staff" as const,
-            allMaterials: libraryResult.map((m) => ({
-              id: m.id,
-              title: m.title,
-              original_filename: m.original_filename,
-              mime_type: m.mime_type,
-              file_size: m.file_size,
-              visibility: m.visibility,
-              notation_tracks: S.decodeUnknownSync(
-                S.NullishOr(S.Array(SharedSchemas.MaterialNotationTrack)),
-              )(m.notation_tracks),
-            })),
-          } as {
-            kind: "staff";
-            allMaterials: Material[];
-          };
-        }
-
-        const assignments = yield* materialService.assignments(filterStudentId);
-
-        return {
-          kind: "student" as const,
-          materials: assignments.map(serializeMaterial),
-        } as {
-          kind: "student";
-          materials: AssignedMaterial[];
-        };
-      }).pipe(withAuthContext(session.session.id));
-    }),
-  ),
-);
-
 export const Route = createFileRoute("/_authed/assignments/")({
-  loader: () => getAssignmentsPageData(),
+  loader: async ({ context }) => {
+    const auth = await fetchAuthUser(context.queryClient);
+    await context.queryClient.ensureQueryData(
+      assignmentsPageQuery(auth.activeStudentId ?? undefined),
+    );
+  },
   head: () => ({ meta: [{ title: "Assignments | DFG Portal" }] }),
   component: AssignmentsPage,
   pendingComponent: () => (
@@ -110,7 +60,8 @@ function AssignmentsPage() {
 }
 
 function StudentAssignmentsPage() {
-  const data = Route.useLoaderData();
+  const { activeStudentId } = useAuth();
+  const { data } = useSuspenseQuery(assignmentsPageQuery(activeStudentId ?? undefined));
   if (data.kind !== "student") throw new Error("Expected student data");
   const { materials } = data;
 
@@ -284,7 +235,8 @@ function StaffStudentCard({
 
 function StaffAssignmentsPage() {
   const queryClient = useQueryClient();
-  const data = Route.useLoaderData();
+  const { activeStudentId } = useAuth();
+  const { data } = useSuspenseQuery(assignmentsPageQuery(activeStudentId ?? undefined));
   if (data.kind !== "staff") throw new Error("Expected staff data");
   const { allMaterials } = data;
   const { data: students } = useSuspenseQuery(studentAssignmentsQuery);

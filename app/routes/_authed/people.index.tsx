@@ -1,21 +1,15 @@
 import { useState, useMemo } from "react";
 import { Effect } from "effect";
-import { withAuthContext } from "../../../server/visitor.js";
-import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { requireCapability } from "../../lib/requireCapability.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { createServerFn } from "@tanstack/react-start";
-import { getCookie } from "@tanstack/react-start/server";
+import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api.js";
-import { runServerEffect } from "../../lib/serverEffect.js";
-import { People } from "../../../server/services/people.js";
-import { Families } from "../../../server/services/families.js";
-import { Invitations } from "../../../server/services/invitations.js";
-import type { PendingInvitation } from "../../../shared/api/invitations.js";
-import { serializeFamily } from "../../../shared/responseMappers.js";
-import { Sessions } from "../../../server/services/sessions.js";
-import type { Family, PersonSummary } from "../../../shared/schemas.js";
+import {
+  invalidateAccountQueries,
+  invalidateFamilyQueries,
+  peoplePageQuery,
+} from "../../lib/queries.js";
 import { Button } from "../../components/ui/Button.js";
 import { Card } from "../../components/ui/Card.js";
 import { Select } from "../../components/ui/Select.js";
@@ -26,32 +20,6 @@ import { InviteAccountModal } from "../../components/students/InviteAccountModal
 import { PendingInvitations } from "../../components/students/PendingInvitations.js";
 import { CreateFamilyModal } from "../../components/students/CreateFamilyModal.js";
 
-type PeoplePageData = {
-  people: readonly PersonSummary[];
-  families: Family[];
-  pendingInvitations: readonly PendingInvitation[];
-};
-
-const getPeoplePageData = createServerFn({ method: "GET" }).handler(() =>
-  runServerEffect(
-    Effect.gen(function* () {
-      const session = yield* Sessions.use((sessions) =>
-        sessions.requireStaffSession(getCookie("session")),
-      );
-      const [people, families, pendingInvitations] = yield* Effect.all([
-        People.use((people) => people.listPeople()),
-        Families.use((familyService) => familyService.listFamilies()),
-        Invitations.use((invitations) => invitations.pendingInvitations()),
-      ]).pipe(withAuthContext(session.session.id));
-      return {
-        people,
-        families: families.map(serializeFamily),
-        pendingInvitations,
-      } satisfies PeoplePageData;
-    }),
-  ),
-);
-
 /* ---------------------------------------------------------------------------
  * Route
  * --------------------------------------------------------------------------- */
@@ -59,7 +27,7 @@ const getPeoplePageData = createServerFn({ method: "GET" }).handler(() =>
 export const Route = createFileRoute("/_authed/people/")({
   beforeLoad: requireCapability("viewPeople"),
   head: () => ({ meta: [{ title: "People | DFG Portal" }] }),
-  loader: () => getPeoplePageData(),
+  loader: ({ context }) => context.queryClient.ensureQueryData(peoplePageQuery),
   component: PeoplePage,
   pendingComponent: () => <div>Loading...</div>,
 });
@@ -74,8 +42,9 @@ const ROLE_FILTER_OPTIONS = [
 
 function PeoplePage() {
   const queryClient = useQueryClient();
-  const router = useRouter();
-  const { people, families, pendingInvitations } = Route.useLoaderData();
+  const {
+    data: { people, families, pendingInvitations },
+  } = useSuspenseQuery(peoplePageQuery);
   const { can } = useAuth();
   const canAdminister = can("administer");
 
@@ -104,15 +73,13 @@ function PeoplePage() {
       Effect.runPromise(api.familiesAdmin.createFamily({ payload })),
     onSettled: () => {
       setCreateFamilyOpen(false);
-      void queryClient.invalidateQueries({ queryKey: ["admin", "families"] });
-      void router.invalidate();
+      void invalidateFamilyQueries(queryClient);
     },
   });
 
   const openForm = () => setFormOpen(true);
   const refresh = () => {
-    void queryClient.invalidateQueries({ queryKey: ["admin", "people"] });
-    void router.invalidate();
+    void invalidateAccountQueries(queryClient);
   };
 
   return (
@@ -227,13 +194,7 @@ function PeoplePage() {
         onClose={() => setQrOpen(false)}
         families={[...families]}
         onSuccess={() => {
-          void queryClient.invalidateQueries({
-            queryKey: ["admin", "people"],
-          });
-          void queryClient.invalidateQueries({
-            queryKey: ["admin", "families"],
-          });
-          void router.invalidate();
+          void invalidateAccountQueries(queryClient);
         }}
       />
 

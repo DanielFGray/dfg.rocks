@@ -2,8 +2,23 @@ import { Effect } from "effect";
 import { queryOptions, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "./api.js";
 import { decodeAuthState, getAuthUser, type AuthState } from "./auth.js";
+import {
+  getAssignmentsPageData,
+  getBookLessonSlots,
+  getCourseDetailData,
+  getCourses,
+  getDashboardPageData,
+  getLessonsPageData,
+  getLibrary,
+  getMessagesPageData,
+  getMyLessonsPageData,
+  getPeoplePageData,
+  getSettingsPageData,
+  getStudentAssignments,
+  getSubmissionsPageData,
+} from "./serverQueries.js";
 import type { CreatePracticeTakePayload } from "../../shared/api/practice.js";
-import { todayRange, weekRange } from "../../shared/dateRanges.js";
+import type { LessonLength } from "../../shared/schemas.js";
 
 // The server function returns JSON text; the cache holds the decoded state, so code that reads
 // the cache directly (getQueryData) gets the same AuthState that useQuery does.
@@ -30,9 +45,8 @@ export function invalidateStudentQueries(queryClient: QueryClient, studentId?: s
     queryClient.invalidateQueries({ queryKey: ["practice-logs", studentId] });
     queryClient.invalidateQueries({ queryKey: ["practice-takes", studentId] });
     queryClient.invalidateQueries({ queryKey: ["courses", studentId] });
-    queryClient.invalidateQueries({ queryKey: ["my-lessons", "scheduled", studentId] });
     queryClient.invalidateQueries({ queryKey: ["my-lessons", studentId] });
-    queryClient.invalidateQueries({ queryKey: ["my-lesson-notes", studentId] });
+    queryClient.invalidateQueries({ queryKey: ["dashboard", studentId] });
     // available-slots uses date as second param, so invalidate all dates for this student
     queryClient.invalidateQueries({
       queryKey: ["available-slots"],
@@ -48,9 +62,8 @@ export function invalidateStudentQueries(queryClient: QueryClient, studentId?: s
     queryClient.invalidateQueries({ queryKey: ["practice-logs"], exact: false });
     queryClient.invalidateQueries({ queryKey: ["practice-takes"], exact: false });
     queryClient.invalidateQueries({ queryKey: ["courses"], exact: false });
-    queryClient.invalidateQueries({ queryKey: ["my-lessons", "scheduled"], exact: false });
     queryClient.invalidateQueries({ queryKey: ["my-lessons"], exact: false });
-    queryClient.invalidateQueries({ queryKey: ["my-lesson-notes"], exact: false });
+    queryClient.invalidateQueries({ queryKey: ["dashboard"], exact: false });
     queryClient.invalidateQueries({ queryKey: ["available-slots"], exact: false });
   }
 
@@ -58,11 +71,36 @@ export function invalidateStudentQueries(queryClient: QueryClient, studentId?: s
   queryClient.invalidateQueries({ queryKey: ["auth", "user"] });
 }
 
-// ---- Admin queries ----
+/**
+ * Invalidate all queries that depend on the list of accounts or their roles.
+ * No realtime channel covers account creation or role changes, so every mutation
+ * that creates an account or changes a role calls this.
+ */
+export function invalidateAccountQueries(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["admin", "people"] }),
+    queryClient.invalidateQueries({ queryKey: ["admin-lessons"] }),
+    queryClient.invalidateQueries({ queryKey: ["assignments"] }),
+    queryClient.invalidateQueries({ queryKey: ["courses"] }),
+    queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+  ]);
+}
 
-export const adminPeopleQuery = queryOptions({
+/**
+ * Invalidate all queries that hold family lists (People and Submissions invite modals).
+ */
+export function invalidateFamilyQueries(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["admin", "people"] }),
+    queryClient.invalidateQueries({ queryKey: ["admin", "submissions"] }),
+  ]);
+}
+
+// ---- Admin / staff queries ----
+
+export const peoplePageQuery = queryOptions({
   queryKey: ["admin", "people"],
-  queryFn: () => Effect.runPromise(api.peopleStaff.people()),
+  queryFn: () => getPeoplePageData(),
 });
 
 export const adminCoursesQuery = queryOptions({
@@ -70,51 +108,15 @@ export const adminCoursesQuery = queryOptions({
   queryFn: () => Effect.runPromise(api.coursesAdmin.courses()),
 });
 
-export const adminFamiliesQuery = queryOptions({
-  queryKey: ["admin", "families"],
-  queryFn: () => Effect.runPromise(api.familiesAdmin.families()),
-});
-
 export const adminLessonsQuery = queryOptions({
   queryKey: ["admin-lessons"],
-  queryFn: () => Effect.runPromise(api.lessonsAdmin.lessons({ query: {} })),
+  queryFn: () => getLessonsPageData(),
 });
-
-export const adminTodayLessonsQuery = (instant?: Date) => {
-  const range = todayRange(instant);
-  const from = range.from.toISOString();
-  const to = range.to.toISOString();
-  return queryOptions({
-    queryKey: ["admin", "lessons", "today", from, to],
-    queryFn: () =>
-      Effect.runPromise(
-        api.lessonsAdmin.lessons({
-          query: { from, to },
-        }),
-      ),
-  });
-};
-
-export const adminWeekLessonsQuery = (instant?: Date) => {
-  const range = weekRange(instant);
-  const from = range.from.toISOString();
-  const to = range.to.toISOString();
-  return queryOptions({
-    queryKey: ["admin", "lessons", "week", from, to],
-    queryFn: () => Effect.runPromise(api.lessonsAdmin.lessons({ query: { from, to } })),
-  });
-};
 
 export const adminSubmissionsQuery = queryOptions({
   queryKey: ["admin", "submissions"],
-  queryFn: () => Effect.runPromise(api.practiceAdmin.submissions({ query: {} })),
+  queryFn: () => getSubmissionsPageData(),
 });
-
-export const courseStudentsQuery = (id: string) =>
-  queryOptions({
-    queryKey: ["admin", "courses", id, "students"],
-    queryFn: () => Effect.runPromise(api.coursesAdmin.courseStudents({ params: { id } })),
-  });
 
 export const personDetailQuery = (id: string) =>
   queryOptions({
@@ -151,20 +153,27 @@ export async function refreshStudentAssignments(queryClient: QueryClient, studen
 
 export const libraryQuery = queryOptions({
   queryKey: ["library"],
-  queryFn: () => Effect.runPromise(api.materials.library({ query: {} })),
+  queryFn: () => getLibrary(),
 });
 
 export function messagesQuery(studentId?: string) {
   return queryOptions({
     queryKey: ["messages", studentId],
-    queryFn: () => Effect.runPromise(api.messages.messages({ query: {} })),
+    queryFn: () => getMessagesPageData(),
   });
 }
 
-export function assignmentsQuery(studentId?: string) {
+export function assignmentsPageQuery(studentId?: string) {
   return queryOptions({
     queryKey: ["assignments", studentId],
-    queryFn: () => Effect.runPromise(api.materials.assignments()),
+    queryFn: () => getAssignmentsPageData(),
+  });
+}
+
+export function myAssignmentsQuery(studentId?: string) {
+  return queryOptions({
+    queryKey: ["assignments", studentId, "list"],
+    queryFn: () => getStudentAssignments(),
   });
 }
 
@@ -194,58 +203,40 @@ export function savePracticeTake(payload: typeof CreatePracticeTakePayload.Type)
 export function coursesQuery(studentId?: string) {
   return queryOptions({
     queryKey: ["courses", studentId],
-    queryFn: () => Effect.runPromise(api.courses.courses()),
+    queryFn: () => getCourses(),
   });
 }
 
-export const courseDetailQuery = (id: string) =>
+export const courseDetailPageQuery = (id: string) =>
   queryOptions({
     queryKey: ["courses", id],
-    queryFn: () => Effect.runPromise(api.courses.courseById({ params: { id } })),
+    queryFn: () => getCourseDetailData({ data: { courseId: id } }),
   });
-
-export function scheduledLessonsQuery(studentId?: string) {
-  return queryOptions({
-    queryKey: ["my-lessons", "scheduled", studentId],
-    queryFn: () =>
-      Effect.runPromise(api.lessons.myLessons({ query: { status: "scheduled", limit: 5 } })),
-  });
-}
 
 export function myLessonsQuery(studentId?: string) {
   return queryOptions({
     queryKey: ["my-lessons", studentId],
-    queryFn: () => Effect.runPromise(api.lessons.myLessons({ query: {} })),
+    queryFn: () => getMyLessonsPageData(),
   });
 }
 
-export function myLessonNotesQuery(studentId?: string) {
+export function dashboardQuery(studentId?: string) {
   return queryOptions({
-    queryKey: ["my-lesson-notes", studentId],
-    queryFn: () => Effect.runPromise(api.lessons.myLessonNotesList({ query: { limit: 100 } })),
+    queryKey: ["dashboard", studentId],
+    queryFn: () => getDashboardPageData(),
+    staleTime: 5_000,
   });
 }
 
-export const myEmailsQuery = queryOptions({
-  queryKey: ["my-emails"],
-  queryFn: () => Effect.runPromise(api.accounts.myEmails()),
+export const settingsQuery = queryOptions({
+  queryKey: ["settings"],
+  queryFn: () => getSettingsPageData(),
 });
 
-export const gcalStatusQuery = queryOptions({
-  queryKey: ["gcal-status"],
-  queryFn: () => Effect.runPromise(api.calendarAdmin.gcalStatus()),
-});
-
-export const workingHoursQuery = queryOptions({
-  queryKey: ["working-hours"],
-  queryFn: () => Effect.runPromise(api.lessonsAdmin.workingHours()),
-});
-
-export const availableSlotsQuery = (date: string, studentId?: string) =>
+export const availableSlotsQuery = (date: string, duration: LessonLength, studentId?: string) =>
   queryOptions({
-    queryKey: ["available-slots", date, studentId],
-    queryFn: () =>
-      Effect.runPromise(api.lessons.availableSlots({ query: { date, days: 7, duration: 60 } })),
+    queryKey: ["available-slots", date, studentId, duration],
+    queryFn: () => getBookLessonSlots({ data: { date, minutes: duration } }),
   });
 
 export function useSwitchActiveStudent() {

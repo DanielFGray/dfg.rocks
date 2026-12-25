@@ -9,7 +9,12 @@ import { fieldError } from "../../lib/form.js";
 import type { AssignedMaterial, PersonFamily, UserRole } from "../../../shared/schemas.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
 import { requireCapability } from "../../lib/requireCapability.js";
-import { adminCoursesQuery, libraryQuery, personDetailQuery } from "../../lib/queries.js";
+import {
+  adminCoursesQuery,
+  invalidateAccountQueries,
+  libraryQuery,
+  personDetailQuery,
+} from "../../lib/queries.js";
 import { Select } from "../../components/ui/Select.js";
 import { findNotationTrack, formatNotationTrackLabel } from "../../../shared/notationTracks.js";
 import { Button } from "../../components/ui/Button.js";
@@ -89,7 +94,7 @@ function PersonPage() {
     mutationFn: (role: UserRole) =>
       Effect.runPromise(api.peopleAdmin.setUserRole({ params: { id }, payload: { role } })),
     onSuccess: () => {
-      invalidatePerson();
+      void invalidateAccountQueries(queryClient);
     },
   });
   // An admin cannot change their own role; the server refuses it too.

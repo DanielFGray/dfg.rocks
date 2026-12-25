@@ -1,10 +1,7 @@
 import { useState } from "react";
 import { Effect } from "effect";
-import { withAuthContext } from "../../../server/visitor.js";
-import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { useMutation } from "@tanstack/react-query";
-import { createServerFn } from "@tanstack/react-start";
-import { getCookie } from "@tanstack/react-start/server";
+import { createFileRoute } from "@tanstack/react-router";
+import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import type { Lesson, LessonCancellationPolicy, LessonNote } from "../../../shared/schemas.js";
 import { Card } from "../../components/ui/Card.js";
 import { EmptyState } from "../../components/ui/EmptyState.js";
@@ -14,47 +11,19 @@ import { Button } from "../../components/ui/Button.js";
 import { Modal } from "../../components/ui/Modal.js";
 import { api } from "../../lib/api.js";
 import { getErrorMessage } from "../../lib/errors.js";
-import { runServerEffect } from "../../lib/serverEffect.js";
-import { Lessons } from "../../../server/services/lessons.js";
-import { serializeLesson, serializeLessonNote } from "../../../shared/responseMappers.js";
+import { useAuth } from "../../lib/hooks/useAuth.js";
+import { fetchAuthUser, myLessonsQuery } from "../../lib/queries.js";
 import { formatDateTime } from "../../components/lessons/helpers.js";
-import { Sessions, resolveEffectiveStudent } from "../../../server/services/sessions.js";
-
-type MyLessonsPageData = {
-  lessons: Lesson[];
-  notes: LessonNote[];
-};
-
-const getMyLessonsPageData = createServerFn({ method: "GET" }).handler(() =>
-  runServerEffect(
-    Effect.gen(function* () {
-      const session = yield* Sessions.use((sessions) =>
-        sessions.requireSession(getCookie("session")),
-      );
-      const lessonService = yield* Lessons;
-
-      const effective = resolveEffectiveStudent(session);
-      const filterStudentId = effective.isActing ? effective.studentId : undefined;
-
-      const [lessons, notes] = yield* Effect.all([
-        lessonService.myLessons({ limit: 50, offset: 0 }, filterStudentId),
-        lessonService.myLessonNotesList({ limit: 100, offset: 0 }, filterStudentId),
-      ]).pipe(withAuthContext(session.session.id));
-
-      return {
-        lessons: lessons.map(serializeLesson),
-        notes: notes.map(serializeLessonNote),
-      } satisfies MyLessonsPageData;
-    }),
-  ),
-);
 
 export const Route = createFileRoute("/_authed/my-lessons")({
   // Stripe returns here with booked=1 after a deposit is paid.
   validateSearch: (search: Record<string, unknown>): { booked?: 1 } =>
     search.booked === "1" || search.booked === 1 ? { booked: 1 } : {},
   head: () => ({ meta: [{ title: "My Lessons | DFG Portal" }] }),
-  loader: () => getMyLessonsPageData(),
+  loader: async ({ context }) => {
+    const auth = await fetchAuthUser(context.queryClient);
+    await context.queryClient.ensureQueryData(myLessonsQuery(auth.activeStudentId ?? undefined));
+  },
   component: MyLessonsPage,
   pendingComponent: () => (
     <main className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 text-muted md:px-8">Loading...</main>
@@ -193,13 +162,16 @@ function NoteSection({ note }: { note: LessonNote }) {
 
 function MyLessonsPage() {
   const search = Route.useSearch();
-  const router = useRouter();
+  const queryClient = useQueryClient();
+  const { activeStudentId } = useAuth();
   const [cancelTarget, setCancelTarget] = useState<Lesson | null>(null);
   const [rescheduleTarget, setRescheduleTarget] = useState<Lesson | null>(null);
   const [cancellationReason, setCancellationReason] = useState("");
   const [newScheduledAt, setNewScheduledAt] = useState("");
   const [rescheduleValidationError, setRescheduleValidationError] = useState<string | null>(null);
-  const { lessons, notes } = Route.useLoaderData();
+  const {
+    data: { lessons, notes },
+  } = useSuspenseQuery(myLessonsQuery(activeStudentId ?? undefined));
 
   const policyMutation = useMutation({
     mutationFn: (lessonId: string) =>
@@ -218,7 +190,9 @@ function MyLessonsPage() {
       setCancelTarget(null);
       setCancellationReason("");
       policyMutation.reset();
-      void router.invalidate();
+      void queryClient.invalidateQueries({ queryKey: ["my-lessons"] });
+      void queryClient.invalidateQueries({ queryKey: ["available-slots"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
 
@@ -234,7 +208,9 @@ function MyLessonsPage() {
       setRescheduleTarget(null);
       setNewScheduledAt("");
       policyMutation.reset();
-      void router.invalidate();
+      void queryClient.invalidateQueries({ queryKey: ["my-lessons"] });
+      void queryClient.invalidateQueries({ queryKey: ["available-slots"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
 
