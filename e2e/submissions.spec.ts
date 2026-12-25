@@ -126,4 +126,32 @@ test.describe("submission actions", () => {
     const row = page.getByTestId("submission").filter({ hasText: "Invited Inquirer" });
     await expect(row.getByRole("button", { name: "Mark unread" })).toBeVisible();
   });
+
+  test("inviting from a submission updates an already-visited People page", async ({
+    page,
+    testing,
+  }) => {
+    await testing.login();
+    await testing.seedSubmission({
+      name: "Warm Cache Inquirer",
+      email: "test-warm-cache@example.com",
+      contact_methods: ["email"],
+    });
+    await loginViaUi(page, "test_admin", "testpassword123");
+
+    // Warm the People cache before navigating to Submissions.
+    await page.getByTestId("nav-people").click();
+    await expect(page.getByTestId("people")).toBeVisible();
+
+    await page.getByTestId("nav-submissions").click();
+    const row = page.getByTestId("submission").filter({ hasText: "Warm Cache Inquirer" });
+    await row.getByRole("button", { name: "Invite" }).click();
+    const form = page.getByTestId("invite-form");
+    await expect(form.getByLabel("Name")).toHaveValue("Warm Cache Inquirer");
+    await form.getByRole("button", { name: "Send Invite" }).click();
+    await expect(form).toHaveCount(0);
+
+    await page.getByTestId("nav-people").click();
+    await expect(page.getByTestId("people").getByText("Warm Cache Inquirer").first()).toBeVisible();
+  });
 });

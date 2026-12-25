@@ -5,7 +5,11 @@ import { requireCapability } from "../../lib/requireCapability.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api.js";
-import { peoplePageQuery } from "../../lib/queries.js";
+import {
+  invalidateAccountQueries,
+  invalidateFamilyQueries,
+  peoplePageQuery,
+} from "../../lib/queries.js";
 import { Button } from "../../components/ui/Button.js";
 import { Card } from "../../components/ui/Card.js";
 import { Select } from "../../components/ui/Select.js";
@@ -69,14 +73,13 @@ function PeoplePage() {
       Effect.runPromise(api.familiesAdmin.createFamily({ payload })),
     onSettled: () => {
       setCreateFamilyOpen(false);
-      void queryClient.invalidateQueries({ queryKey: ["admin", "people"] });
+      void invalidateFamilyQueries(queryClient);
     },
   });
 
   const openForm = () => setFormOpen(true);
   const refresh = () => {
-    void queryClient.invalidateQueries({ queryKey: ["admin", "people"] });
-    void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    void invalidateAccountQueries(queryClient);
   };
 
   return (
@@ -191,10 +194,7 @@ function PeoplePage() {
         onClose={() => setQrOpen(false)}
         families={[...families]}
         onSuccess={() => {
-          void queryClient.invalidateQueries({
-            queryKey: ["admin", "people"],
-          });
-          void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+          void invalidateAccountQueries(queryClient);
         }}
       />
 

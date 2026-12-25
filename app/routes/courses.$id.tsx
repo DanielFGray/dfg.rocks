@@ -12,7 +12,7 @@ import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-q
 import { useForm } from "@tanstack/react-form";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/hooks/useAuth.js";
-import { courseDetailPageQuery } from "../lib/queries.js";
+import { authUserQuery, courseDetailPageQuery } from "../lib/queries.js";
 import type { CourseDetailLoaded } from "../lib/serverQueries.js";
 import { requiredValidator } from "../lib/validators.js";
 import { fieldError } from "../lib/form.js";
@@ -45,6 +45,10 @@ export const Route = createFileRoute("/courses/$id")({
     const data = await context.queryClient.ensureQueryData(courseDetailPageQuery(params.id));
     if (data.kind === "missing") throw notFound();
     if (data.kind === "sign-in") {
+      // Drop both the stale signed-in auth state and the cached "sign-in" course so /login does
+      // not bounce straight back here and the course loads fresh after signing in.
+      context.queryClient.removeQueries({ queryKey: authUserQuery.queryKey });
+      context.queryClient.removeQueries({ queryKey: courseDetailPageQuery(params.id).queryKey });
       throw redirect({
         to: "/login",
         search: { redirect: normalizeLoginRedirect(location.href) },
@@ -59,15 +63,18 @@ function CourseDetailPage() {
   const { id } = Route.useParams();
   const navigate = useNavigate();
   const location = useLocation();
+  const queryClient = useQueryClient();
   const { data } = useSuspenseQuery(courseDetailPageQuery(id));
   useEffect(() => {
     if (data.kind === "sign-in") {
+      queryClient.removeQueries({ queryKey: authUserQuery.queryKey });
+      queryClient.removeQueries({ queryKey: courseDetailPageQuery(id).queryKey });
       void navigate({
         to: "/login",
         search: { redirect: normalizeLoginRedirect(location.href) },
       });
     }
-  }, [data.kind, location.href, navigate]);
+  }, [data.kind, id, location.href, navigate, queryClient]);
   if (data.kind === "missing") {
     return (
       <>

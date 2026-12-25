@@ -4,7 +4,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { requireCapability } from "../../lib/requireCapability.js";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api.js";
-import { adminSubmissionsQuery } from "../../lib/queries.js";
+import { adminSubmissionsQuery, invalidateAccountQueries } from "../../lib/queries.js";
 import type { Submission } from "../../../shared/schemas.js";
 import {
   inboxActions,
@@ -322,7 +322,10 @@ function SubmissionsPage() {
           onClose={() => setInviting(null)}
           families={families}
           initial={{ name: inviting.name, email: inviting.email }}
-          onInvited={() => setRead.mutate({ id: inviting.id, isRead: true })}
+          onInvited={() => {
+            setRead.mutate({ id: inviting.id, isRead: true });
+            void invalidateAccountQueries(queryClient);
+          }}
         />
       ) : null}
     </Main>

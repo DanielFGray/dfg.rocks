@@ -71,6 +71,31 @@ export function invalidateStudentQueries(queryClient: QueryClient, studentId?: s
   queryClient.invalidateQueries({ queryKey: ["auth", "user"] });
 }
 
+/**
+ * Invalidate all queries that depend on the list of accounts or their roles.
+ * No realtime channel covers account creation or role changes, so every mutation
+ * that creates an account or changes a role calls this.
+ */
+export function invalidateAccountQueries(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["admin", "people"] }),
+    queryClient.invalidateQueries({ queryKey: ["admin-lessons"] }),
+    queryClient.invalidateQueries({ queryKey: ["assignments"] }),
+    queryClient.invalidateQueries({ queryKey: ["courses"] }),
+    queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+  ]);
+}
+
+/**
+ * Invalidate all queries that hold family lists (People and Submissions invite modals).
+ */
+export function invalidateFamilyQueries(queryClient: QueryClient) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["admin", "people"] }),
+    queryClient.invalidateQueries({ queryKey: ["admin", "submissions"] }),
+  ]);
+}
+
 // ---- Admin / staff queries ----
 
 export const peoplePageQuery = queryOptions({

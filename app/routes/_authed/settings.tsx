@@ -11,7 +11,7 @@ import { SubscriptionSettings } from "../../components/subscriptions/Subscriptio
 import { TestimonialEditor } from "../../components/testimonials/TestimonialEditor.js";
 
 export const Route = createFileRoute("/_authed/settings")({
-  loader: ({ context }) => context.queryClient.fetchQuery(settingsQuery),
+  loader: ({ context }) => context.queryClient.fetchQuery({ ...settingsQuery, staleTime: 0 }),
   head: () => ({ meta: [{ title: "Settings | DFG Portal" }] }),
   component: SettingsPage,
   pendingComponent: () => (

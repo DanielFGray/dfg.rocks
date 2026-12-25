@@ -16,7 +16,10 @@ export const Route = createFileRoute("/_authed/courses/$courseId/modules/$module
   head: () => ({ meta: [{ title: "Edit Module | DFG Portal" }] }),
   loader: async ({ params, context }) => {
     await Promise.all([
-      context.queryClient.fetchQuery(courseDetailPageQuery(params.courseId)),
+      context.queryClient.fetchQuery({
+        ...courseDetailPageQuery(params.courseId),
+        staleTime: 0,
+      }),
       context.queryClient.ensureQueryData(libraryQuery),
     ]);
   },
