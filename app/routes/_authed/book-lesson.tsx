@@ -5,7 +5,13 @@ import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tansta
 import { api } from "../../lib/api.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
 import { availableSlotsQuery, fetchAuthUser } from "../../lib/queries.js";
-import { LessonLength, type LocationType, type TimeSlot } from "../../../shared/schemas.js";
+import {
+  defaultLessonLength,
+  parseLessonLength,
+  type LessonLength,
+  type LocationType,
+  type TimeSlot,
+} from "../../../shared/schemas.js";
 import type { BookingOption } from "../../../shared/api/lessons.js";
 import { formatCents } from "../../components/billing/helpers.js";
 import { locationOptions } from "../../components/lessons/helpers.js";
@@ -58,13 +64,6 @@ export const Route = createFileRoute("/_authed/book-lesson")({
 /* ---------------------------------------------------------------------------
  * Constants
  * --------------------------------------------------------------------------- */
-
-const defaultLessonLength: LessonLength = 60;
-
-function parseLessonLength(value: unknown): LessonLength {
-  const minutes = Number(value);
-  return LessonLength.literals.find((length) => length === minutes) ?? defaultLessonLength;
-}
 
 const homeVisit: LocationType = "in_person_teacher_travels";
 
@@ -186,6 +185,7 @@ function BookLessonPage() {
       }
       void queryClient.invalidateQueries({ queryKey: ["available-slots"] });
       void queryClient.invalidateQueries({ queryKey: ["my-lessons"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
       setBookingSlot(null);
       navigate({ to: "/my-lessons" });
     },

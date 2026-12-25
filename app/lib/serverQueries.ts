@@ -21,7 +21,7 @@ import { TestimonialReminder } from "../../server/services/testimonialReminder.j
 import { GoogleCalendar } from "../../server/services/googleCalendar.js";
 import { todayRange, weekRange } from "../../shared/dateRanges.js";
 import * as SharedSchemas from "../../shared/schemas.js";
-import { LessonLength } from "../../shared/schemas.js";
+import { parseLessonLength } from "../../shared/schemas.js";
 import type {
   AssignedMaterial,
   Course,
@@ -377,13 +377,6 @@ export const getLessonsPageData = createServerFn({ method: "GET" }).handler(() =
     }),
   ),
 );
-
-const defaultLessonLength: LessonLength = 60;
-
-function parseLessonLength(value: unknown): LessonLength {
-  const minutes = Number(value);
-  return LessonLength.literals.find((length) => length === minutes) ?? defaultLessonLength;
-}
 
 export const getBookLessonSlots = createServerFn({ method: "GET" })
   .validator((data: unknown) => {

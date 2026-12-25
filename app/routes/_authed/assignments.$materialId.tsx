@@ -44,8 +44,8 @@ const getStaticScore = createServerFn({ method: "GET" })
   );
 
 /**
- * A drawing depends only on the file and the track, so it never goes stale. It is a query and
- * not loader data because realtime events rerun the loader, and each rerun would draw again.
+ * A drawing depends only on the file and the track, so it never goes stale. Caching it as a
+ * query with staleTime Infinity keeps it from being drawn again on later navigations.
  */
 const staticScoreQuery = (material: AssignedMaterial) => {
   const trackIndex = material.assigned_track_index ?? 0;

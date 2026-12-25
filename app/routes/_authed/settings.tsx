@@ -11,7 +11,7 @@ import { SubscriptionSettings } from "../../components/subscriptions/Subscriptio
 import { TestimonialEditor } from "../../components/testimonials/TestimonialEditor.js";
 
 export const Route = createFileRoute("/_authed/settings")({
-  loader: ({ context }) => context.queryClient.ensureQueryData(settingsQuery),
+  loader: ({ context }) => context.queryClient.fetchQuery(settingsQuery),
   head: () => ({ meta: [{ title: "Settings | DFG Portal" }] }),
   component: SettingsPage,
   pendingComponent: () => (
@@ -31,7 +31,12 @@ function SettingsPage() {
       adminTestimonials,
     },
   } = useSuspenseQuery(settingsQuery);
-  const refreshSettings = () => queryClient.invalidateQueries({ queryKey: ["settings"] });
+  const refreshSettings = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["settings"] }),
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+    ]);
+  };
   const isAdmin = gcalStatus !== null && workingHours !== null;
   const { user } = useAuth();
 

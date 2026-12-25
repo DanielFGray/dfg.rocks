@@ -86,6 +86,7 @@ function SubmissionsPage() {
       ),
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["admin", "submissions"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
 
@@ -100,6 +101,7 @@ function SubmissionsPage() {
       ),
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["admin", "submissions"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
 

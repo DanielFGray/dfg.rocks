@@ -1,10 +1,11 @@
 import { Effect } from "effect";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   createFileRoute,
   Link,
   notFound,
   redirect,
+  useLocation,
   useNavigate,
 } from "@tanstack/react-router";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -56,8 +57,31 @@ export const Route = createFileRoute("/courses/$id")({
 
 function CourseDetailPage() {
   const { id } = Route.useParams();
+  const navigate = useNavigate();
+  const location = useLocation();
   const { data } = useSuspenseQuery(courseDetailPageQuery(id));
-  if (data.kind === "missing" || data.kind === "sign-in") return null;
+  useEffect(() => {
+    if (data.kind === "sign-in") {
+      void navigate({
+        to: "/login",
+        search: { redirect: normalizeLoginRedirect(location.href) },
+      });
+    }
+  }, [data.kind, location.href, navigate]);
+  if (data.kind === "missing") {
+    return (
+      <>
+        <PortalNav />
+        <Main data-testid="course-missing">
+          <h1 className="mb-8 text-3xl font-bold tracking-tight">Course not found</h1>
+          <Link to="/courses" className="text-sm text-accent hover:underline">
+            &larr; Courses
+          </Link>
+        </Main>
+      </>
+    );
+  }
+  if (data.kind === "sign-in") return null;
   // The portal navigation is for an account; a visitor reads the course alone.
   if (data.kind === "locked") {
     return (
@@ -94,9 +118,12 @@ function CourseDetailView({
   const queryClient = useQueryClient();
   const { can } = useAuth();
   const canAdminister = can("administer");
-  const invalidateCourse = () => {
-    void queryClient.invalidateQueries({ queryKey: ["courses", id] });
-    void queryClient.invalidateQueries({ queryKey: ["admin", "courses"] });
+  const invalidateCourse = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["courses"] }),
+      queryClient.invalidateQueries({ queryKey: ["admin", "courses"] }),
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+    ]);
   };
 
   const enrolledIds = new Set((enrolledStudents ?? []).map((s: User) => s.id));
@@ -121,8 +148,9 @@ function CourseDetailView({
   const createModuleMutation = useMutation({
     mutationFn: (payload: { title: string }) =>
       Effect.runPromise(api.coursesAdmin.createModule({ params: { id }, payload })),
-    onSuccess: (data) => {
-      navigate({
+    onSuccess: async (data) => {
+      await queryClient.invalidateQueries({ queryKey: ["courses", id] });
+      void navigate({
         to: "/courses/$courseId/modules/$moduleId/edit",
         params: { courseId: id, moduleId: data.id },
       });

@@ -192,6 +192,7 @@ function MyLessonsPage() {
       policyMutation.reset();
       void queryClient.invalidateQueries({ queryKey: ["my-lessons"] });
       void queryClient.invalidateQueries({ queryKey: ["available-slots"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
 
@@ -209,6 +210,7 @@ function MyLessonsPage() {
       policyMutation.reset();
       void queryClient.invalidateQueries({ queryKey: ["my-lessons"] });
       void queryClient.invalidateQueries({ queryKey: ["available-slots"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
 

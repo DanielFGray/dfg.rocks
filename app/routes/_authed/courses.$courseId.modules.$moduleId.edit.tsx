@@ -7,7 +7,7 @@ import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-q
 import { api } from "../../lib/api.js";
 import { getErrorMessage } from "../../lib/errors.js";
 import { courseDetailPageQuery, libraryQuery } from "../../lib/queries.js";
-import type { ModuleWithMaterials, RichTextDocument } from "../../../shared/schemas.js";
+import type { Material, ModuleWithMaterials, RichTextDocument } from "../../../shared/schemas.js";
 import { Input } from "../../components/ui/Input.js";
 import { Button } from "../../components/ui/Button.js";
 import { ModuleEditor } from "../../components/editor/ModuleEditor.js";
@@ -16,7 +16,7 @@ export const Route = createFileRoute("/_authed/courses/$courseId/modules/$module
   head: () => ({ meta: [{ title: "Edit Module | DFG Portal" }] }),
   loader: async ({ params, context }) => {
     await Promise.all([
-      context.queryClient.ensureQueryData(courseDetailPageQuery(params.courseId)),
+      context.queryClient.fetchQuery(courseDetailPageQuery(params.courseId)),
       context.queryClient.ensureQueryData(libraryQuery),
     ]);
   },
@@ -26,8 +26,6 @@ export const Route = createFileRoute("/_authed/courses/$courseId/modules/$module
 
 function ModuleEditPage() {
   const { courseId, moduleId } = Route.useParams();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const { data: courseData } = useSuspenseQuery(courseDetailPageQuery(courseId));
   const { data: libraryMaterials } = useSuspenseQuery(libraryQuery);
   const course = courseData.kind === "loaded" ? courseData.course : null;
@@ -52,6 +50,30 @@ function ModuleEditPage() {
     );
   }
 
+  return (
+    <ModuleEditForm
+      key={mod.id}
+      courseId={courseId}
+      moduleId={moduleId}
+      mod={mod}
+      allMaterials={allMaterials}
+    />
+  );
+}
+
+function ModuleEditForm({
+  courseId,
+  moduleId,
+  mod,
+  allMaterials,
+}: {
+  courseId: string;
+  moduleId: string;
+  mod: ModuleWithMaterials;
+  allMaterials: readonly Material[];
+}) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [title, setTitle] = useState(mod.title);
   const [content, setContent] = useState<Result.Result<RichTextDocument | null, S.SchemaError>>(
     Result.succeed(mod.content ?? null),
@@ -66,9 +88,9 @@ function ModuleEditPage() {
           payload: { title, content: doc },
         }),
       ),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["courses", courseId] });
-      navigate({ to: "/courses/$id", params: { id: courseId } });
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["courses", courseId] });
+      void navigate({ to: "/courses/$id", params: { id: courseId } });
     },
   });
 

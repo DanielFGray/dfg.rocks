@@ -45,6 +45,7 @@ export function AdminCourses({ courses }: { courses: readonly Course[] }) {
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["courses"] });
       void queryClient.invalidateQueries({ queryKey: ["admin", "courses"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
 
@@ -109,6 +110,7 @@ export function AdminCourses({ courses }: { courses: readonly Course[] }) {
         onSuccess={() => {
           void queryClient.invalidateQueries({ queryKey: ["courses"] });
           void queryClient.invalidateQueries({ queryKey: ["admin", "courses"] });
+          void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
         }}
       />
 

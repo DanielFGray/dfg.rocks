@@ -69,7 +69,6 @@ function PeoplePage() {
       Effect.runPromise(api.familiesAdmin.createFamily({ payload })),
     onSettled: () => {
       setCreateFamilyOpen(false);
-      void queryClient.invalidateQueries({ queryKey: ["admin", "families"] });
       void queryClient.invalidateQueries({ queryKey: ["admin", "people"] });
     },
   });
@@ -77,6 +76,7 @@ function PeoplePage() {
   const openForm = () => setFormOpen(true);
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["admin", "people"] });
+    void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
   };
 
   return (
@@ -194,9 +194,7 @@ function PeoplePage() {
           void queryClient.invalidateQueries({
             queryKey: ["admin", "people"],
           });
-          void queryClient.invalidateQueries({
-            queryKey: ["admin", "families"],
-          });
+          void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
         }}
       />
 

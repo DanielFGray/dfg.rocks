@@ -126,6 +126,7 @@ function MessagesPage() {
       Effect.runPromise(api.messages.createMessage({ payload })),
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["messages"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
 
@@ -139,6 +140,7 @@ function MessagesPage() {
       ),
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ["messages"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
     },
   });
 
