@@ -962,6 +962,49 @@ describe("DFG Portal API", () => {
       expect(review2Body.stars).toBe(5);
       expect(review2Body.listened_seconds).toBe(60);
 
+      const take = yield* reqEffect("POST", "/api/practice-takes", {
+        body: {
+          material_id: notationMat.id,
+          bpm: 90,
+          subdivision: 1,
+          notes_heard: 16,
+          on_time_pct: 75,
+          mean_offset_ms: -4,
+          spread_ms: 12,
+        },
+        cookie: studentCookie,
+      });
+      expect(take.status).toBe(200);
+
+      // The staff resource carries each assignment's listening time and takes.
+      const staffList = yield* reqEffect("GET", "/api/assignments/students", {
+        cookie: adminCookie,
+      });
+      expect(staffList.status).toBe(200);
+      const everyStudent = yield* resJson(staffList);
+      const one = yield* reqEffect("GET", `/api/assignments/students?student_id=${studentId}`, {
+        cookie: adminCookie,
+      });
+      expect(one.status).toBe(200);
+      const oneStudent = yield* resJson(one);
+      expect(oneStudent).toEqual(everyStudent.filter((row: { id: string }) => row.id === studentId));
+      expect(oneStudent).toMatchObject([
+        {
+          id: studentId,
+          materials: [
+            {
+              id: notationMat.id,
+              assigned_track_index: 1,
+              listened_seconds: 60,
+              takes: [{ student_id: studentId, on_time_pct: 75 }],
+            },
+          ],
+        },
+      ]);
+      expect(
+        (yield* reqEffect("GET", "/api/assignments/students", { cookie: studentCookie })).status,
+      ).toBe(403);
+
       const adminAttempt = yield* reqEffect("POST", `/api/assignments/${notationMat.id}/playback`, {
         body: { seconds: 10 },
         cookie: adminCookie,

@@ -116,6 +116,24 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
         return q;
       });
     }),
+    /** The takes on materials still assigned to their student, oldest first. For staff. */
+    assignedPracticeTakes: Effect.fn("assignedPracticeTakes")(function* (studentId?: string) {
+      return yield* visitor.all(PracticeTakeColumns, (k) => {
+        let q = k
+          .selectFrom("app_public.practice_takes as pt")
+          .innerJoin("app_public.student_materials as sm", (join) =>
+            join
+              .onRef("sm.material_id", "=", "pt.material_id")
+              .onRef("sm.student_id", "=", "pt.student_id"),
+          )
+          .selectAll("pt")
+          .orderBy("pt.taken_at", "asc");
+        if (studentId) {
+          q = q.where("pt.student_id", "=", studentId);
+        }
+        return q;
+      });
+    }),
     createPracticeTake: Effect.fn("createPracticeTake")(function* (values: {
       studentId: string;
       materialId: string;

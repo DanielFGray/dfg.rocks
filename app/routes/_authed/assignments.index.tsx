@@ -2,14 +2,14 @@ import { useState } from "react";
 import { Effect } from "effect";
 import { withAuthContext } from "../../../server/visitor.js";
 import * as S from "effect/Schema";
-import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { api } from "../../lib/api.js";
-import type { AssignedMaterial, Material, PersonDetail, User } from "../../../shared/schemas.js";
+import type { AssignedMaterial, Material, StudentAssignments } from "../../../shared/schemas.js";
 import * as SharedSchemas from "../../../shared/schemas.js";
 import { formatNotationTrackLabel } from "../../../shared/notationTracks.js";
-import { personDetailQuery } from "../../lib/queries.js";
+import { refreshStudentAssignments, studentAssignmentsQuery } from "../../lib/queries.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
 import { userCan } from "../../lib/capabilities.js";
 import { getErrorMessage } from "../../lib/errors.js";
@@ -17,14 +17,13 @@ import {
   formatDuration,
   getAssignedTrackLabel,
 } from "../../components/assignments/StudentAssignmentDetail.js";
-import { PracticeTakes } from "../../components/assignments/PracticeTakes.js";
+import { PracticeTakeList } from "../../components/assignments/PracticeTakes.js";
 import { categorize, categoryColor, categoryLabel } from "../../components/library/helpers.js";
 import { runServerEffect } from "../../lib/serverEffect.js";
 import { Materials } from "../../../server/services/materials.js";
-import { People } from "../../../server/services/people.js";
 import { Sessions, resolveEffectiveStudent } from "../../../server/services/sessions.js";
 import { getCookie } from "@tanstack/react-start/server";
-import { serializeMaterial, normalizeStudents } from "../../../shared/responseMappers.js";
+import { serializeMaterial } from "../../../shared/responseMappers.js";
 import { Button } from "../../components/ui/Button.js";
 import { Card } from "../../components/ui/Card.js";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog.js";
@@ -48,18 +47,10 @@ const getAssignmentsPageData = createServerFn({ method: "GET" }).handler(() =>
         const materialService = yield* Materials;
 
         if (userCan(session.user, "manageAssignments")) {
-          const peopleSvc = yield* People;
-          const [studentsResult, libraryResult] = yield* Effect.all([
-            peopleSvc.listPeople("student"),
-            materialService.library({
-              limit: 1000,
-              offset: 0,
-            }),
-          ]);
+          const libraryResult = yield* materialService.library({ limit: 1000, offset: 0 });
 
           return {
             kind: "staff" as const,
-            students: normalizeStudents(studentsResult),
             allMaterials: libraryResult.map((m) => ({
               id: m.id,
               title: m.title,
@@ -73,7 +64,6 @@ const getAssignmentsPageData = createServerFn({ method: "GET" }).handler(() =>
             })),
           } as {
             kind: "staff";
-            students: User[];
             allMaterials: Material[];
           };
         }
@@ -102,10 +92,10 @@ export const Route = createFileRoute("/_authed/assignments/")({
 });
 
 function availableMaterialsForStudent(
-  studentDetail: PersonDetail,
+  student: StudentAssignments,
   allMaterials: readonly Material[],
 ) {
-  const assignedIds = new Set(studentDetail.assigned_materials.map((m) => m.id));
+  const assignedIds = new Set(student.materials.map((m) => m.id));
   return allMaterials.filter((m) => !assignedIds.has(m.id));
 }
 
@@ -205,29 +195,28 @@ function StaffStudentCard({
   onAssign,
   onUnassign,
 }: {
-  student: User;
+  student: StudentAssignments;
   allMaterials: readonly Material[];
-  onAssign: (student: User) => void;
+  onAssign: (studentId: string) => void;
   onUnassign: (studentId: string, studentName: string, material: AssignedMaterial) => void;
 }) {
-  const { data: detail } = useSuspenseQuery(personDetailQuery(student.id));
-  const available = availableMaterialsForStudent(detail, allMaterials);
+  const available = availableMaterialsForStudent(student, allMaterials);
 
   return (
     <Card data-testid="assignment-student-card">
       <div className="flex flex-col gap-4">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <h2 className="text-lg font-semibold text-primary">{detail.name}</h2>
+            <h2 className="text-lg font-semibold text-primary">{student.name}</h2>
             <p className="text-sm text-muted">
-              @{detail.username}
-              {detail.email ? ` · ${detail.email}` : ""}
+              @{student.username}
+              {student.email ? ` · ${student.email}` : ""}
             </p>
           </div>
           {available.length > 0 ? (
             <Button
               variant="outline"
-              onClick={() => onAssign(student)}
+              onClick={() => onAssign(student.id)}
               size="sm"
               className="shrink-0"
             >
@@ -236,7 +225,7 @@ function StaffStudentCard({
           ) : null}
         </div>
 
-        {detail.assigned_materials.length === 0 ? (
+        {student.materials.length === 0 ? (
           <div className="rounded-lg border border-overlay/6 bg-card px-4 py-6 text-sm text-muted">
             {allMaterials.length === 0
               ? "No materials available to assign yet."
@@ -244,7 +233,7 @@ function StaffStudentCard({
           </div>
         ) : (
           <div className="flex flex-col gap-2">
-            {detail.assigned_materials.map((material) => {
+            {student.materials.map((material) => {
               const assignedTrackLabel = getAssignedTrackLabel(material);
               const category = categorize(material.mime_type, material.original_filename);
 
@@ -269,7 +258,7 @@ function StaffStudentCard({
                     <Button
                       variant="ghost"
                       onClick={() =>
-                        onUnassign(detail.id, detail.name ?? detail.username, material)
+                        onUnassign(student.id, student.name ?? student.username, material)
                       }
                       tone="danger"
                       size="sm"
@@ -278,9 +267,9 @@ function StaffStudentCard({
                       Unassign
                     </Button>
                   </div>
-                  {category === "notation" ? (
+                  {category === "notation" && material.takes.length > 0 ? (
                     <div className="mt-3">
-                      <PracticeTakes materialId={material.id} studentId={detail.id} />
+                      <PracticeTakeList takes={material.takes} />
                     </div>
                   ) : null}
                 </div>
@@ -295,11 +284,12 @@ function StaffStudentCard({
 
 function StaffAssignmentsPage() {
   const queryClient = useQueryClient();
-  const router = useRouter();
   const data = Route.useLoaderData();
   if (data.kind !== "staff") throw new Error("Expected staff data");
-  const { students, allMaterials } = data;
-  const [assignTarget, setAssignTarget] = useState<User | null>(null);
+  const { allMaterials } = data;
+  const { data: students } = useSuspenseQuery(studentAssignmentsQuery);
+  const [assignTargetId, setAssignTargetId] = useState<string | null>(null);
+  const assignTarget = students.find((student) => student.id === assignTargetId) ?? null;
   const [assignMaterialId, setAssignMaterialId] = useState("");
   const [assignTrackIndex, setAssignTrackIndex] = useState("");
   const [assignError, setAssignError] = useState<string | null>(null);
@@ -329,14 +319,8 @@ function StaffAssignmentsPage() {
           },
         }),
       ),
-    onSettled: () => {
-      void queryClient.invalidateQueries({
-        queryKey: ["assignments"],
-        exact: false,
-      });
-      void queryClient.invalidateQueries({ queryKey: ["admin", "people"] });
-      void router.invalidate();
-    },
+    onSettled: (_data, _error, { studentId }) =>
+      refreshStudentAssignments(queryClient, studentId),
   });
 
   const unassignMutation = useMutation({
@@ -346,32 +330,20 @@ function StaffAssignmentsPage() {
           params: { studentId, materialId },
         }),
       ),
-    onSettled: () => {
-      void queryClient.invalidateQueries({
-        queryKey: ["assignments"],
-        exact: false,
-      });
-      void queryClient.invalidateQueries({ queryKey: ["admin", "people"] });
-      void router.invalidate();
-    },
-  });
-
-  const { data: assignTargetDetail } = useQuery({
-    ...personDetailQuery(assignTarget?.id ?? "__none__"),
-    enabled: assignTarget !== null,
+    onSettled: (_data, _error, { studentId }) =>
+      refreshStudentAssignments(queryClient, studentId),
   });
 
   const closeAssign = () => {
-    setAssignTarget(null);
+    setAssignTargetId(null);
     setAssignMaterialId("");
     setAssignTrackIndex("");
     setAssignError(null);
   };
 
-  const assignableMaterials =
-    assignTarget && assignTargetDetail
-      ? availableMaterialsForStudent(assignTargetDetail, allMaterials)
-      : [];
+  const assignableMaterials = assignTarget
+    ? availableMaterialsForStudent(assignTarget, allMaterials)
+    : [];
 
   const selectedMaterial =
     assignableMaterials.find((material) => material.id === assignMaterialId) ?? null;
@@ -421,7 +393,7 @@ function StaffAssignmentsPage() {
               key={student.id}
               student={student}
               allMaterials={allMaterials}
-              onAssign={setAssignTarget}
+              onAssign={setAssignTargetId}
               onUnassign={handleUnassign}
             />
           ))}

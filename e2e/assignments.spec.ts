@@ -49,6 +49,65 @@ test.describe("assignments management", () => {
     await expect(studentCard.getByText("Bass")).toBeVisible();
   });
 
+  test("the page loads every student in one request and a change refetches one student", async ({
+    page,
+    testing,
+  }) => {
+    await testing.login();
+    await testing.seedMaterial({
+      title: "Test: Bulk Material",
+      original_filename: "bulk.musicxml",
+      mime_type: "application/octet-stream",
+      source_file_path: notationFixturePath,
+      visibility: "course",
+    });
+    await testing.seedMaterial({
+      title: "Test: Bulk Extra",
+      original_filename: "bulk-extra.pdf",
+      visibility: "course",
+    });
+    const students = ["one", "two", "three"];
+    for (const key of students) {
+      await testing.login({
+        username: `test_bulk_student_${key}`,
+        role: "student",
+        name: `Bulk Student ${key}`,
+      });
+      await testing.assignMaterial(`test_bulk_student_${key}`, "Test: Bulk Material", 0);
+    }
+    await loginViaUi(page, "test_admin", "testpassword123");
+
+    const apiRequests: string[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      // The layout's own requests (messages, push, realtime) are not this page's.
+      if (!/^\/api\/(assignments|admin|practice)/.test(url.pathname)) return;
+      apiRequests.push(`${request.method()} ${url.pathname}${url.search}`);
+    });
+    await page.goto("/assignments");
+
+    const cards = page.getByTestId("assignment-student-card").filter({ hasText: "Bulk Student" });
+    await expect(cards).toHaveCount(students.length);
+    await expect(cards.getByText("Test: Bulk Material")).toHaveCount(students.length);
+    expect(apiRequests).toEqual(["GET /api/assignments/students"]);
+
+    apiRequests.length = 0;
+    const card = cards.filter({ hasText: "Bulk Student two" });
+    await card.getByRole("button", { name: /\+ Assign/ }).click();
+    const form = page.getByTestId("staff-assign-form");
+    await form.getByRole("combobox", { name: "Material" }).click();
+    await page.getByRole("option", { name: /Test: Bulk Extra/ }).click();
+    await form.getByRole("button", { name: "Assign", exact: true }).click();
+    await expect(card.getByText("Test: Bulk Extra")).toBeVisible();
+    await expect(form).toBeHidden();
+
+    const studentRefetch = /^GET \/api\/assignments\/students\?student_id=[0-9a-f-]{36}$/;
+    expect(apiRequests).toEqual([
+      expect.stringMatching(/^POST \/api\/assignments\/students\/[0-9a-f-]{36}\/assign$/),
+      expect.stringMatching(studentRefetch),
+    ]);
+  });
+
   test("student assignments refresh in realtime after an admin assignment", async ({
     browser,
     testing,
