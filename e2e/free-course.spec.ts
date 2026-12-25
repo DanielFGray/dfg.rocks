@@ -5,11 +5,11 @@ const freeCourseId = "b923f9a1-ae77-4daa-b434-67a06a8435a9";
 const freeCoursePath = `/courses/${freeCourseId}`;
 
 test.describe("free course", () => {
-  test("a signed-in account with no enrollment reads both modules and sees a score", async ({
+  test("a free member reads both modules and sees a score", async ({
     page,
     testing,
   }) => {
-    await testing.login({ username: "test_free_reader", role: "student", name: "Free Reader" });
+    await testing.login({ username: "test_free_reader", role: null, name: "Free Reader" });
 
     await page.goto(freeCoursePath);
 

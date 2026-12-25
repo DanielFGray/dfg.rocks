@@ -9,6 +9,7 @@ import {
   FamilyInviteRole,
   FamilyInvitation,
   SuccessResponse,
+  AccountRole,
 } from "../schemas.js";
 import { params } from "./fields.js";
 
@@ -34,7 +35,7 @@ export const FamilyMember = S.Struct({
   id: S.String,
   username: S.String,
   name: S.NullishOr(S.String),
-  role: S.String,
+  role: AccountRole,
   is_verified: S.Boolean,
   is_owner: S.Boolean,
   is_billing_contact: S.Boolean,

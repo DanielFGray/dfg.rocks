@@ -68,6 +68,11 @@ export const UserRole = S.Union([
 
 export type UserRole = S.Schema.Type<typeof UserRole>;
 
+/** An account's role. Null is a free member: signed in, not admitted to lessons. */
+export const AccountRole = S.NullOr(UserRole);
+
+export type AccountRole = S.Schema.Type<typeof AccountRole>;
+
 export const FamilyInviteRole = S.Literals(["parent", "student"]);
 
 export type FamilyInviteRole = S.Schema.Type<typeof FamilyInviteRole>;
@@ -77,7 +82,7 @@ export const User = S.Struct({
   username: S.String,
   name: S.String,
   email: S.String,
-  role: UserRole,
+  role: AccountRole,
   is_verified: S.Boolean,
 });
 
@@ -267,7 +272,7 @@ export const MessageParticipant = S.Struct({
   id: S.String,
   username: S.String,
   name: S.NullOr(S.String),
-  role: UserRole,
+  role: AccountRole,
 });
 
 export type MessageParticipant = S.Schema.Type<typeof MessageParticipant>;
@@ -395,7 +400,7 @@ export const PersonSummary = S.Struct({
   username: S.String,
   name: S.NullOr(S.String),
   email: S.NullOr(S.String),
-  role: UserRole,
+  role: AccountRole,
   is_verified: S.Boolean,
 });
 
@@ -1009,7 +1014,7 @@ export const CreateChildResponse = S.Struct({
   id: S.String,
   username: S.String,
   name: S.String,
-  role: UserRole,
+  role: AccountRole,
   is_verified: S.Boolean,
 });
 

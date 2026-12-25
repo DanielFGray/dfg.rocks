@@ -1,5 +1,5 @@
 import { Effect, Context, Layer, Option, Schema } from "effect";
-import { User, UserRole } from "../../shared/schemas.js";
+import { User, AccountRole } from "../../shared/schemas.js";
 import { OwnerPool } from "../pools.js";
 import { runnerOn } from "@danielfgray/stompbox/db";
 import type { DB } from "../../generated/db.js";
@@ -88,7 +88,7 @@ const ProfileRow = Schema.Struct({
   id: Schema.String,
   username: Schema.String,
   name: Schema.NullOr(Schema.String),
-  role: UserRole,
+  role: AccountRole,
   is_verified: Schema.Boolean,
   email: Schema.NullOr(Schema.String),
 });

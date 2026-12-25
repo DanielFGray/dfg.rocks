@@ -2,7 +2,7 @@ import { Config, Context, Effect, Layer, Option, Schema } from "effect";
 import { sql } from "kysely";
 import { makeAddJob } from "../addJob.js";
 import type { FamilyInviteRole } from "../../shared/schemas.js";
-import { UserRole } from "../../shared/schemas.js";
+import { AccountRole } from "../../shared/schemas.js";
 import type { InviteAccountResult } from "../../shared/api/invitations.js";
 import { type UserRow, Users } from "./users.js";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
@@ -302,6 +302,6 @@ const ClaimedUserRow = Schema.Struct({
   id: Schema.String,
   username: Schema.String,
   name: Schema.NullOr(Schema.String),
-  role: UserRole,
+  role: AccountRole,
   is_verified: Schema.Boolean,
 });

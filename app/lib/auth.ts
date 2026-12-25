@@ -6,13 +6,14 @@ import { Effect } from "effect";
 import { Sessions } from "../../server/services/sessions.js";
 import { withAuthContext } from "../../server/visitor.js";
 import { type MeResponse, signedOutMe } from "../../shared/api/auth.js";
+import type { AccountRole } from "../../shared/schemas.js";
 
 export type AuthUser = {
   id: string;
   username: string;
   name: string;
   email: string;
-  role: string;
+  role: AccountRole;
   is_verified: boolean;
 };
 

@@ -4,6 +4,7 @@ import { Clock, Config, Effect, Option, Context, Layer, Redacted, Schema } from 
 import { sql, type Kysely, type NotNull } from "kysely";
 import type {
   BillingModel,
+  AccountRole,
   ContentVisibility,
   LessonStatus,
   LocationType,
@@ -81,7 +82,8 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
       }: {
         username?: string;
         password?: string;
-        role?: "admin" | "teacher" | "student" | "parent";
+        /** Null seeds a free member; absent seeds an admin. */
+        role?: AccountRole;
         name?: string;
         email?: string;
         /** False leaves the account at first login, so the portal shows onboarding. */

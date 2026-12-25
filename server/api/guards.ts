@@ -45,7 +45,7 @@ function requireRole(allowed: ReadonlyArray<UserRole>) {
   return <A, E, R>(httpEffect: Effect.Effect<A, E, R>) =>
     Effect.gen(function* () {
       const { user } = yield* CurrentSession;
-      if (!allowed.includes(user.role)) {
+      if (user.role === null || !allowed.includes(user.role)) {
         return yield* new Forbidden({ message: "Forbidden", reason: "access_denied" });
       }
       return yield* httpEffect;

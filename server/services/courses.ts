@@ -7,7 +7,7 @@ import {
   Module,
   type RichTextDocument,
   Material,
-  UserRole,
+  AccountRole,
 } from "../../shared/schemas.js";
 import { extractMaterialIds } from "../../shared/content.js";
 import * as Struct from "effect/Struct";
@@ -327,7 +327,7 @@ const CourseStudentColumns = S.Struct({
   id: S.String,
   username: S.String,
   name: S.NullOr(S.String),
-  role: UserRole,
+  role: AccountRole,
   is_verified: S.Boolean,
   email: S.NullOr(S.String),
 });

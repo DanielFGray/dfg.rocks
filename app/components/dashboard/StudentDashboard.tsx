@@ -27,7 +27,7 @@ export function StudentDashboard({
   canShowTestimonialPrompt: boolean;
   onRefresh: () => Promise<void>;
 }) {
-  const { user, activeStudentId, activeStudent } = useAuth();
+  const { user, can, activeStudentId, activeStudent } = useAuth();
 
   // The student this view is for: the active child for a parent, the user themself otherwise
   const effectiveStudentId = activeStudentId ?? user?.id;
@@ -65,7 +65,7 @@ export function StudentDashboard({
         {firstName ? `Welcome back, ${firstName}` : "Welcome back"}
       </h1>
 
-      {testimonial || !canShowTestimonialPrompt ? null : (
+      {testimonial || !canShowTestimonialPrompt || !can("writeTestimonial") ? null : (
         <TestimonialEditor testimonial={null} onRefresh={onRefresh} mode="dashboard" />
       )}
 

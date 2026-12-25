@@ -7,7 +7,7 @@ import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 import { Schema as S } from "effect";
 import { Csrf, Session } from "./guards.js";
-import { SuccessResponse, UserRole } from "../schemas.js";
+import { AccountRole, SuccessResponse } from "../schemas.js";
 import { StudentProfile } from "../studentProfile.js";
 
 /** The rule app_public.username checks. */
@@ -22,7 +22,7 @@ export const NewPassword = S.String.pipe(S.check(S.isMinLength(8)), S.check(S.is
 export const OnboardingState = S.Struct({
   name: S.String,
   username: S.String,
-  role: UserRole,
+  role: AccountRole,
   hasPassword: S.Boolean,
   /** The staff invitation that made the account, when one did. */
   invitation: S.NullOr(S.Struct({ inviterName: S.NullOr(S.String), message: S.NullOr(S.String) })),

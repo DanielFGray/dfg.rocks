@@ -1,7 +1,7 @@
 import { NotFound } from "@danielfgray/stompbox/http";
 import { Effect, Option, Context, Layer } from "effect";
 import * as S from "effect/Schema";
-import { UserRole } from "../../shared/schemas.js";
+import { AccountRole } from "../../shared/schemas.js";
 import { TestimonialReminder } from "./testimonialReminder.js";
 import { serializeTestimonial } from "../../shared/responseMappers.js";
 import type { Testimonial } from "../../shared/schemas.js";
@@ -112,7 +112,7 @@ export class Testimonials extends Context.Service<Testimonials>()("dfg-rocks/tes
               "u.name",
               "u.role",
             ])
-            .where("u.role", "!=", "admin")
+            .where("u.role", "is distinct from", "admin")
             .orderBy("t.is_approved", "asc")
             .orderBy("t.updated_at", "desc"),
         );
@@ -160,7 +160,7 @@ export class Testimonials extends Context.Service<Testimonials>()("dfg-rocks/tes
               "u.name",
               "u.role",
             ])
-            .where("u.role", "!=", "admin")
+            .where("u.role", "is distinct from", "admin")
             .where("t.is_approved", "=", true)
             .orderBy("t.updated_at", "desc")
             .limit(6),
@@ -187,7 +187,7 @@ const TestimonialRowColumns = S.Struct({
   updated_at: S.Date,
   username: S.String,
   name: S.NullOr(S.String),
-  role: UserRole,
+  role: AccountRole,
 });
 
 const TestimonialIdColumns = S.Struct({
@@ -198,7 +198,7 @@ const TestimonialApprovalColumns = S.Struct({
   id: S.String,
   user_id: S.String,
   is_approved: S.Boolean,
-  role: UserRole,
+  role: AccountRole,
 });
 
 export interface HomePageData {

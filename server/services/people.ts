@@ -8,6 +8,7 @@ import {
   EnrolledCourse,
   type User,
   UserRole,
+  AccountRole,
 } from "../../shared/schemas.js";
 import { NotFound } from "@danielfgray/stompbox/http";
 
@@ -171,7 +172,7 @@ const ProfileRow = S.Struct({
   id: S.String,
   username: S.String,
   name: S.NullOr(S.String),
-  role: UserRole,
+  role: AccountRole,
   is_verified: S.Boolean,
   email: S.NullOr(S.String),
 });
@@ -180,7 +181,7 @@ const PersonDetailRow = S.Struct({
   id: S.String,
   username: S.String,
   name: S.NullOr(S.String),
-  role: UserRole,
+  role: AccountRole,
   is_verified: S.Boolean,
   email: S.NullOr(S.String),
   enrolled_courses: S.Unknown,
@@ -196,5 +197,5 @@ const PersonFamilyColumns = S.Struct({
 
 const SetUserRoleColumns = S.Struct({
   id: S.String,
-  role: UserRole,
+  role: AccountRole,
 });

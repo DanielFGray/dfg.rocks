@@ -1,7 +1,7 @@
 import { Effect, Context, Layer, Option } from "effect";
 import { sql } from "kysely";
 import * as S from "effect/Schema";
-import { UserRole, FamilyInviteRole } from "../../shared/schemas.js";
+import { FamilyInviteRole, AccountRole } from "../../shared/schemas.js";
 import { type UserRow, Users } from "./users.js";
 import type { StudentInstrument } from "../../shared/studentProfile.js";
 import { ownerDb, visitorDb } from "@danielfgray/stompbox/visitor";
@@ -36,7 +36,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
           id: child.id,
           username: child.username,
           name: child.name ?? "",
-          role: yield* S.decodeUnknownEffect(UserRole)(child.role).pipe(Effect.orDie),
+          role: yield* S.decodeUnknownEffect(AccountRole)(child.role).pipe(Effect.orDie),
           is_verified: child.is_verified,
         };
       }),
@@ -441,7 +441,7 @@ const MemberRow = S.Struct({
   id: S.String,
   username: S.String,
   name: S.NullOr(S.String),
-  role: UserRole,
+  role: AccountRole,
   is_verified: S.Boolean,
   is_owner: S.Boolean,
   is_billing_contact: S.Boolean,
@@ -520,6 +520,6 @@ const CreatedUserRow = S.Struct({
   id: S.String,
   username: S.String,
   name: S.NullOr(S.String),
-  role: UserRole,
+  role: AccountRole,
   is_verified: S.Boolean,
 });

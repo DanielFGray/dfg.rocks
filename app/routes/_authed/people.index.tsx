@@ -70,6 +70,7 @@ const ROLE_FILTER_OPTIONS = [
   { value: "parent", label: "Parents" },
   { value: "teacher", label: "Teachers" },
   { value: "admin", label: "Admins" },
+  { value: "free", label: "Free members" },
 ];
 
 function PeoplePage() {
@@ -90,7 +91,7 @@ function PeoplePage() {
     () =>
       people.filter(
         (p) =>
-          (roleFilter === "all" || p.role === roleFilter) &&
+          (roleFilter === "all" || (p.role ?? "free") === roleFilter) &&
           (!searchQuery ||
             (p.name ?? "").toLowerCase().includes(searchQuery.toLowerCase()) ||
             p.username.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -197,7 +198,7 @@ function PeoplePage() {
                   </Link>
                   <span className="ml-3 text-sm text-muted">@{p.username}</span>
                   <span className="ml-3 text-sm text-muted/60">{p.email}</span>
-                  <span className="ml-3 text-xs tracking-wide text-muted uppercase">{p.role}</span>
+                  <span className="ml-3 text-xs tracking-wide text-muted uppercase">{p.role ?? "free"}</span>
                 </div>
                 <Link
                   to="/people/$id"
