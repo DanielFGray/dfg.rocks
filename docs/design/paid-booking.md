@@ -4,9 +4,18 @@ A person books a lesson from the teacher's open times, pays a $20 deposit throug
 
 ## Who books
 
-Anyone with an account books at `/book-lesson`. A visitor with no account signs in with Google on the booking page, which creates a free user (role empty; see the free-members design in the task store). The booking page asks who the lesson is for: the signed-in person, or a child, whom a parent can add inline with the existing family code. The lesson belongs to the student. The payer pays.
+Anyone books at `/book-lesson`, which is open to a visitor with no account. The visitor sees the open times and the studio's prices, chooses a time, and signs in with Google (or logs in to an account they have). Google sign-in creates a free user (role empty; see the free-members design in the task store). The chosen place, length and time stay in the page's URL, so sign-in returns to them.
 
-A confirmed paid booking admits a free user as a student through `app_private.admit_user`, the same admit step that setting a lesson rate uses.
+A free user says who the lesson is for: themselves, or a child, added on the page with the same form parent onboarding uses. A parent chooses one of their children, or adds another. The lesson belongs to the student. The payer pays.
+
+A free user becomes a member at one of two steps:
+
+- Adding a child makes them a parent at once (`app_public.add_my_child`), and creates their family.
+- A confirmed paid booking for themselves admits them as a student: the confirmation writes their lesson rate, and setting a rate admits its student through `app_private.admit_user`.
+
+A new student or parent does onboarding once, on their next visit to a signed-in page. For a parent who has just added a child, that is the return from Stripe Checkout.
+
+Staff and a parent book at rates of their own only.
 
 ## Price
 
@@ -14,8 +23,10 @@ A confirmed paid booking admits a free user as a student through `app_private.ad
 - The person chooses 30, 45, 60 or 90 minutes (`LessonLength` in `shared/schemas.ts`). The lesson price is the rate's price per minute times the chosen length, rounded to the nearest cent, half a cent up. `app_public.lesson_price_cents` is the one place that rule lives: the booking page's prices and the bill both come from it.
 - For a monthly plan the rate's base length is the plan's length. The extra minutes of a longer lesson are its length minus that base, so they are not stored; the completion invoice prices them with the rate in effect on the lesson's date.
 - Open times are cut at the chosen length: a 45-minute search offers starts 45 minutes apart.
-- A person with no rate for a place gets the studio default rate for that place from admin settings. The first booking copies it into their own pay-per-lesson rate, which staff can change later.
-- The booking page offers only the places that have a rate for the student (their own or the studio default).
+- A student or free user with no rate for a place gets the studio default rate for that place from admin settings. The first booking copies it into their own pay-per-lesson rate, which staff can change later.
+- The booking page offers only the places that have a rate for the student (their own or the studio default). A visitor who has not signed in sees the studio's places and prices.
+- The defaults are one `default_rates` array in `app_private.admin_settings`. `app_public.booking_rates` is the one rule for which rates a student books at.
+- A hold priced by a default records the quoted rate, and its confirmation copies that quote, so a later change of the default does not change a booking already being paid.
 
 ## Mileage
 
