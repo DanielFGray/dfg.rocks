@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "bun:test";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { emailVerifiedClaim } from "../services/oauth.js";
+import { emailVerifiedClaim } from "../services/googleIdentity.js";
 
 // These tests call app_private.link_or_register_user directly against the test
 // database. Each test runs in a transaction that is rolled back.

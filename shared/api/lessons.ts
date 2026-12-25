@@ -25,7 +25,7 @@ const MyLessonsQuery = S.Struct({
   to: S.optional(S.String),
 });
 
-const AvailableSlotsQuery = S.Struct({
+export const AvailableSlotsQuery = S.Struct({
   date: S.String,
   days: S.optional(S.FiniteFromString),
   duration: S.optional(S.FiniteFromString),
@@ -175,12 +175,6 @@ export const lessonsGroup = HttpApiGroup.make("lessons")
     HttpApiEndpoint.get("myLessonNotesList", "/my-lesson-notes", {
       query: PaginationQuery,
       success: S.Array(LessonNote),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.get("availableSlots", "/available-slots", {
-      query: AvailableSlotsQuery,
-      success: AvailableSlots,
     }),
   )
   .add(

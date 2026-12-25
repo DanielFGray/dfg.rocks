@@ -1,5 +1,5 @@
 import { Clock, Effect, Option, Context, Layer } from "effect";
-import { sql } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { Schema } from "effect";
 import { BillingModel, LessonLength, LessonStatus, LocationType } from "../../shared/schemas.js";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
@@ -159,7 +159,7 @@ const RescheduleExistingRow = Schema.Struct({
 
 const BookingRateRow = Schema.Struct({ billing_model: BillingModel });
 
-const BookingOptionRow = Schema.Struct({
+export const BookingOptionRow = Schema.Struct({
   location_type: LocationType,
   billing_model: BillingModel,
   lengths: Schema.Array(Schema.Struct({ minutes: LessonLength, price_cents: Schema.Finite })),
@@ -167,6 +167,48 @@ const BookingOptionRow = Schema.Struct({
 });
 
 const SlotFreeRow = Schema.Struct({ free: Schema.Boolean });
+
+/** What a student, or a visitor who has not signed in, pays at each place (app_public.booking_rates). */
+const bookingRates = (studentId: string | null) =>
+  sql<{
+    location_type: LocationType;
+    billing_model: BillingModel;
+    rate_cents: number;
+    lesson_duration_minutes: number;
+  }>`app_public.booking_rates(${studentId})`.as("rate");
+
+/**
+ * The places that have a rate for the student, each with what every bookable length adds to the
+ * payer's bills (see BookingOption). A null student is a visitor who has not signed in: the studio
+ * defaults, with home-visit mileage unknown.
+ */
+export const bookingOptionsQuery = (k: Kysely<DB>, studentId: string | null) =>
+  k
+    .selectFrom(bookingRates(studentId))
+    .select((eb) => [
+      "rate.location_type",
+      "rate.billing_model",
+      // A monthly plan covers its own length; only the minutes over it cost more.
+      sql<(typeof BookingOptionRow)["Encoded"]["lengths"]>`(
+        select jsonb_agg(jsonb_build_object(
+          'minutes', length.minutes,
+          'price_cents', app_public.lesson_price_cents(
+            rate.rate_cents,
+            rate.lesson_duration_minutes,
+            case when rate.billing_model = 'single_booking' then length.minutes
+                 else greatest(length.minutes - rate.lesson_duration_minutes, 0) end
+          )
+        ) order by length.minutes)
+        from unnest(${eb.val(LessonLength.literals)}::integer[]) as length(minutes)
+      )`.as("lengths"),
+      sql<number | null>`case when rate.location_type = 'in_person_teacher_travels'
+        then ${
+          studentId === null
+            ? sql`null::integer`
+            : sql`app_public.home_visit_mileage_cents(${studentId})`
+        } else 0 end`.as("mileage_cents"),
+    ])
+    .orderBy("rate.location_type");
 
 /** A deposit that `app_public.settle_lesson_deposit` just settled. */
 const SettledDepositRow = Schema.Struct({
@@ -249,7 +291,9 @@ const MyHoldRow = Schema.Struct({
   checkout_url: Schema.NullOr(Schema.String),
 });
 
-const HoldSessionRow = Schema.Struct({ checkout_session_id: Schema.NullOr(Schema.String) });
+const HoldSessionRow = Schema.Struct({
+  checkout_session_id: Schema.NullOr(Schema.String),
+});
 
 /**
  * How long a booking holds its slot while the deposit is paid. Stripe's shortest Checkout Session
@@ -269,7 +313,9 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         gcalEventId: string | null;
       }) {
         if (!(yield* slotIsFree(values.scheduledAt, values.durationMinutes, null))) {
-          return yield* new Denied({ message: "That time is taken by a lesson or a held booking" });
+          return yield* new Denied({
+            message: "That time is taken by a lesson or a held booking",
+          });
         }
         const created = yield* visitor.one(LessonRow, (k) =>
           k
@@ -353,7 +399,10 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         // cancel the open bill while the line still names the lesson.
         yield* visitor.exec((k) => cancelLessonBill(k, id));
         const row = yield* visitor.maybe(
-          Schema.Struct({ id: Schema.String, gcal_event_id: Schema.NullOr(Schema.String) }),
+          Schema.Struct({
+            id: Schema.String,
+            gcal_event_id: Schema.NullOr(Schema.String),
+          }),
           (k) =>
             k
               .deleteFrom("app_public.lessons")
@@ -529,7 +578,11 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         yield* visitor.exec((k) =>
           k
             .updateTable("app_public.lessons")
-            .set({ status: "completed", completed_at: now, cancellation_fee_cents: 0 })
+            .set({
+              status: "completed",
+              completed_at: now,
+              cancellation_fee_cents: 0,
+            })
             .where("id", "=", lock.id),
         );
         yield* visitor.exec((k) => billCompletedLesson(k, lock.id));
@@ -861,7 +914,9 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
       }) {
         const now = new Date(yield* Clock.currentTimeMillis);
         if (!Number.isFinite(values.scheduledAt.getTime()) || values.scheduledAt <= now) {
-          return yield* new Denied({ message: "The new lesson time must be in the future" });
+          return yield* new Denied({
+            message: "The new lesson time must be in the future",
+          });
         }
         const existing = yield* visitor.maybe(RescheduleExistingRow, (k) =>
           k
@@ -961,38 +1016,9 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         );
       }),
 
-      /**
-       * The places the student has a rate for, each with what every bookable length adds to the
-       * payer's bills (see BookingOption). A place with no rate is not offered.
-       */
+      /** The places the student can book, each with what every bookable length costs there. */
       bookingOptions: Effect.fn("bookingOptions")(function* (studentId: string) {
-        return yield* visitor.all(BookingOptionRow, (k) =>
-          k
-            .selectFrom("app_public.student_rates as sr")
-            .select((eb) => [
-              "sr.location_type",
-              "sr.billing_model",
-              // A monthly plan covers its own length; only the minutes over it cost more.
-              sql<(typeof BookingOptionRow)["Encoded"]["lengths"]>`(
-                select jsonb_agg(jsonb_build_object(
-                  'minutes', length.minutes,
-                  'price_cents', app_public.lesson_price_cents(
-                    sr.rate_cents,
-                    sr.lesson_duration_minutes,
-                    case when sr.billing_model = 'single_booking' then length.minutes
-                         else greatest(length.minutes - sr.lesson_duration_minutes, 0) end
-                  )
-                ) order by length.minutes)
-                from unnest(${eb.val(LessonLength.literals)}::integer[]) as length(minutes)
-              )`.as("lengths"),
-              sql<number | null>`case when sr.location_type = 'in_person_teacher_travels'
-                then app_public.home_visit_mileage_cents(sr.student_id) else 0 end`.as(
-                "mileage_cents",
-              ),
-            ])
-            .where("sr.student_id", "=", studentId)
-            .orderBy("sr.location_type"),
-        );
+        return yield* visitor.all(BookingOptionRow, (k) => bookingOptionsQuery(k, studentId));
       }),
 
       /**
@@ -1010,10 +1036,9 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
       }) {
         const rate = yield* visitor.maybe(BookingRateRow, (k) =>
           k
-            .selectFrom("app_public.student_rates")
-            .select(["billing_model"])
-            .where("student_id", "=", values.userId)
-            .where("location_type", "=", values.locationType),
+            .selectFrom(bookingRates(values.userId))
+            .select(["rate.billing_model"])
+            .where("rate.location_type", "=", values.locationType),
         );
         if (Option.isNone(rate)) {
           return yield* new NotFound({
@@ -1022,7 +1047,9 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         }
 
         if (!(yield* slotIsFree(values.scheduledAt, values.durationMinutes, null))) {
-          return yield* new Denied({ message: "This time slot is no longer available" });
+          return yield* new Denied({
+            message: "This time slot is no longer available",
+          });
         }
 
         if (rate.value.billing_model === "single_booking") {
@@ -1093,7 +1120,9 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
             .where("booked_by", "=", sql<string>`app_public.current_user_id()`),
         );
         if (Option.isNone(hold)) {
-          return yield* new NotFound({ message: "This held slot has already been released" });
+          return yield* new NotFound({
+            message: "This held slot has already been released",
+          });
         }
         return Option.fromNullishOr(hold.value.checkout_session_id);
       }),
@@ -1107,7 +1136,10 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         yield* visitor.exec((k) =>
           k
             .updateTable("app_public.booking_holds")
-            .set({ checkout_session_id: values.sessionId, checkout_url: values.url })
+            .set({
+              checkout_session_id: values.sessionId,
+              checkout_url: values.url,
+            })
             .where("id", "=", values.holdId),
         );
       }),

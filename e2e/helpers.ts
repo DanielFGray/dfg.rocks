@@ -93,6 +93,16 @@ type TestingApi = {
   }): Promise<void>;
   /** Connects the server's in-memory calendar with no events, so booking shows slots. */
   connectCalendar(): Promise<void>;
+  /** The account the next "Sign in with Google" comes back as. */
+  signInAsGoogle(data: { email: string; name: string }): Promise<void>;
+  /** The studio's default price for each place, as admin settings saves them. */
+  seedStudioRates(
+    rates: Array<{
+      location_type: string;
+      rate_cents: number;
+      lesson_duration_minutes: 30 | 60;
+    }>,
+  ): Promise<void>;
   /** Sends the webhook a paid Checkout event for this account's newest booking hold. */
   payBookingDeposit(username: string): Promise<void>;
   /** Sends the webhook a paid Checkout event for the Checkout Session of this account's newest bill. */
@@ -392,6 +402,17 @@ export const test = base.extend<{
           ...data,
           duration_minutes: data.duration_minutes?.toString(),
         });
+      },
+
+      async signInAsGoogle(data) {
+        await get("sign-in-as-google", data);
+      },
+
+      async seedStudioRates(rates) {
+        const res = await page.request.post(`${api_url}/api/testing/seed-studio-rates`, {
+          data: rates,
+        });
+        expect(res.ok(), `testing/seed-studio-rates failed: ${await res.text()}`).toBe(true);
       },
 
       async connectCalendar() {

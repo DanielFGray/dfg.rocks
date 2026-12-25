@@ -14,7 +14,8 @@ export const FamiliesApiGroupLive = HttpApiBuilder.group(Contract, "families", (
       "createChild",
       Effect.fnUntraced(function* ({ payload }) {
         const auth = yield* CurrentSession;
-        if (auth.user.role !== "parent") {
+        // A free member who adds a child becomes a parent (app_public.add_my_child).
+        if (auth.user.role !== "parent" && auth.user.role !== null) {
           return yield* new Forbidden({
             message: "Only parents can create child accounts",
             reason: "access_denied",

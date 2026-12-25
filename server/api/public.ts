@@ -5,7 +5,6 @@ import { Contract } from "../../shared/httpApi.js";
 import {
   decodeOAuthRedirect,
   decodeOAuthState,
-  emailVerifiedClaim,
   encodeOAuthRedirect,
   encodeOAuthState,
   getOAuthCookieName,
@@ -22,30 +21,11 @@ import { FEEDBACK_EVENT, stripPageUrl } from "../../shared/feedback.js";
 import { Users } from "../services/users.js";
 import { Stripe } from "../services/stripe.js";
 import { StripeWebhook } from "../services/stripeWebhook.js";
+import { emailVerifiedClaim } from "../services/googleIdentity.js";
+import { GoogleCalendar } from "../services/googleCalendar.js";
+import { StudioRates } from "../services/studioRates.js";
 import { setSessionCookie } from "./raw.js";
-import { BadGateway, Denied } from "../../shared/api/errors.js";
-
-const fetchGoogleUserInfo = Effect.fnUntraced(function* (accessToken: string) {
-  const response = yield* Effect.tryPromise(() =>
-    fetch("https://openidconnect.googleapis.com/v1/userinfo", {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    }),
-  ).pipe(Effect.orDie);
-  if (!response.ok) {
-    return yield* new BadGateway({ message: "Failed to fetch Google user info" });
-  }
-  const userInfo = (yield* Effect.tryPromise(
-    () => response.json() as Promise<Record<string, unknown>>,
-  ).pipe(Effect.orDie)) as Record<string, unknown>;
-  if (typeof userInfo.sub !== "string") {
-    return yield* new Denied({ message: "Google user info is missing subject" });
-  }
-  return {
-    ...userInfo,
-    sub: userInfo.sub,
-    email_verified: emailVerifiedClaim(userInfo.email_verified),
-  };
-});
+import { Denied } from "../../shared/api/errors.js";
 
 export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (handlers) =>
   handlers
@@ -108,6 +88,31 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
       }),
     )
 
+    .handle(
+      "availableSlots",
+      Effect.fnUntraced(function* ({ request, query }) {
+        // Each call reads the teacher's calendar from Google, and anyone may make it.
+        yield* checkRateLimit("available-slots", request.headers);
+        if (!query.date) {
+          return yield* new Denied({ message: "Missing date" });
+        }
+        const date = query.date;
+        return yield* GoogleCalendar.use((calendar) =>
+          calendar.getAvailableSlots({
+            date,
+            days: query.days ?? 7,
+            duration: query.duration ?? 60,
+          }),
+        );
+      }),
+    )
+    .handle(
+      "bookingPrices",
+      Effect.fnUntraced(function* () {
+        return yield* StudioRates.use((rates) => rates.publicBookingOptions());
+      }),
+    )
+
     .handleRaw(
       "oauthGoogle",
       Effect.fnUntraced(function* ({ request }) {
@@ -160,24 +165,29 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
         const code = query.get("code") ?? undefined;
         const state = query.get("state") ?? undefined;
         if (error) {
-          return yield* new Denied({ message: `Google OAuth failed (${error})` });
+          return yield* new Denied({
+            message: `Google OAuth failed (${error})`,
+          });
         }
         if (!code || !state) {
-          return yield* new Denied({ message: "Missing Google OAuth callback parameters" });
+          return yield* new Denied({
+            message: "Missing Google OAuth callback parameters",
+          });
         }
         if (!oauthState?.codeVerifier || oauthState.state !== state) {
-          return yield* new Denied({ message: "Invalid or expired Google OAuth state" });
+          return yield* new Denied({
+            message: "Invalid or expired Google OAuth state",
+          });
         }
         const codeVerifier = oauthState.codeVerifier;
         const oauth = yield* OAuth;
-        const tokens = yield* oauth.exchangeGoogleCode(rootUrl, code, codeVerifier);
-        const userInfo = yield* fetchGoogleUserInfo(tokens.accessToken());
+        const { userInfo, tokens } = yield* oauth.signInWithGoogle(rootUrl, code, codeVerifier);
         const user = yield* OAuth.use((oauthService) =>
           oauthService.linkOrRegisterOAuthUser({
             service: "google",
             identifier: userInfo.sub,
             profile: userInfo,
-            tokens: tokens.data,
+            tokens,
           }),
         );
         const session = yield* Users.use((userService) =>
@@ -206,7 +216,12 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
       Effect.fnUntraced(function* ({ request }) {
         // The signature covers these bytes, so they are read unchanged, not as decoded text.
         const body = yield* request.arrayBuffer.pipe(
-          Effect.mapError(() => new Denied({ message: "Stripe request body could not be read" })),
+          Effect.mapError(
+            () =>
+              new Denied({
+                message: "Stripe request body could not be read",
+              }),
+          ),
         );
         const webhook = yield* StripeWebhook;
         yield* webhook.receive(new Uint8Array(body), request.headers["stripe-signature"]);
@@ -261,13 +276,19 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
           oauthState?.redirect ?? decodeOAuthRedirect(request.cookies[redirectCookieName]);
         const { error, code, state, user } = payload;
         if (error) {
-          return yield* new Denied({ message: `Apple OAuth failed (${error})` });
+          return yield* new Denied({
+            message: `Apple OAuth failed (${error})`,
+          });
         }
         if (!code || !state) {
-          return yield* new Denied({ message: "Missing Apple OAuth callback parameters" });
+          return yield* new Denied({
+            message: "Missing Apple OAuth callback parameters",
+          });
         }
         if (!oauthState || oauthState.state !== state) {
-          return yield* new Denied({ message: "Invalid or expired Apple OAuth state" });
+          return yield* new Denied({
+            message: "Invalid or expired Apple OAuth state",
+          });
         }
         const oauth = yield* OAuth;
         const tokens = yield* oauth.exchangeAppleCode(rootUrl, code);
@@ -296,7 +317,10 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
           }),
         );
         const session = yield* Users.use((userService) =>
-          userService.sessionFromUser({ ...linkedUser, name: linkedUser.name ?? "" }),
+          userService.sessionFromUser({
+            ...linkedUser,
+            name: linkedUser.name ?? "",
+          }),
         );
         let response = HttpServerResponse.redirect(
           new URL(getOAuthRedirectTarget(redirectTarget), rootUrl).toString(),
