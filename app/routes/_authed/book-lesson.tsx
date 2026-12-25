@@ -1,18 +1,14 @@
 import { Effect } from "effect";
 import { useState } from "react";
-import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { createServerFn } from "@tanstack/react-start";
-import { getCookie } from "@tanstack/react-start/server";
-import { Sessions } from "../../../server/services/sessions.js";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
+import { availableSlotsQuery, fetchAuthUser } from "../../lib/queries.js";
 import { LessonLength, type LocationType, type TimeSlot } from "../../../shared/schemas.js";
 import type { BookingOption } from "../../../shared/api/lessons.js";
 import { formatCents } from "../../components/billing/helpers.js";
 import { locationOptions } from "../../components/lessons/helpers.js";
-import { runServerEffect } from "../../lib/serverEffect.js";
-import { GoogleCalendar } from "../../../server/services/googleCalendar.js";
 import { Button } from "../../components/ui/Button.js";
 import { Select } from "../../components/ui/Select.js";
 import { EmptyState } from "../../components/ui/EmptyState.js";
@@ -36,28 +32,6 @@ function calendarDateToMonday(calDate: CalendarDate): string {
   return jsDate.toISOString().slice(0, 10);
 }
 
-const getBookLessonPageData = createServerFn({ method: "GET" })
-  .validator((data: unknown) => {
-    const obj = data as Record<string, unknown>;
-    return {
-      date: typeof obj.date === "string" ? obj.date : getDefaultBookingDate(),
-      minutes: parseLessonLength(obj.minutes),
-    };
-  })
-  .handler(async ({ data }) => {
-    const token = getCookie("session");
-    await runServerEffect(Sessions.use((sessions) => sessions.requireSession(token)));
-    return runServerEffect(
-      GoogleCalendar.use((googleCalendarService) =>
-        googleCalendarService.getAvailableSlots({
-          date: data.date,
-          days: 7,
-          duration: data.minutes,
-        }),
-      ),
-    );
-  });
-
 export const Route = createFileRoute("/_authed/book-lesson")({
   validateSearch: (search: Record<string, unknown>): { date: string; minutes?: LessonLength } => ({
     date:
@@ -70,7 +44,12 @@ export const Route = createFileRoute("/_authed/book-lesson")({
     date: search.date,
     minutes: search.minutes ?? defaultLessonLength,
   }),
-  loader: ({ deps }) => getBookLessonPageData({ data: deps }),
+  loader: async ({ deps, context }) => {
+    const auth = await fetchAuthUser(context.queryClient);
+    await context.queryClient.ensureQueryData(
+      availableSlotsQuery(deps.date, deps.minutes, auth.activeStudentId ?? undefined),
+    );
+  },
   head: () => ({ meta: [{ title: "Book a Lesson | DFG Portal" }] }),
   component: BookLessonPage,
   pendingComponent: () => <Main className="text-muted">Loading...</Main>,
@@ -142,11 +121,13 @@ function formatConfirmDate(value: Date): string {
 
 function BookLessonPage() {
   const navigate = useNavigate();
-  const router = useRouter();
+  const queryClient = useQueryClient();
   const search = Route.useSearch();
   const minutes = search.minutes ?? defaultLessonLength;
-  const availability = Route.useLoaderData();
   const { user, isParent, familyStudents, activeStudentId } = useAuth();
+  const { data: availability } = useSuspenseQuery(
+    availableSlotsQuery(search.date, minutes, activeStudentId ?? undefined),
+  );
   const [chosenLocation, setChosenLocation] = useState<LocationType | null>(null);
   const [selectedStudentId, setSelectedStudentId] = useState(
     activeStudentId ?? (isParent ? familyStudents[0]?.id : user?.id) ?? "",
@@ -203,7 +184,8 @@ function BookLessonPage() {
         window.location.assign(booking.checkout_url);
         return;
       }
-      void router.invalidate();
+      void queryClient.invalidateQueries({ queryKey: ["available-slots"] });
+      void queryClient.invalidateQueries({ queryKey: ["my-lessons"] });
       setBookingSlot(null);
       navigate({ to: "/my-lessons" });
     },

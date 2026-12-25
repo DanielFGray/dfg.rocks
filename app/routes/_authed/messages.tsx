@@ -1,12 +1,10 @@
 import { useState, useRef } from "react";
 import { useMove, useSeparator, mergeProps } from "react-aria";
 import { Effect } from "effect";
-import { withAuthContext } from "../../../server/visitor.js";
-import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { createServerFn } from "@tanstack/react-start";
-import { getCookie } from "@tanstack/react-start/server";
+import { createFileRoute } from "@tanstack/react-router";
+import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api.js";
+import { fetchAuthUser, messagesQuery } from "../../lib/queries.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
 import { userCan } from "../../lib/capabilities.js";
 import { Button } from "../../components/ui/Button.js";
@@ -14,47 +12,13 @@ import { EmptyState } from "../../components/ui/EmptyState.js";
 import { conversationView, groupByMember } from "../../components/messages/helpers.js";
 import { MessageThread } from "../../components/messages/MessageThread.js";
 import { ConversationList } from "../../components/messages/ConversationList.js";
-import { runServerEffect } from "../../lib/serverEffect.js";
-import { Messages } from "../../../server/services/messages.js";
-import { serializeMessage } from "../../../shared/responseMappers.js";
-import { Sessions, resolveEffectiveStudent } from "../../../server/services/sessions.js";
-
-const getMessagesPageData = createServerFn({ method: "GET" }).handler(() =>
-  runServerEffect(
-    Effect.gen(function* () {
-      const session = yield* Sessions.use((sessions) =>
-        sessions.requireSession(getCookie("session")),
-      );
-      return yield* Effect.gen(function* () {
-        const messageService = yield* Messages;
-
-        const effective = resolveEffectiveStudent(session);
-        const filterStudentId = effective.isActing ? effective.studentId : undefined;
-
-        const messages = yield* messageService.messages(
-          {
-            limit: 50,
-            offset: 0,
-          },
-          filterStudentId,
-        );
-        const participantIds = new Set(messages.flatMap((m) => [m.sender_id, m.recipient_id]));
-        const participants = yield* messageService.participants([...participantIds]);
-
-        return {
-          messages: messages.map(serializeMessage),
-          participants,
-          /** The member whose conversation a viewer outside staff reads and writes in. */
-          ownMemberId: effective.studentId,
-        };
-      }).pipe(withAuthContext(session.session.id));
-    }),
-  ),
-);
 
 export const Route = createFileRoute("/_authed/messages")({
   head: () => ({ meta: [{ title: "Messages | DFG Portal" }] }),
-  loader: () => getMessagesPageData(),
+  loader: async ({ context }) => {
+    const auth = await fetchAuthUser(context.queryClient);
+    await context.queryClient.ensureQueryData(messagesQuery(auth.activeStudentId ?? undefined));
+  },
   component: MessagesPage,
   pendingComponent: () => (
     <main className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 text-muted md:px-8">Loading...</main>
@@ -119,14 +83,15 @@ function ResizableSidebar({
  * --------------------------------------------------------------------------- */
 
 function MessagesPage() {
-  const router = useRouter();
   const queryClient = useQueryClient();
-  const { user, can, effectiveUserId } = useAuth();
+  const { user, can, effectiveUserId, activeStudentId } = useAuth();
   // Staff read every member's conversation; a member reads and writes only their own.
   const staffInbox = can("messageStudents");
   const writesToStaff = can("messageStaff");
   const [sidebarWidth, setSidebarWidth] = useState(288);
-  const { messages: allMessages, participants, ownMemberId } = Route.useLoaderData();
+  const {
+    data: { messages: allMessages, participants, ownMemberId },
+  } = useSuspenseQuery(messagesQuery(activeStudentId ?? undefined));
 
   const people = new Map(participants.map((p) => [p.id, p]));
   const isStaff = (id: string) => userCan(people.get(id), "messageStudents");
@@ -160,7 +125,7 @@ function MessagesPage() {
     mutationFn: (payload: { recipient_id?: string; body: string }) =>
       Effect.runPromise(api.messages.createMessage({ payload })),
     onSettled: () => {
-      void router.invalidate();
+      void queryClient.invalidateQueries({ queryKey: ["messages"] });
     },
   });
 
@@ -173,8 +138,6 @@ function MessagesPage() {
         }),
       ),
     onSettled: () => {
-      void router.invalidate();
-      // The nav's unread count is a query of its own, and marking a message read changes it.
       void queryClient.invalidateQueries({ queryKey: ["messages"] });
     },
   });

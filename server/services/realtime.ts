@@ -30,15 +30,16 @@ type RealtimeMessage = {
 };
 
 const CHANNEL_QUERY_KEYS: Record<string, QueryKey[]> = {
-  "rt:messages": [["messages"]],
+  "rt:messages": [["messages"], ["dashboard"]],
   "rt:lessons": [
     ["my-lessons"],
     ["my-lessons", "scheduled"],
     ["available-slots"],
     ["admin-lessons"],
     ["admin", "lessons"],
+    ["dashboard"],
   ],
-  "rt:courses": [["courses"], ["admin", "courses"], ["admin", "students"]],
+  "rt:courses": [["courses"], ["admin", "courses"], ["admin", "students"], ["dashboard"]],
   "rt:modules": [["courses"], ["admin", "courses"]],
   "rt:materials": [
     ["library"],
@@ -47,17 +48,31 @@ const CHANNEL_QUERY_KEYS: Record<string, QueryKey[]> = {
     ["admin", "courses"],
     ["admin", "students"],
   ],
-  "rt:student_materials": [["assignments"], ["courses"], ["admin", "students"]],
+  "rt:student_materials": [["assignments"], ["courses"], ["admin", "students"], ["dashboard"]],
   "rt:module_materials": [["courses"], ["assignments"], ["library"], ["admin", "courses"]],
-  "rt:enrollments": [["courses"], ["assignments"], ["admin", "students"], ["admin", "courses"]],
+  "rt:enrollments": [
+    ["courses"],
+    ["assignments"],
+    ["admin", "students"],
+    ["admin", "courses"],
+    ["dashboard"],
+  ],
   "rt:family_memberships": [
     ["auth", "user"],
     ["messages"],
     ["assignments"],
     ["courses"],
     ["my-lessons"],
+    ["dashboard"],
+    ["admin", "people"],
   ],
-  "rt:lesson_notes": [["my-lessons"], ["my-lesson-notes"], ["admin-lessons"], ["admin", "lessons"]],
+  "rt:lesson_notes": [
+    ["my-lessons"],
+    ["my-lesson-notes"],
+    ["admin-lessons"],
+    ["admin", "lessons"],
+    ["dashboard"],
+  ],
   "rt:practice_logs": [["practice-logs"]],
   "rt:assignment_notes": [["assignment-note"], ["assignments"]],
   "rt:lesson_deposits": [["my-lessons"], ["admin-lessons"], ["admin", "lessons"]],

@@ -1,12 +1,12 @@
 import { Effect, Schema as S } from "effect";
 import { withAuthContext } from "../../../server/visitor.js";
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { runServerEffect } from "../../lib/serverEffect.js";
-import { Materials } from "../../../server/services/materials.js";
-import { serializeMaterial } from "../../../shared/responseMappers.js";
+import { fetchAuthUser, studentAssignmentsQuery } from "../../lib/queries.js";
+import { useAuth } from "../../lib/hooks/useAuth.js";
 import { Sessions } from "../../../server/services/sessions.js";
 import { Files } from "../../../server/services/files.js";
 import { StaticScores } from "../../../server/services/staticScores.js";
@@ -18,20 +18,6 @@ import { categorize, categoryColor, categoryLabel } from "../../components/libra
 import { EmptyState } from "../../components/ui/EmptyState.js";
 import type { AssignedMaterial } from "../../../shared/schemas.js";
 import { Main } from "../../components/ui/Container.js";
-
-const getAssignments = createServerFn({ method: "GET" }).handler(() =>
-  runServerEffect(
-    Effect.gen(function* () {
-      const session = yield* Sessions.use((sessions) =>
-        sessions.requireSession(getCookie("session")),
-      );
-      const assignments = yield* Materials.use((materials) =>
-        materials.assignments().pipe(withAuthContext(session.session.id)),
-      );
-      return assignments.map(serializeMaterial);
-    }),
-  ),
-);
 
 /**
  * One track of an assigned score, drawn on the server. The page works without it, because the
@@ -73,11 +59,13 @@ const staticScoreQuery = (material: AssignedMaterial) => {
 
 export const Route = createFileRoute("/_authed/assignments/$materialId")({
   loader: async ({ params, context }) => {
-    const assignments = await getAssignments();
+    const auth = await fetchAuthUser(context.queryClient);
+    const assignments = await context.queryClient.ensureQueryData(
+      studentAssignmentsQuery(auth.activeStudentId ?? undefined),
+    );
     const material = assignments.find((entry) => entry.id === params.materialId);
     const scoreQuery = material && staticScoreQuery(material);
     if (scoreQuery?.enabled) await context.queryClient.ensureQueryData(scoreQuery);
-    return { assignments };
   },
   head: () => ({ meta: [{ title: "Assignment | DFG Portal" }] }),
   component: AssignmentDetailPage,
@@ -88,7 +76,10 @@ export const Route = createFileRoute("/_authed/assignments/$materialId")({
 
 function AssignmentDetailPage() {
   const { materialId } = Route.useParams();
-  const { assignments } = Route.useLoaderData();
+  const { activeStudentId } = useAuth();
+  const { data: assignments } = useSuspenseQuery(
+    studentAssignmentsQuery(activeStudentId ?? undefined),
+  );
   const material = assignments.find((entry) => entry.id === materialId) ?? null;
 
   if (!material) {

@@ -1,12 +1,10 @@
 import { Effect } from "effect";
-import { withAuthContext } from "../../../server/visitor.js";
 import { useState } from "react";
-import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
-import { useMutation } from "@tanstack/react-query";
-import { createServerFn } from "@tanstack/react-start";
-import { getCookie } from "@tanstack/react-start/server";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
+import { coursesQuery, fetchAuthUser } from "../../lib/queries.js";
 import type { Course } from "../../../shared/schemas.js";
 import { Button } from "../../components/ui/Button.js";
 import { Card } from "../../components/ui/Card.js";
@@ -15,46 +13,27 @@ import { SubscribeCallout } from "../../components/subscriptions/SubscribeCallou
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog.js";
 import { CourseFormModal } from "../../components/CourseFormModal.js";
 import { Main } from "../../components/ui/Container.js";
-import { runServerEffect } from "../../lib/serverEffect.js";
-import { serializeCourse } from "../../../shared/responseMappers.js";
-import { Sessions, resolveEffectiveStudent } from "../../../server/services/sessions.js";
-import { Courses } from "../../../server/services/courses.js";
-
-type CoursesPageData = Course[];
-
-const getCoursesPageData = createServerFn({ method: "GET" }).handler(() =>
-  runServerEffect(
-    Effect.gen(function* () {
-      const session = yield* Sessions.use((sessions) =>
-        sessions.requireSession(getCookie("session")),
-      );
-      const effective = resolveEffectiveStudent(session);
-      const filterStudentId = effective.isActing ? effective.studentId : undefined;
-      const data = yield* Courses.use((courseService) =>
-        courseService.courses(filterStudentId).pipe(withAuthContext(session.session.id)),
-      );
-      return data.map(serializeCourse) satisfies CoursesPageData;
-    }),
-  ),
-);
 
 export const Route = createFileRoute("/_authed/courses/")({
   head: () => ({ meta: [{ title: "Courses | DFG Portal" }] }),
-  loader: () => getCoursesPageData(),
+  loader: async ({ context }) => {
+    const auth = await fetchAuthUser(context.queryClient);
+    await context.queryClient.ensureQueryData(coursesQuery(auth.activeStudentId ?? undefined));
+  },
   component: CoursesPage,
   pendingComponent: () => <Main className="text-muted">Loading...</Main>,
 });
 
 function CoursesPage() {
-  const { can } = useAuth();
+  const { can, activeStudentId } = useAuth();
   const canAdminister = can("administer");
-  const courses = Route.useLoaderData();
+  const { data: courses } = useSuspenseQuery(coursesQuery(activeStudentId ?? undefined));
 
   return canAdminister ? <AdminCourses courses={courses} /> : <StudentCourses courses={courses} />;
 }
 
 export function AdminCourses({ courses }: { courses: readonly Course[] }) {
-  const router = useRouter();
+  const queryClient = useQueryClient();
 
   const [courseFormOpen, setCourseFormOpen] = useState(false);
   const [editingCourse, setEditingCourse] = useState<Course | null>(null);
@@ -64,7 +43,8 @@ export function AdminCourses({ courses }: { courses: readonly Course[] }) {
     mutationFn: (id: string) =>
       Effect.runPromise(api.coursesAdmin.deleteCourse({ params: { id } })),
     onSettled: () => {
-      void router.invalidate();
+      void queryClient.invalidateQueries({ queryKey: ["courses"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "courses"] });
     },
   });
 
@@ -126,7 +106,10 @@ export function AdminCourses({ courses }: { courses: readonly Course[] }) {
         open={courseFormOpen}
         onClose={closeCourseForm}
         course={editingCourse}
-        onSuccess={() => void router.invalidate()}
+        onSuccess={() => {
+          void queryClient.invalidateQueries({ queryKey: ["courses"] });
+          void queryClient.invalidateQueries({ queryKey: ["admin", "courses"] });
+        }}
       />
 
       <ConfirmDialog

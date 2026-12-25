@@ -1,60 +1,25 @@
 import { useState } from "react";
 import { Effect } from "effect";
-import { withAuthContext } from "../../../server/visitor.js";
 import * as Result from "effect/Result";
 import * as S from "effect/Schema";
-import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { createServerFn } from "@tanstack/react-start";
-import { getCookie } from "@tanstack/react-start/server";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api.js";
 import { getErrorMessage } from "../../lib/errors.js";
-import { runServerEffect } from "../../lib/serverEffect.js";
-import { Materials } from "../../../server/services/materials.js";
-import { Courses } from "../../../server/services/courses.js";
-import type {
-  CourseDetail,
-  Material,
-  ModuleWithMaterials,
-  RichTextDocument,
-} from "../../../shared/schemas.js";
-import {
-  serializeCourseDetail,
-  serializeLibraryMaterial,
-} from "../../../shared/responseMappers.js";
-import { Sessions } from "../../../server/services/sessions.js";
+import { courseDetailPageQuery, libraryQuery } from "../../lib/queries.js";
+import type { ModuleWithMaterials, RichTextDocument } from "../../../shared/schemas.js";
 import { Input } from "../../components/ui/Input.js";
 import { Button } from "../../components/ui/Button.js";
 import { ModuleEditor } from "../../components/editor/ModuleEditor.js";
 
-type ModuleEditPageData = {
-  course: CourseDetail & { modules: readonly ModuleWithMaterials[] };
-  allMaterials: readonly Material[];
-};
-
-const getModuleEditPageData = createServerFn({ method: "GET" })
-  .validator(S.toStandardSchemaV1(S.Struct({ courseId: S.String })))
-  .handler(({ data }) =>
-    runServerEffect(
-      Effect.gen(function* () {
-        const session = yield* Sessions.use((sessions) =>
-          sessions.requireSession(getCookie("session")),
-        );
-        const [course, allMaterials] = yield* Effect.all([
-          Courses.use((courseService) => courseService.courseById(data.courseId)),
-          Materials.use((materialService) => materialService.library({ limit: 1000, offset: 0 })),
-        ]).pipe(withAuthContext(session.session.id));
-        return {
-          course: serializeCourseDetail(course),
-          allMaterials: allMaterials.map(serializeLibraryMaterial),
-        } satisfies ModuleEditPageData;
-      }),
-    ),
-  );
-
 export const Route = createFileRoute("/_authed/courses/$courseId/modules/$moduleId/edit")({
   head: () => ({ meta: [{ title: "Edit Module | DFG Portal" }] }),
-  loader: ({ params }) => getModuleEditPageData({ data: { courseId: params.courseId } }),
+  loader: async ({ params, context }) => {
+    await Promise.all([
+      context.queryClient.ensureQueryData(courseDetailPageQuery(params.courseId)),
+      context.queryClient.ensureQueryData(libraryQuery),
+    ]);
+  },
   component: ModuleEditPage,
   pendingComponent: () => <div className="pt-20 text-center text-muted">Loading...</div>,
 });
@@ -62,11 +27,13 @@ export const Route = createFileRoute("/_authed/courses/$courseId/modules/$module
 function ModuleEditPage() {
   const { courseId, moduleId } = Route.useParams();
   const navigate = useNavigate();
-  const router = useRouter();
   const queryClient = useQueryClient();
-  const { course, allMaterials } = Route.useLoaderData();
+  const { data: courseData } = useSuspenseQuery(courseDetailPageQuery(courseId));
+  const { data: libraryMaterials } = useSuspenseQuery(libraryQuery);
+  const course = courseData.kind === "loaded" ? courseData.course : null;
+  const allMaterials = libraryMaterials ?? [];
 
-  const mod = course.modules.find((m: ModuleWithMaterials) => m.id === moduleId);
+  const mod = course?.modules.find((m: ModuleWithMaterials) => m.id === moduleId);
 
   if (!mod) {
     return (
@@ -100,7 +67,6 @@ function ModuleEditPage() {
         }),
       ),
     onSuccess: () => {
-      void router.invalidate();
       void queryClient.invalidateQueries({ queryKey: ["courses", courseId] });
       navigate({ to: "/courses/$id", params: { id: courseId } });
     },

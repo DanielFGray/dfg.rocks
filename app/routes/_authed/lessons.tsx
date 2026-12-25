@@ -2,13 +2,14 @@ import { Effect } from "effect";
 import { withAuthContext } from "../../../server/visitor.js";
 import * as S from "effect/Schema";
 import { useState } from "react";
-import { createFileRoute, useRouter } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { requireCapability } from "../../lib/requireCapability.js";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { api } from "../../lib/api.js";
 import { getErrorMessage } from "../../lib/errors.js";
+import { adminLessonsQuery } from "../../lib/queries.js";
 import type { Lesson, User, LocationType } from "../../../shared/schemas.js";
 import { Button } from "../../components/ui/Button.js";
 import { EmptyState } from "../../components/ui/EmptyState.js";
@@ -24,41 +25,9 @@ import {
   type DepositChoice,
 } from "../../components/lessons/CancelDepositChoice.js";
 import { runServerEffect } from "../../lib/serverEffect.js";
-import { People } from "../../../server/services/people.js";
 import { Lessons } from "../../../server/services/lessons.js";
-import {
-  serializeLesson,
-  serializeLessonNote,
-  normalizeStudents,
-} from "../../../shared/responseMappers.js";
+import { serializeLessonNote } from "../../../shared/responseMappers.js";
 import { Sessions } from "../../../server/services/sessions.js";
-
-const getLessonsPageData = createServerFn({ method: "GET" }).handler(() =>
-  runServerEffect(
-    Effect.gen(function* () {
-      const session = yield* Sessions.use((sessions) =>
-        sessions.requireAdminSession(getCookie("session")),
-      );
-      const [lessons, students] = yield* Effect.all([
-        Lessons.use((lessonService) =>
-          lessonService.listLessons({
-            limit: 50,
-            offset: 0,
-          }),
-        ),
-        People.use((people) => people.listPeople("student")),
-      ]).pipe(withAuthContext(session.session.id));
-
-      return {
-        lessons: lessons.map(serializeLesson),
-        students: normalizeStudents(students),
-      } as {
-        lessons: ReturnType<typeof serializeLesson>[];
-        students: User[];
-      };
-    }),
-  ),
-);
 
 const getLessonNote = createServerFn({ method: "GET" })
   .validator(S.toStandardSchemaV1(S.Struct({ lessonId: S.String })))
@@ -83,7 +52,7 @@ const getLessonNote = createServerFn({ method: "GET" })
 export const Route = createFileRoute("/_authed/lessons")({
   beforeLoad: requireCapability("administer"),
   head: () => ({ meta: [{ title: "Lessons | DFG Portal" }] }),
-  loader: () => getLessonsPageData(),
+  loader: ({ context }) => context.queryClient.ensureQueryData(adminLessonsQuery),
   component: LessonsPage,
   pendingComponent: () => <div>Loading...</div>,
 });
@@ -93,8 +62,14 @@ export const Route = createFileRoute("/_authed/lessons")({
  * --------------------------------------------------------------------------- */
 
 function LessonsPage() {
-  const router = useRouter();
-  const { lessons, students } = Route.useLoaderData();
+  const queryClient = useQueryClient();
+  const {
+    data: { lessons, students },
+  } = useSuspenseQuery(adminLessonsQuery);
+  const invalidateLessons = () => {
+    void queryClient.invalidateQueries({ queryKey: ["admin-lessons"] });
+    void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+  };
 
   const [formOpen, setFormOpen] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<Lesson | null>(null);
@@ -123,17 +98,13 @@ function LessonsPage() {
       duration_minutes: number;
       location_type: LocationType;
     }) => Effect.runPromise(api.lessonsAdmin.createLesson({ payload })),
-    onSettled: () => {
-      void router.invalidate();
-    },
+    onSettled: invalidateLessons,
   });
 
   const completeLessonMutation = useMutation({
     mutationFn: (id: string) =>
       Effect.runPromise(api.lessonsAdmin.completeLesson({ params: { id } })),
-    onSettled: () => {
-      void router.invalidate();
-    },
+    onSettled: invalidateLessons,
   });
 
   // The held deposit the cancel returns, which staff refund to the card or give back as credit.
@@ -153,9 +124,7 @@ function LessonsPage() {
           payload: deposit === null ? {} : { deposit },
         }),
       ),
-    onSettled: () => {
-      void router.invalidate();
-    },
+    onSettled: invalidateLessons,
   });
 
   const updateLessonMutation = useMutation({
@@ -166,17 +135,13 @@ function LessonsPage() {
           payload: params.payload,
         }),
       ),
-    onSettled: () => {
-      void router.invalidate();
-    },
+    onSettled: invalidateLessons,
   });
 
   const deleteLessonMutation = useMutation({
     mutationFn: (id: string) =>
       Effect.runPromise(api.lessonsAdmin.deleteLesson({ params: { id } })),
-    onSettled: () => {
-      void router.invalidate();
-    },
+    onSettled: invalidateLessons,
   });
 
   const upsertNoteMutation = useMutation({
@@ -207,9 +172,7 @@ function LessonsPage() {
       }
       return data;
     },
-    onSuccess: () => {
-      void router.invalidate();
-    },
+    onSuccess: invalidateLessons,
   });
 
   /* -- Handlers -- */

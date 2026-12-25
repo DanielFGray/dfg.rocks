@@ -1,6 +1,4 @@
-import { Effect, Option } from "effect";
-import { withAuthContext } from "../../server/visitor.js";
-import * as S from "effect/Schema";
+import { Effect } from "effect";
 import { useState } from "react";
 import {
   createFileRoute,
@@ -8,18 +6,16 @@ import {
   notFound,
   redirect,
   useNavigate,
-  useRouter,
 } from "@tanstack/react-router";
-import { useMutation } from "@tanstack/react-query";
-import { createServerFn } from "@tanstack/react-start";
-import { getCookie } from "@tanstack/react-start/server";
+import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useForm } from "@tanstack/react-form";
 import { api } from "../lib/api.js";
 import { useAuth } from "../lib/hooks/useAuth.js";
-import { userCan } from "../lib/capabilities.js";
+import { courseDetailPageQuery } from "../lib/queries.js";
+import type { CourseDetailLoaded } from "../lib/serverQueries.js";
 import { requiredValidator } from "../lib/validators.js";
 import { fieldError } from "../lib/form.js";
-import type { CourseDetail, Module, ModuleWithMaterials, User } from "../../shared/schemas.js";
+import type { Module, ModuleWithMaterials, User } from "../../shared/schemas.js";
 import { PortalNav } from "../components/PortalNav.js";
 import { CourseFormModal } from "../components/CourseFormModal.js";
 import { ModuleCard } from "../components/courses/ModuleCard.js";
@@ -33,101 +29,6 @@ import { Input } from "../components/ui/Input.js";
 import { Main } from "../components/ui/Container.js";
 import { SubscribeCallout } from "../components/subscriptions/SubscribeCallout.js";
 import { normalizeLoginRedirect } from "../lib/loginRedirect.js";
-import { runServerEffect } from "../lib/serverEffect.js";
-import { normalizeStudents, serializeCourseDetail } from "../../shared/responseMappers.js";
-import { Sessions } from "../../server/services/sessions.js";
-import { Courses } from "../../server/services/courses.js";
-import { People } from "../../server/services/people.js";
-
-type CourseDetailLoaded = {
-  kind: "loaded";
-  signedIn: boolean;
-  course: CourseDetail & { modules: readonly ModuleWithMaterials[] };
-  enrolledStudents: readonly User[];
-  allStudents: readonly User[];
-};
-
-// Anyone may read a public course, with or without an account. A course the reader may not read is
-// hidden by row security, so it is `locked` for a signed-in reader and `sign-in` for a visitor with
-// no account (the route sends that visitor to sign in), or `missing` when it does not exist. A
-// missing course leads the route to its not-found page.
-type CourseDetailPageData =
-  | CourseDetailLoaded
-  | { kind: "locked"; signedIn: true }
-  | { kind: "sign-in" }
-  | { kind: "missing" };
-
-const CourseId = S.String.pipe(S.check(S.isUUID()));
-
-const getCourseDetailData = createServerFn({ method: "GET" })
-  .validator(S.toStandardSchemaV1(S.Struct({ courseId: S.String })))
-  .handler(({ data }) =>
-    runServerEffect(
-      Effect.gen(function* () {
-        // No session is a visitor with no account, not an error: a public course is theirs to read.
-        const session = yield* Sessions.use((sessions) =>
-          sessions.validateSessionToken(getCookie("session")),
-        );
-        const canAdminister = userCan(session?.user, "administer");
-        const signedIn = session !== null;
-        // A course id that is not a uuid names no course, so it is missing without a query.
-        return yield* Option.match(S.decodeOption(CourseId)(data.courseId), {
-          onNone: () => Effect.succeed({ kind: "missing" } satisfies CourseDetailPageData),
-          onSome: (courseId) =>
-            Effect.gen(function* () {
-              const course = yield* Courses.use((courseService) =>
-                courseService.courseById(courseId),
-              ).pipe(
-                Effect.asSome,
-                Effect.catchIf(
-                  (error) => error._tag === "NotFound",
-                  () => Effect.succeedNone,
-                ),
-              );
-              return yield* Option.match(course, {
-                onNone: () =>
-                  Effect.gen(function* () {
-                    // Admins read every course, so only a reader who is not an admin can be locked out.
-                    const exists = yield* Courses.use((courseService) =>
-                      courseService.courseExists(courseId),
-                    );
-                    return (
-                      !exists || canAdminister
-                        ? { kind: "missing" }
-                        : signedIn
-                          ? { kind: "locked", signedIn: true }
-                          : { kind: "sign-in" }
-                    ) satisfies CourseDetailPageData;
-                  }),
-                onSome: (loadedCourse) =>
-                  Effect.gen(function* () {
-                    if (!canAdminister) {
-                      return {
-                        kind: "loaded",
-                        signedIn,
-                        course: serializeCourseDetail(loadedCourse),
-                        enrolledStudents: [],
-                        allStudents: [],
-                      } satisfies CourseDetailPageData;
-                    }
-                    const [enrolledStudents, allStudents] = yield* Effect.all([
-                      Courses.use((courseService) => courseService.listCourseStudents(courseId)),
-                      People.use((people) => people.listPeople("student")),
-                    ]);
-                    return {
-                      kind: "loaded",
-                      signedIn,
-                      course: serializeCourseDetail(loadedCourse),
-                      enrolledStudents: normalizeStudents(enrolledStudents),
-                      allStudents: normalizeStudents(allStudents),
-                    } satisfies CourseDetailPageData;
-                  }),
-              });
-            }).pipe(withAuthContext(session?.session.id)),
-        });
-      }),
-    ),
-  );
 
 /* ---------------------------------------------------------------------------
  * Route
@@ -139,8 +40,8 @@ const getCourseDetailData = createServerFn({ method: "GET" })
 export const Route = createFileRoute("/courses/$id")({
   ssr: "data-only",
   head: () => ({ meta: [{ title: "Course Detail | DFG Portal" }] }),
-  loader: async ({ params, location }) => {
-    const data = await getCourseDetailData({ data: { courseId: params.id } });
+  loader: async ({ params, location, context }) => {
+    const data = await context.queryClient.ensureQueryData(courseDetailPageQuery(params.id));
     if (data.kind === "missing") throw notFound();
     if (data.kind === "sign-in") {
       throw redirect({
@@ -148,14 +49,15 @@ export const Route = createFileRoute("/courses/$id")({
         search: { redirect: normalizeLoginRedirect(location.href) },
       });
     }
-    return data;
   },
   component: CourseDetailPage,
   pendingComponent: () => <div>Loading...</div>,
 });
 
 function CourseDetailPage() {
-  const data = Route.useLoaderData();
+  const { id } = Route.useParams();
+  const { data } = useSuspenseQuery(courseDetailPageQuery(id));
+  if (data.kind === "missing" || data.kind === "sign-in") return null;
   // The portal navigation is for an account; a visitor reads the course alone.
   if (data.kind === "locked") {
     return (
@@ -189,9 +91,13 @@ function CourseDetailView({
 }: Omit<CourseDetailLoaded, "kind">) {
   const { id } = Route.useParams();
   const navigate = useNavigate();
-  const router = useRouter();
+  const queryClient = useQueryClient();
   const { can } = useAuth();
   const canAdminister = can("administer");
+  const invalidateCourse = () => {
+    void queryClient.invalidateQueries({ queryKey: ["courses", id] });
+    void queryClient.invalidateQueries({ queryKey: ["admin", "courses"] });
+  };
 
   const enrolledIds = new Set((enrolledStudents ?? []).map((s: User) => s.id));
   const availableStudents = (allStudents ?? []).filter((s: User) => !enrolledIds.has(s.id));
@@ -226,7 +132,7 @@ function CourseDetailView({
   const deleteModuleMutation = useMutation({
     mutationFn: (moduleId: string) =>
       Effect.runPromise(api.coursesAdmin.deleteModule({ params: { id: moduleId } })),
-    onSettled: () => void router.invalidate(),
+    onSettled: invalidateCourse,
   });
 
   const enrollStudentMutation = useMutation({
@@ -237,7 +143,7 @@ function CourseDetailView({
           payload: { course_id: id },
         }),
       ),
-    onSettled: () => void router.invalidate(),
+    onSettled: invalidateCourse,
   });
 
   const unenrollStudentMutation = useMutation({
@@ -247,7 +153,7 @@ function CourseDetailView({
           params: { id: studentId, courseId: id },
         }),
       ),
-    onSettled: () => void router.invalidate(),
+    onSettled: invalidateCourse,
   });
 
   // ---- Forms ----
@@ -431,7 +337,7 @@ function CourseDetailView({
           open={editCourseOpen}
           onClose={closeEditCourse}
           course={course}
-          onSuccess={() => void router.invalidate()}
+          onSuccess={invalidateCourse}
         />
       ) : null}
 

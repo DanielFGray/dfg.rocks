@@ -1,17 +1,10 @@
 import { Effect } from "effect";
-import { withAuthContext } from "../../../server/visitor.js";
 import { useState } from "react";
-import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
-import { useMutation } from "@tanstack/react-query";
-import { createServerFn } from "@tanstack/react-start";
-import { getCookie } from "@tanstack/react-start/server";
-import { Sessions } from "../../../server/services/sessions.js";
-import { userCan } from "../../lib/capabilities.js";
+import { createFileRoute, redirect } from "@tanstack/react-router";
+import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api.js";
+import { libraryQuery } from "../../lib/queries.js";
 import type { ContentVisibility, Material } from "../../../shared/schemas.js";
-import { runServerEffect } from "../../lib/serverEffect.js";
-import { serializeLibraryMaterial } from "../../../shared/responseMappers.js";
-import { Materials } from "../../../server/services/materials.js";
 import { Button } from "../../components/ui/Button.js";
 import { Modal } from "../../components/ui/Modal.js";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog.js";
@@ -22,32 +15,10 @@ import { UploadMaterialForm } from "../../components/library/UploadMaterialForm.
 import { Main } from "../../components/ui/Container.js";
 import { SearchField } from "../../components/ui/SearchField.js";
 
-const getLibraryPageData = createServerFn({ method: "GET" }).handler(() =>
-  runServerEffect(
-    Effect.gen(function* () {
-      const token = getCookie("session");
-      const session = yield* Sessions.use((sessions) => sessions.requireSession(token));
-      if (!userCan(session.user, "administer")) {
-        return null;
-      }
-      const rows = yield* Materials.use((materialService) =>
-        materialService
-          .library({
-            limit: 1000,
-            offset: 0,
-          })
-          .pipe(withAuthContext(session.session.id)),
-      );
-      return rows.map(serializeLibraryMaterial);
-    }),
-  ),
-);
-
 export const Route = createFileRoute("/_authed/library")({
-  loader: async () => {
-    const materials = await getLibraryPageData();
+  loader: async ({ context }) => {
+    const materials = await context.queryClient.ensureQueryData(libraryQuery);
     if (!materials) throw redirect({ to: "/dashboard" });
-    return materials;
   },
   head: () => ({ meta: [{ title: "Library | DFG Portal" }] }),
   component: LibraryPage,
@@ -55,13 +26,14 @@ export const Route = createFileRoute("/_authed/library")({
 });
 
 function LibraryPage() {
-  const router = useRouter();
-  const loaderMaterials = Route.useLoaderData();
+  const queryClient = useQueryClient();
+  const { data: loadedMaterials } = useSuspenseQuery(libraryQuery);
+  const loaderMaterials = loadedMaterials ?? [];
 
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Material | null>(null);
-  // Uploads and deletes shown before the loader runs again. The list below prefers the
-  // loader's rows, so an entry the loader has caught up with has no effect.
+  // Uploads and deletes shown before the query refetches. The list below prefers the
+  // cached rows, so an entry the cache has caught up with has no effect.
   const [pendingCreated, setPendingCreated] = useState<Material[]>([]);
   const [pendingDeletedIds, setPendingDeletedIds] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -90,7 +62,7 @@ function LibraryPage() {
       setDeleteTarget(null);
       setPendingCreated((current) => current.filter((item) => item.id !== id));
       setPendingDeletedIds((current) => [...current, id]);
-      void router.invalidate();
+      void queryClient.invalidateQueries({ queryKey: ["library"] });
     },
   });
 
@@ -110,7 +82,7 @@ function LibraryPage() {
         ...current.filter((item) => !uploadedIds.has(item.id)),
       ]);
       setPendingDeletedIds((current) => current.filter((id) => !uploadedIds.has(id)));
-      void router.invalidate();
+      void queryClient.invalidateQueries({ queryKey: ["library"] });
     }
 
     if (!hadErrors) {
