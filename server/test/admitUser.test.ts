@@ -2,19 +2,17 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sqlSession, unique } from "./sqlSession.js";
 
 /**
- * A free member (users.role is null): how an account starts, what admits it, and what it may
- * not do while it has no role.
+ * A free member (users.role is null): how an account starts, what admits it, and which functions
+ * refuse it. What it can read and write is the stranger's cases in accessPolicy.test.ts.
  */
 
 const db = sqlSession();
 
 describe("free members and admission", () => {
-  let admin: string;
   let student: string;
   let course: string;
 
   beforeAll(async () => {
-    admin = await db.createUser("admin");
     student = await db.createUser("student");
     course = (
       await db.owner.query<{ id: string }>(
@@ -167,35 +165,6 @@ describe("free members and admission", () => {
     }
     await expect(admit(id)).rejects.toMatchObject({ code: "DNIED" });
     expect(await roleOf(id)).toBeNull();
-  });
-
-  it("limits a free member to itself, staff and messages to staff", async () => {
-    const id = await freeMember();
-    const session = await db.sessionFor(id);
-
-    const seen = await db.asVisitor<{ id: string }>(
-      session,
-      `select id from app_public.users where id = any($1)`,
-      [[id, admin, student]],
-    );
-    expect(seen.map((row) => row.id).sort()).toEqual([id, admin].sort());
-
-    const message = `insert into app_public.messages (sender_id, recipient_id, body) values ($1, $2, 'hi')`;
-    await db.asVisitor(session, message, [id, admin]);
-    await expect(db.asVisitor(session, message, [id, student])).rejects.toMatchObject({
-      code: "42501",
-    });
-    await expect(
-      db.asVisitor(
-        session,
-        `insert into app_public.lessons (student_id, scheduled_at, duration_minutes, location_type, status)
-         values ($1, now() + interval '30 days', 30, 'online', 'scheduled')`,
-        [id],
-      ),
-    ).rejects.toMatchObject({ code: "42501" });
-    await expect(
-      db.asVisitor(session, `select app_public.create_family('free-fam', 'Free Family')`),
-    ).rejects.toMatchObject({ code: "DNIED" });
   });
 
   // Each function refuses with `if ... is not true`: a null role makes the plain comparison null,

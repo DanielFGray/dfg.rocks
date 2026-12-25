@@ -186,6 +186,7 @@ describe("DFG Portal API", () => {
       ["student1", "Test Student", "student1@test.com", "student123"],
     );
     studentId = studentResult.rows[0].id;
+    await testDb.query(`select app_private.admit_user($1)`, [studentId]);
 
     const studentLoginRes = await runPlatform(
       reqEffect("POST", "/api/login", {
@@ -352,8 +353,11 @@ describe("DFG Portal API", () => {
         body: { id: "onb1", password: "onb12345" },
       });
       const cookie = getCookie(login)!;
-      const me = yield* resJson(yield* reqEffect("GET", "/api/me", { cookie }));
-      expect(me.needsOnboarding).toBe(true);
+      const me = () => reqEffect("GET", "/api/me", { cookie }).pipe(Effect.flatMap(resJson));
+      // A free member has no onboarding until something admits them.
+      expect(yield* me()).toMatchObject({ needsOnboarding: false, user: { role: null } });
+      yield* query(`select app_private.admit_user($1)`, [userId]);
+      expect(yield* me()).toMatchObject({ needsOnboarding: true, user: { role: "student" } });
 
       const finish = (body: unknown) =>
         reqEffect("POST", "/api/onboarding/finish", { body, cookie });
@@ -386,7 +390,7 @@ describe("DFG Portal API", () => {
       expect(done.status).toBe(200);
       const again = yield* finish({ name: "Again", username: "onb1_again" });
       expect(again.status).toBe(409);
-      const meAfter = yield* resJson(yield* reqEffect("GET", "/api/me", { cookie }));
+      const meAfter = yield* me();
       expect(meAfter).toMatchObject({ needsOnboarding: false, user: { username: "onb1_new" } });
     }),
   );
@@ -2663,9 +2667,10 @@ describe("DFG Portal API", () => {
       );
       expect(((yield* resJson(byStaff)) as { id: string }[]).map((r) => r.id)).toEqual([row.id]);
 
+      // Another student, not a free member, so the empty answer is the family rule's.
       yield* Effect.tryPromise(() =>
         testDb.query(
-          `select * from app_private.really_create_user('take_other'::citext, 'Take Other', null, true, 'take_other@test.com'::citext, 'take_other123')`,
+          `select app_private.admit_user(id) from app_private.really_create_user('take_other'::citext, 'Take Other', null, true, 'take_other@test.com'::citext, 'take_other123')`,
         ),
       );
       const otherLogin = yield* reqEffect("POST", "/api/login", {

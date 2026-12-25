@@ -5,9 +5,9 @@ import { insertSubscription } from "./subscriptionRow.js";
 
 /**
  * What a signed-in account can reach through the visitor role. Anyone can get
- * an account by signing in with Google or Apple, so an account with no family,
- * no rate and no enrollment (a "stranger") must see and touch only itself and
- * staff.
+ * an account by signing in with Google or Apple, so a free member (null role,
+ * with no family, rate or enrollment: the "stranger") must see and touch only
+ * itself and staff.
  */
 
 let ownerPool: pg.Pool;
@@ -36,7 +36,7 @@ describe("access policy for signed-in accounts", () => {
     visitorPool = new pg.Pool({ connectionString: forceIpv4(requiredEnv("AUTH_DATABASE_URL")) });
 
     ids.admin = await createUser("acc_admin", "admin");
-    ids.stranger = await createUser("acc_stranger", "student");
+    ids.stranger = await createUser("acc_stranger", null);
     ids.parent = await createUser("acc_parent", "parent");
     ids.kid = await createUser("acc_kid", "student");
 
@@ -157,12 +157,14 @@ describe("access policy for signed-in accounts", () => {
   });
 
   it("a student can book only at a location priced for them", async () => {
+    const booker = await createUser("acc_booker", "student");
+    const session = await sessionFor(booker);
     const book = (locationType: string) =>
-      asVisitor(sessions.stranger, (c) =>
+      asVisitor(session, (c) =>
         c.query(
           `insert into app_public.lessons (student_id, scheduled_at, duration_minutes, location_type, status)
            values ($1, now() + interval '30 days', 30, $2, 'scheduled')`,
-          [ids.stranger, locationType],
+          [booker, locationType],
         ),
       );
     await expect(book("online")).rejects.toMatchObject({ code: "42501" });
@@ -170,7 +172,7 @@ describe("access policy for signed-in accounts", () => {
     await owner(
       `insert into app_public.student_rates (student_id, rate_cents, lesson_duration_minutes, location_type)
        values ($1, 4000, 30, 'online')`,
-      [ids.stranger],
+      [booker],
     );
     await book("online");
     await expect(book("studio")).rejects.toMatchObject({ code: "42501" });
@@ -859,7 +861,7 @@ describe("access policy for signed-in accounts", () => {
   });
 });
 
-async function createUser(username: string, role: string): Promise<string> {
+async function createUser(username: string, role: string | null): Promise<string> {
   const r = await owner(
     `select id from app_private.really_create_user($1::citext, $1, null, true, $2::citext, $3)`,
     [username, `${username.replace(/_/g, "-")}@test.com`, `${username}123`],
