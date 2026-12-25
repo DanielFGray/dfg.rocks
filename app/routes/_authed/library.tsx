@@ -27,8 +27,8 @@ export const Route = createFileRoute("/_authed/library")({
 
 function LibraryPage() {
   const queryClient = useQueryClient();
-  const { data: loadedMaterials } = useSuspenseQuery(libraryQuery);
-  const loaderMaterials = loadedMaterials ?? [];
+  const { data } = useSuspenseQuery(libraryQuery);
+  const cachedMaterials = data ?? [];
 
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Material | null>(null);
@@ -42,9 +42,9 @@ function LibraryPage() {
     ...pendingCreated.filter(
       (item) =>
         !pendingDeletedIds.includes(item.id) &&
-        !loaderMaterials.some((existing) => existing.id === item.id),
+        !cachedMaterials.some((existing) => existing.id === item.id),
     ),
-    ...loaderMaterials.filter((item) => !pendingDeletedIds.includes(item.id)),
+    ...cachedMaterials.filter((item) => !pendingDeletedIds.includes(item.id)),
   ];
 
   const materials = searchQuery
