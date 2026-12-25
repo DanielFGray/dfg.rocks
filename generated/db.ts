@@ -1113,7 +1113,10 @@ export interface AppPublicUsers {
    * When the person finished onboarding; null until then. A student or parent with null sees onboarding at login.
    */
   onboarded_at: Timestamp | null;
-  role: Generated<AppPublicUserRole>;
+  /**
+   * Null for a free member: an account that has not been admitted to lessons.
+   */
+  role: AppPublicUserRole | null;
   updated_at: Generated<Timestamp>;
   /**
    * Public-facing username (or 'handle') of the user.

@@ -1,5 +1,5 @@
 import { test as base, expect, type ConsoleMessage, type Page } from "@playwright/test";
-import type { UserRole } from "../shared/schemas.js";
+import type { AccountRole } from "../shared/schemas.js";
 
 const vitePort = process.env.PLAYWRIGHT_VITE_PORT || process.env.VITE_PORT || "4174";
 const api_url = process.env.API_URL || `http://127.0.0.1:${vitePort}`;
@@ -8,7 +8,8 @@ type TestingApi = {
   login(opts?: {
     username?: string;
     password?: string;
-    role?: UserRole;
+    /** Null is a free member; absent is an admin. */
+    role?: AccountRole;
     /** False leaves the account at first login, so the portal shows onboarding. */
     onboarded?: boolean;
     name?: string;
@@ -259,12 +260,12 @@ export const test = base.extend<{
     }
 
     const testing: TestingApi = {
-      async login(opts = {}) {
+      async login({ role = "admin", onboarded, ...opts } = {}) {
         const q = qs({
           username: "test_admin",
-          role: "admin",
           ...opts,
-          onboarded: opts.onboarded === undefined ? undefined : String(opts.onboarded),
+          role: role ?? "null",
+          onboarded: onboarded === undefined ? undefined : String(onboarded),
         });
         const res = await fetch(`${api_url}/api/testing/login?${q}`, {
           redirect: "manual",

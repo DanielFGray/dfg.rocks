@@ -24,6 +24,8 @@ export const capabilities = [
   "messageStaff",
   /** Track listening time and self-reviews on one's own or the active child's assignments. */
   "practice",
+  /** Write the one testimonial the public site may show. */
+  "writeTestimonial",
   /** Pay bills as a family payer; staff see everyone's bills elsewhere instead. */
   "payBills",
 ] as const;
@@ -31,11 +33,11 @@ export const capabilities = [
 export type Capability = (typeof capabilities)[number];
 
 const staff: readonly Capability[] = ["viewPeople", "messageStudents", "manageAssignments"];
-const learner: readonly Capability[] = ["messageStaff", "practice", "payBills"];
+const learner: readonly Capability[] = ["messageStaff", "practice", "writeTestimonial", "payBills"];
 
 const policy = {
   admin: [...staff, "administer"],
-  teacher: staff,
+  teacher: [...staff, "writeTestimonial"],
   parent: learner,
   student: learner,
 } satisfies Record<UserRole, readonly Capability[]>;

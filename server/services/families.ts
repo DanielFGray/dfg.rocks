@@ -1,7 +1,7 @@
 import { Effect, Context, Layer, Option } from "effect";
 import { sql } from "kysely";
 import * as S from "effect/Schema";
-import { UserRole, FamilyInviteRole } from "../../shared/schemas.js";
+import { FamilyInviteRole, AccountRole } from "../../shared/schemas.js";
 import { type UserRow, Users } from "./users.js";
 import type { StudentInstrument } from "../../shared/studentProfile.js";
 import { ownerDb, visitorDb } from "@danielfgray/stompbox/visitor";
@@ -36,7 +36,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
           id: child.id,
           username: child.username,
           name: child.name ?? "",
-          role: yield* S.decodeUnknownEffect(UserRole)(child.role).pipe(Effect.orDie),
+          role: yield* S.decodeUnknownEffect(AccountRole)(child.role).pipe(Effect.orDie),
           is_verified: child.is_verified,
         };
       }),
@@ -369,7 +369,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
               return yield* new Denied({ message: "This invitation has expired" });
             }
 
-            let user = yield* owner.one(CreatedUserRow, (k) =>
+            const created = yield* owner.one(CreatedUserRow, (k) =>
               k
                 .selectFrom(
                   sql<UserRow>`app_private.really_create_user(
@@ -383,18 +383,22 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
                 )
                 .selectAll(),
             );
-            user = { ...user, name: user.name ?? "" };
 
-            const invitedRole = invitation.invited_role;
-            if (invitedRole === "parent" || invitedRole === "student") {
-              yield* owner.exec((k) =>
-                k
-                  .updateTable("app_public.users")
-                  .set({ role: invitedRole })
-                  .where("id", "=", user.id),
-              );
-              user = { ...user, role: invitedRole };
-            }
+            // The same fallback as app_public.accept_invitation_to_family.
+            yield* owner.exec((k) =>
+              k.selectNoFrom(
+                sql`app_private.admit_user(
+                  ${created.id}::uuid,
+                  ${invitation.invited_role ?? "student"}::app_public.user_role
+                )`.as("admitted"),
+              ),
+            );
+            const user = yield* owner.one(CreatedUserRow, (k) =>
+              k
+                .selectFrom("app_public.users")
+                .select(["id", "username", "name", "role", "is_verified"])
+                .where("id", "=", created.id),
+            );
 
             yield* owner.exec((k) =>
               k
@@ -441,7 +445,7 @@ const MemberRow = S.Struct({
   id: S.String,
   username: S.String,
   name: S.NullOr(S.String),
-  role: UserRole,
+  role: AccountRole,
   is_verified: S.Boolean,
   is_owner: S.Boolean,
   is_billing_contact: S.Boolean,
@@ -520,6 +524,6 @@ const CreatedUserRow = S.Struct({
   id: S.String,
   username: S.String,
   name: S.NullOr(S.String),
-  role: UserRole,
+  role: AccountRole,
   is_verified: S.Boolean,
 });

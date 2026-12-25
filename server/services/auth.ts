@@ -11,7 +11,7 @@ import { visitorDb } from "@danielfgray/stompbox/visitor";
 import { OwnerPool } from "../pools.js";
 import { runnerOn, toDatabaseError } from "@danielfgray/stompbox/db";
 import * as S from "effect/Schema";
-import { UserRole } from "../../shared/schemas.js";
+import { AccountRole } from "../../shared/schemas.js";
 import type { DB } from "../../generated/db.js";
 
 const visitor = visitorDb<DB>();
@@ -317,7 +317,7 @@ const ProfileRow = S.Struct({
   id: S.String,
   username: S.String,
   name: S.NullOr(S.String),
-  role: UserRole,
+  role: AccountRole,
   is_verified: S.Boolean,
   onboarded_at: S.NullOr(S.Date),
   email: S.NullOr(S.String),
@@ -327,7 +327,7 @@ const FamilyStudentRow = S.Struct({
   id: S.String,
   username: S.String,
   name: S.NullOr(S.String),
-  role: UserRole,
+  role: AccountRole,
   is_verified: S.Boolean,
   email: S.NullOr(S.String),
 });
@@ -348,7 +348,7 @@ const LoginRow = S.Struct({
   id: S.String,
   user_id: S.String,
   username: S.String,
-  role: UserRole,
+  role: AccountRole,
   name: S.NullOr(S.String),
   is_verified: S.Boolean,
 });
@@ -362,7 +362,7 @@ const MagicLinkUserRow = S.Struct({
   id: S.String,
   username: S.String,
   name: S.NullOr(S.String),
-  role: UserRole,
+  role: AccountRole,
   is_verified: S.Boolean,
 });
 

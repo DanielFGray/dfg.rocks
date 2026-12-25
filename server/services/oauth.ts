@@ -13,23 +13,16 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { UserRow } from "./users.js";
 import { OwnerPool } from "../pools.js";
 import { runnerOn } from "@danielfgray/stompbox/db";
-import { BooleanFromString } from "../../shared/schemas.js";
+import { AccountRole, BooleanFromString } from "../../shared/schemas.js";
 import { ServiceUnavailable } from "@danielfgray/stompbox/http";
 import { BadGateway, Denied } from "../../shared/api/errors.js";
 import type { DB } from "../../generated/db.js";
-
-const UserRoleSchema = S.Union([
-  S.Literal("admin"),
-  S.Literal("student"),
-  S.Literal("parent"),
-  S.Literal("teacher"),
-]);
 
 const OAuthUserRow = S.Struct({
   id: S.String,
   username: S.String,
   name: S.NullOr(S.String),
-  role: UserRoleSchema,
+  role: AccountRole,
   is_verified: S.Boolean,
 });
 

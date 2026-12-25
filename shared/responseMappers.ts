@@ -12,6 +12,7 @@ import type {
   Message,
   PersonDetail,
   Testimonial,
+  AccountRole,
   User,
   UserEmail,
 } from "./schemas.js";
@@ -21,7 +22,7 @@ type UserRecord = {
   username: string;
   name: string | null;
   email: string | null;
-  role: "admin" | "student" | "parent" | "teacher";
+  role: AccountRole;
   is_verified: boolean;
 };
 
@@ -204,7 +205,7 @@ export function serializeTestimonial(testimonial: {
   is_approved: boolean;
   username: string;
   name: string | null;
-  role: "admin" | "student" | "parent" | "teacher";
+  role: AccountRole;
   created_at: Date;
   updated_at: Date;
 }): Testimonial {
@@ -213,7 +214,7 @@ export function serializeTestimonial(testimonial: {
     user_id: testimonial.user_id,
     body: testimonial.body,
     display_name: testimonial.name?.trim() || testimonial.username,
-    role_label: testimonialRoleLabels[testimonial.role],
+    role_label: testimonial.role === null ? "Member" : testimonialRoleLabels[testimonial.role],
     is_approved: testimonial.is_approved,
     created_at: testimonial.created_at,
     updated_at: testimonial.updated_at,

@@ -14,12 +14,17 @@ describe("role matrix", () => {
     ]);
   });
 
-  it("gives a teacher the staff capabilities and not administer", () => {
-    expect(held("teacher")).toEqual(["viewPeople", "messageStudents", "manageAssignments"]);
+  it("gives a teacher the staff capabilities and a testimonial, and not administer", () => {
+    expect(held("teacher")).toEqual([
+      "viewPeople",
+      "messageStudents",
+      "manageAssignments",
+      "writeTestimonial",
+    ]);
   });
 
   it.each(["parent", "student"] as const)("gives a %s the learner capabilities", (role) => {
-    expect(held(role)).toEqual(["messageStaff", "practice", "payBills"]);
+    expect(held(role)).toEqual(["messageStaff", "practice", "writeTestimonial", "payBills"]);
   });
 
   it("gives a free member (null role) only staff messaging", () => {

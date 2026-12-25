@@ -1,7 +1,7 @@
 import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware";
 import * as HttpApiSecurity from "effect/http-api/HttpApiSecurity";
 import { Context } from "effect";
-import type { UserRole } from "../schemas.js";
+import type { AccountRole } from "../schemas.js";
 import { Forbidden, InvalidOperation, Unauthorized } from "@danielfgray/stompbox/http";
 import { DatabaseError } from "@danielfgray/stompbox/db";
 
@@ -13,7 +13,7 @@ export type SessionUser = {
   id: string;
   username: string;
   name: string;
-  role: UserRole;
+  role: AccountRole;
 };
 
 export type SessionInfo = {

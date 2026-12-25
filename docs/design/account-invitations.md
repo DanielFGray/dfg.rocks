@@ -29,7 +29,7 @@ Onboarding asks what the student wants to learn. `app_public.student_profiles` h
 
 ## Onboarding
 
-A student or parent sees onboarding once, at first login. `app_public.users.onboarded_at` is null until they finish it; the migration that added the column set it for every account that existed then. `/api/me` returns `needsOnboarding` (`server/services/onboarding.ts`): `onboarded_at` is null and the role is student or parent. Staff never see onboarding.
+A student or parent sees onboarding once, at first login. `app_public.users.onboarded_at` is null until they finish it; the migration that added the column set it for every account that existed then. `/api/me` returns `needsOnboarding` (`server/services/onboarding.ts`): `onboarded_at` is null and the role is student or parent. Staff never see onboarding. A free member (null role) sees it at the first page load after something admits them as a student or a parent.
 
 The `_authed` layout sends a person who needs onboarding to `/onboarding` from every portal page, and sends everyone else from `/onboarding` to the dashboard. The page hides the portal navigation.
 

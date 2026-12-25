@@ -2,7 +2,7 @@ import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 import { Admin, Csrf, Session, Staff } from "./guards.js";
 import { Schema as S } from "effect";
-import { PersonDetail, PersonSummary, UserRole } from "../schemas.js";
+import { AccountRole, PersonDetail, PersonSummary, UserRole } from "../schemas.js";
 import { params } from "./fields.js";
 
 export const SetUserRolePayload = S.Struct({
@@ -11,7 +11,7 @@ export const SetUserRolePayload = S.Struct({
 
 export const SetUserRoleResponse = S.Struct({
   id: S.String,
-  role: UserRole,
+  role: AccountRole,
 });
 
 /** Every account, for staff. Search and the role filter run on the list the client holds. */

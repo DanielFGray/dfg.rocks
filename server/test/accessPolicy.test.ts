@@ -5,9 +5,9 @@ import { insertSubscription } from "./subscriptionRow.js";
 
 /**
  * What a signed-in account can reach through the visitor role. Anyone can get
- * an account by signing in with Google or Apple, so an account with no family,
- * no rate and no enrollment (a "stranger") must see and touch only itself and
- * staff.
+ * an account by signing in with Google or Apple, so a free member (null role,
+ * with no family, rate or enrollment: the "stranger") must see and touch only
+ * itself and staff.
  */
 
 let ownerPool: pg.Pool;
@@ -36,7 +36,7 @@ describe("access policy for signed-in accounts", () => {
     visitorPool = new pg.Pool({ connectionString: forceIpv4(requiredEnv("AUTH_DATABASE_URL")) });
 
     ids.admin = await createUser("acc_admin", "admin");
-    ids.stranger = await createUser("acc_stranger", "student");
+    ids.stranger = await createUser("acc_stranger", null);
     ids.parent = await createUser("acc_parent", "parent");
     ids.kid = await createUser("acc_kid", "student");
 
@@ -157,12 +157,14 @@ describe("access policy for signed-in accounts", () => {
   });
 
   it("a student can book only at a location priced for them", async () => {
+    const booker = await createUser("acc_booker", "student");
+    const session = await sessionFor(booker);
     const book = (locationType: string) =>
-      asVisitor(sessions.stranger, (c) =>
+      asVisitor(session, (c) =>
         c.query(
           `insert into app_public.lessons (student_id, scheduled_at, duration_minutes, location_type, status)
            values ($1, now() + interval '30 days', 30, $2, 'scheduled')`,
-          [ids.stranger, locationType],
+          [booker, locationType],
         ),
       );
     await expect(book("online")).rejects.toMatchObject({ code: "42501" });
@@ -170,7 +172,7 @@ describe("access policy for signed-in accounts", () => {
     await owner(
       `insert into app_public.student_rates (student_id, rate_cents, lesson_duration_minutes, location_type)
        values ($1, 4000, 30, 'online')`,
-      [ids.stranger],
+      [booker],
     );
     await book("online");
     await expect(book("studio")).rejects.toMatchObject({ code: "42501" });
@@ -644,9 +646,8 @@ describe("access policy for signed-in accounts", () => {
   });
 
   // The level on a course or a material decides who reads it without an enrollment, a schedule, a
-  // subscription or an assignment. A stranger holds none of those, so it reads exactly the levels
-  // that need nothing more than an account. Accounts cannot lack a role yet, so the 'global' level
-  // is not told apart from 'public' here.
+  // subscription or an assignment. A stranger holds none of those and has no role, so it reads only
+  // the 'public' level. An admitted account that holds none of those reads 'global' too.
   describe("content visibility", () => {
     const course: Record<"public" | "global" | "course", string> = {
       public: "",
@@ -665,7 +666,10 @@ describe("access policy for signed-in accounts", () => {
       attached: "",
     };
 
+    let admittedSession: string;
+
     beforeAll(async () => {
+      admittedSession = await sessionFor(await createUser("acc_admitted", "student"));
       for (const level of ["public", "global", "course"] as const) {
         course[level] = (
           await owner(
@@ -696,8 +700,8 @@ describe("access policy for signed-in accounts", () => {
       await owner(`delete from app_public.materials where id = any($1)`, [Object.values(material)]);
     });
 
-    const seen = (table: string, column: string, wanted: string[]) =>
-      asVisitor(sessions.stranger, async (c) => {
+    const seen = (table: string, column: string, wanted: string[], session = sessions.stranger) =>
+      asVisitor(session, async (c) => {
         const r = await c.query<{ id: string }>(
           `select ${column} as id from app_public.${table} where ${column} = any($1)`,
           [wanted],
@@ -705,21 +709,29 @@ describe("access policy for signed-in accounts", () => {
         return r.rows.map((row) => row.id).sort();
       });
 
-    it("a stranger reads the public course and its module, not the course-level one", async () => {
-      expect(await seen("courses", "id", Object.values(course))).toEqual(
-        [course.public, course.global].sort(),
-      );
-      expect(await seen("modules", "id", Object.values(mod))).toEqual(
-        [mod.public, mod.global].sort(),
-      );
+    it("a stranger reads the public course and its module, not the global or course-level one", async () => {
+      expect(await seen("courses", "id", Object.values(course))).toEqual([course.public]);
+      expect(await seen("modules", "id", Object.values(mod))).toEqual([mod.public]);
     });
 
-    it("a stranger reads public and global materials, and one attached to a readable course", async () => {
+    it("a stranger reads public materials and one attached to a readable course, not global ones", async () => {
       const wanted = Object.values(material);
       expect(await seen("materials", "id", wanted)).toEqual(
-        [material.public, material.global, material.attached].sort(),
+        [material.public, material.attached].sort(),
       );
       expect(await seen("module_materials", "material_id", wanted)).toEqual([material.attached]);
+    });
+
+    it("an admitted account with no family, rate or enrollment reads the global level too", async () => {
+      expect(await seen("courses", "id", Object.values(course), admittedSession)).toEqual(
+        [course.public, course.global].sort(),
+      );
+      expect(await seen("modules", "id", Object.values(mod), admittedSession)).toEqual(
+        [mod.public, mod.global].sort(),
+      );
+      expect(await seen("materials", "id", Object.values(material), admittedSession)).toEqual(
+        [material.public, material.global, material.attached].sort(),
+      );
     });
 
     // A request with no session sets an empty session id, as a visitor with no account does.
@@ -859,7 +871,7 @@ describe("access policy for signed-in accounts", () => {
   });
 });
 
-async function createUser(username: string, role: string): Promise<string> {
+async function createUser(username: string, role: string | null): Promise<string> {
   const r = await owner(
     `select id from app_private.really_create_user($1::citext, $1, null, true, $2::citext, $3)`,
     [username, `${username.replace(/_/g, "-")}@test.com`, `${username}123`],

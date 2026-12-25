@@ -32,7 +32,8 @@ const TestingLoginQuery = S.Struct({
   username: S.optional(S.String),
   password: S.optional(S.String),
   role: S.optional(
-    S.Union([S.Literal("admin"), S.Literal("teacher"), S.Literal("student"), S.Literal("parent")]),
+    // "null" seeds a free member; a query string carries no null.
+    S.Literals(["admin", "teacher", "student", "parent", "null"]),
   ),
   name: S.optional(S.String),
   email: S.optional(S.String),
@@ -317,7 +318,7 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
           testingService.login({
             username: query.username,
             password: query.password,
-            role: query.role,
+            role: query.role === "null" ? null : query.role,
             name: query.name,
             email: query.email,
             onboarded: query.onboarded,

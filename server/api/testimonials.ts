@@ -4,14 +4,15 @@ import { Effect } from "effect";
 import { withAuthContext } from "../visitor.js";
 import { Contract } from "../../shared/httpApi.js";
 import { CurrentSession, type SignedIn } from "../../shared/api/guards.js";
+import { userCan } from "../../app/lib/capabilities.js";
 import { serializeTestimonial } from "../../shared/responseMappers.js";
 import { Testimonials } from "../services/testimonials.js";
 import { TestimonialReminder } from "../services/testimonialReminder.js";
 
 const assertCanManageTestimonial = Effect.fnUntraced(function* (auth: SignedIn) {
-  if (auth.user.role === "admin") {
+  if (!userCan(auth.user, "writeTestimonial")) {
     return yield* new Forbidden({
-      message: "Admins cannot manage testimonials",
+      message: "This account cannot manage testimonials",
       reason: "access_denied",
     });
   }

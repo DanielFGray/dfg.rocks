@@ -2,7 +2,7 @@ import crypto from "crypto";
 import { Effect, Option, Context, Layer } from "effect";
 import * as S from "effect/Schema";
 import { sql } from "kysely";
-import { UserRole } from "../../shared/schemas.js";
+import { AccountRole } from "../../shared/schemas.js";
 import { OwnerPool } from "../pools.js";
 import { runnerOn } from "@danielfgray/stompbox/db";
 import type { DB } from "../../generated/db.js";
@@ -10,8 +10,6 @@ import type { SignedIn } from "../../shared/api/guards.js";
 import { Forbidden, Unauthorized } from "@danielfgray/stompbox/http";
 
 export const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days
-
-const decodeUserRole = S.decodeUnknownSync(UserRole);
 
 function generateSecureRandomString(length = 32) {
   return crypto.randomBytes(length).toString("hex");
@@ -149,7 +147,7 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
           id: liveSession.user_id,
           username: liveSession.username,
           name: liveSession.name ?? "",
-          role: decodeUserRole(liveSession.role),
+          role: liveSession.role,
         },
         session: {
           id: liveSession.session_id,
@@ -275,7 +273,7 @@ const LiveSessionColumns = S.Struct({
   user_id: S.String,
   username: S.String,
   name: S.NullOr(S.String),
-  role: UserRole,
+  role: AccountRole,
   expires_at: S.Date,
   active_student_id: S.NullOr(S.String),
 });

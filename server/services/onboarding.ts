@@ -4,7 +4,7 @@ import { sql } from "kysely";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
 import { StudentProfiles } from "./studentProfiles.js";
 import { FinishOnboardingPayload, OnboardingState } from "../../shared/api/onboarding.js";
-import { UserRole } from "../../shared/schemas.js";
+import { AccountRole } from "../../shared/schemas.js";
 import { Conflict } from "@danielfgray/stompbox/http";
 import * as S from "effect/Schema";
 import type { DB } from "../../generated/db.js";
@@ -15,7 +15,7 @@ const visitor = visitorDb<DB>();
  * Whether a person still has onboarding to do. Staff never do; accounts made before
  * onboarding existed were marked onboarded by the migration that added it.
  */
-export const needsOnboarding = (user: { role: string; onboarded_at: Date | null }) =>
+export const needsOnboarding = (user: { role: AccountRole; onboarded_at: Date | null }) =>
   user.onboarded_at === null && (user.role === "student" || user.role === "parent");
 
 /** First-login onboarding for the signed-in user. Its methods run as the visitor. */
@@ -142,12 +142,12 @@ const InvitationRow = S.Struct({
 const UserStateRow = S.Struct({
   name: S.NullOr(S.String),
   username: S.String,
-  role: UserRole,
+  role: AccountRole,
   hasPassword: S.Boolean,
 });
 
 const UserOnboardRow = S.Struct({
-  role: UserRole,
+  role: AccountRole,
   onboarded_at: S.NullOr(S.Date),
 });
 

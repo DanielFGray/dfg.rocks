@@ -38,7 +38,7 @@ function SettingsPage() {
     ]);
   };
   const isAdmin = gcalStatus !== null && workingHours !== null;
-  const { user } = useAuth();
+  const { user, can } = useAuth();
 
   return (
     <main data-testid="settings" className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 md:px-8">
@@ -54,7 +54,7 @@ function SettingsPage() {
           testimonials={adminTestimonials ?? []}
           onRefresh={refreshSettings}
         />
-      ) : (
+      ) : can("writeTestimonial") ? (
         <div className="mb-8">
           <TestimonialEditor
             key={testimonial?.id ?? "new"}
@@ -63,7 +63,7 @@ function SettingsPage() {
             mode="settings"
           />
         </div>
-      )}
+      ) : null}
 
       {user?.role === "student" ? <HomeAddressCard studentId={user.id} isStaff={false} /> : null}
 

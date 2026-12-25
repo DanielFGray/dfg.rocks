@@ -6,7 +6,7 @@ import { useForm } from "@tanstack/react-form";
 import { api } from "../../lib/api.js";
 import { requiredValidator } from "../../lib/validators.js";
 import { fieldError } from "../../lib/form.js";
-import type { AssignedMaterial, PersonFamily, UserRole } from "../../../shared/schemas.js";
+import type { AssignedMaterial, PersonFamily, AccountRole, UserRole } from "../../../shared/schemas.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
 import { requireCapability } from "../../lib/requireCapability.js";
 import {
@@ -33,7 +33,8 @@ const ROLE_OPTIONS: { value: UserRole; label: string }[] = [
   { value: "admin", label: "Admin" },
 ];
 
-function roleLabel(role: UserRole): string {
+function roleLabel(role: AccountRole): string {
+  if (role === null) return "Free member";
   return ROLE_OPTIONS.find((option) => option.value === role)?.label ?? role;
 }
 
@@ -242,7 +243,7 @@ function PersonPage() {
               data-testid="person-role"
               name="role"
               label="Role"
-              value={person.role}
+              value={person.role ?? ""}
               onChange={(role) => {
                 if (role !== person.role) setPendingRole(role as UserRole);
               }}
@@ -252,7 +253,7 @@ function PersonPage() {
           </div>
         ) : (
           <p className="mt-4 text-sm text-muted">
-            Role: <span className="font-medium capitalize">{person.role}</span>
+            Role: <span className="font-medium">{roleLabel(person.role)}</span>
           </p>
         )}
       </div>
