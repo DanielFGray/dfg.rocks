@@ -8,8 +8,11 @@ import {
   AssignedMaterial,
   Material,
   type Material as MaterialResponse,
+  StudentAssignments,
 } from "../../shared/schemas.js";
 import { Materials } from "../services/materials.js";
+import { People } from "../services/people.js";
+import { Practice } from "../services/practice.js";
 import { resolveEffectiveStudent } from "../services/sessions.js";
 import { Files } from "../services/files.js";
 import { Forbidden, NotFound } from "@danielfgray/stompbox/http";
@@ -53,6 +56,35 @@ export const MaterialsApiGroupLive = HttpApiBuilder.group(Contract, "materials",
           materialService.assignments(filterStudentId).pipe(withAuthContext(auth.session.id)),
         );
         return yield* S.decodeUnknownEffect(S.Array(AssignedMaterial))(rows).pipe(Effect.orDie);
+      }),
+    )
+    .handle(
+      "studentAssignments",
+      Effect.fnUntraced(function* ({ query }) {
+        const auth = yield* CurrentSession;
+        yield* assertCanManageAssignments(auth);
+        const people = yield* People;
+        const materials = yield* Materials;
+        const practice = yield* Practice;
+        const [students, assigned, takes] = yield* Effect.all([
+          people.listPeople("student", query.student_id),
+          materials.assignedToStudents(query.student_id),
+          practice.assignedPracticeTakes(query.student_id),
+        ]).pipe(withAuthContext(auth.session.id));
+        const takesByAssignment = Map.groupBy(
+          takes,
+          (take) => `${take.student_id} ${take.material_id}`,
+        );
+        const byStudent = Map.groupBy(assigned, (row) => row.student_id);
+        return yield* S.decodeUnknownEffect(S.toType(S.Array(StudentAssignments)))(
+          students.map((student) => ({
+            ...student,
+            materials: (byStudent.get(student.id) ?? []).map((material) => ({
+              ...material,
+              takes: takesByAssignment.get(`${student.id} ${material.id}`) ?? [],
+            })),
+          })),
+        ).pipe(Effect.orDie);
       }),
     )
     .handle(

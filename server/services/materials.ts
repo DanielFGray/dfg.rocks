@@ -56,6 +56,35 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
           return q;
         });
       }),
+      /** Every assignment with the student's listening time, or those of one student. For staff. */
+      assignedToStudents: Effect.fn("assignedToStudents")(function* (studentId?: string) {
+        return yield* visitor.all(StudentAssignmentColumns, (k) => {
+          let q = k
+            .selectFrom("app_public.student_materials as sm")
+            .innerJoin("app_public.materials as m", "m.id", "sm.material_id")
+            .leftJoin("app_public.assignment_progress as ap", (join) =>
+              join
+                .onRef("ap.material_id", "=", "sm.material_id")
+                .onRef("ap.student_id", "=", "sm.student_id"),
+            )
+            .select((eb) => [
+              "sm.student_id",
+              "m.id",
+              "m.title",
+              "m.original_filename",
+              "m.mime_type",
+              eb.cast<number>("m.file_size", "integer").as("file_size"),
+              "m.visibility",
+              "m.notation_tracks",
+              "sm.assigned_track_index",
+              eb.fn.coalesce("ap.listened_seconds", eb.val(0)).as("listened_seconds"),
+            ]);
+          if (studentId) {
+            q = q.where("sm.student_id", "=", studentId);
+          }
+          return q;
+        });
+      }),
       assignStudentMaterial: Effect.fn("assignStudentMaterial")(function* (values: {
         studentId: string;
         materialId: string;
@@ -340,6 +369,12 @@ const AssignmentMaterialColumns = S.Struct({
   visibility: ContentVisibility,
   notation_tracks: S.NullOr(S.Unknown),
   assigned_track_index: S.NullOr(S.Finite),
+});
+
+const StudentAssignmentColumns = S.Struct({
+  ...AssignmentMaterialColumns.fields,
+  student_id: S.String,
+  listened_seconds: S.Finite,
 });
 
 const MaterialNotationColumns = S.Struct({
