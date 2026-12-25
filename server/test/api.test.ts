@@ -396,6 +396,55 @@ describe("DFG Portal API", () => {
   );
 
   it.effect(
+    "invitations: a new account from an invitation that names no role is a student",
+    Effect.fnUntraced(function* () {
+      const query = (sql: string, params: unknown[]) =>
+        Effect.tryPromise(() => testDb.query(sql, params));
+      const family = yield* query(
+        `insert into app_public.families (slug, name) values ('no-role-invite', 'No Role') returning id`,
+        [],
+      );
+      // A billing contact, which a family needs before a student, and no owner.
+      yield* query(
+        `with payer as (
+           select id from app_private.really_create_user('nri_payer', 'Payer', null, true, 'nri_payer@test.com', 'payer123')
+         ), admitted as (
+           select id, app_private.admit_user(id, 'parent') from payer
+         )
+         insert into app_public.family_memberships (family_id, user_id, is_billing_contact)
+         select $1, id, true from admitted`,
+        [family.rows[0].id],
+      );
+      const invitation = yield* query(
+        `insert into app_public.family_invitations (family_id, code, invited_role)
+         values ($1, 'nri-code', null) returning id`,
+        [family.rows[0].id],
+      );
+
+      const accepted = yield* reqEffect("POST", `/api/invitation/${invitation.rows[0].id}/accept`, {
+        body: {
+          code: "nri-code",
+          username: "nri_child",
+          password: "nri_child123",
+          name: "Invited Child",
+          email: "nri_child@test.com",
+        },
+      });
+      expect(accepted.status).toBe(200);
+      const user = yield* resJson(accepted);
+      expect(user.role).toBe("student");
+
+      const stored = yield* query(
+        `select u.role, m.is_owner from app_public.users u
+           join app_public.family_memberships m on m.user_id = u.id
+          where u.id = $1`,
+        [user.id],
+      );
+      expect(stored.rows).toEqual([{ role: "student", is_owner: false }]);
+    }),
+  );
+
+  it.effect(
     "auth: admin authorization follows live DB session and role state",
     Effect.fnUntraced(function* () {
       const loginRes = yield* reqEffect("POST", "/api/login", {

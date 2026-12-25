@@ -369,7 +369,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
               return yield* new Denied({ message: "This invitation has expired" });
             }
 
-            let user = yield* owner.one(CreatedUserRow, (k) =>
+            const created = yield* owner.one(CreatedUserRow, (k) =>
               k
                 .selectFrom(
                   sql<UserRow>`app_private.really_create_user(
@@ -383,18 +383,22 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
                 )
                 .selectAll(),
             );
-            user = { ...user, name: user.name ?? "" };
 
-            const invitedRole = invitation.invited_role;
-            if (invitedRole === "parent" || invitedRole === "student") {
-              yield* owner.exec((k) =>
-                k
-                  .updateTable("app_public.users")
-                  .set({ role: invitedRole })
-                  .where("id", "=", user.id),
-              );
-              user = { ...user, role: invitedRole };
-            }
+            // The same fallback as app_public.accept_invitation_to_family.
+            yield* owner.exec((k) =>
+              k.selectNoFrom(
+                sql`app_private.admit_user(
+                  ${created.id}::uuid,
+                  ${invitation.invited_role ?? "student"}::app_public.user_role
+                )`.as("admitted"),
+              ),
+            );
+            const user = yield* owner.one(CreatedUserRow, (k) =>
+              k
+                .selectFrom("app_public.users")
+                .select(["id", "username", "name", "role", "is_verified"])
+                .where("id", "=", created.id),
+            );
 
             yield* owner.exec((k) =>
               k

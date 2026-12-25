@@ -646,9 +646,8 @@ describe("access policy for signed-in accounts", () => {
   });
 
   // The level on a course or a material decides who reads it without an enrollment, a schedule, a
-  // subscription or an assignment. A stranger holds none of those, so it reads exactly the levels
-  // that need nothing more than an account. Accounts cannot lack a role yet, so the 'global' level
-  // is not told apart from 'public' here.
+  // subscription or an assignment. A stranger holds none of those and has no role, so it reads only
+  // the 'public' level. An admitted account that holds none of those reads 'global' too.
   describe("content visibility", () => {
     const course: Record<"public" | "global" | "course", string> = {
       public: "",
@@ -667,7 +666,10 @@ describe("access policy for signed-in accounts", () => {
       attached: "",
     };
 
+    let admittedSession: string;
+
     beforeAll(async () => {
+      admittedSession = await sessionFor(await createUser("acc_admitted", "student"));
       for (const level of ["public", "global", "course"] as const) {
         course[level] = (
           await owner(
@@ -698,8 +700,8 @@ describe("access policy for signed-in accounts", () => {
       await owner(`delete from app_public.materials where id = any($1)`, [Object.values(material)]);
     });
 
-    const seen = (table: string, column: string, wanted: string[]) =>
-      asVisitor(sessions.stranger, async (c) => {
+    const seen = (table: string, column: string, wanted: string[], session = sessions.stranger) =>
+      asVisitor(session, async (c) => {
         const r = await c.query<{ id: string }>(
           `select ${column} as id from app_public.${table} where ${column} = any($1)`,
           [wanted],
@@ -707,21 +709,29 @@ describe("access policy for signed-in accounts", () => {
         return r.rows.map((row) => row.id).sort();
       });
 
-    it("a stranger reads the public course and its module, not the course-level one", async () => {
-      expect(await seen("courses", "id", Object.values(course))).toEqual(
-        [course.public, course.global].sort(),
-      );
-      expect(await seen("modules", "id", Object.values(mod))).toEqual(
-        [mod.public, mod.global].sort(),
-      );
+    it("a stranger reads the public course and its module, not the global or course-level one", async () => {
+      expect(await seen("courses", "id", Object.values(course))).toEqual([course.public]);
+      expect(await seen("modules", "id", Object.values(mod))).toEqual([mod.public]);
     });
 
-    it("a stranger reads public and global materials, and one attached to a readable course", async () => {
+    it("a stranger reads public materials and one attached to a readable course, not global ones", async () => {
       const wanted = Object.values(material);
       expect(await seen("materials", "id", wanted)).toEqual(
-        [material.public, material.global, material.attached].sort(),
+        [material.public, material.attached].sort(),
       );
       expect(await seen("module_materials", "material_id", wanted)).toEqual([material.attached]);
+    });
+
+    it("an admitted account with no family, rate or enrollment reads the global level too", async () => {
+      expect(await seen("courses", "id", Object.values(course), admittedSession)).toEqual(
+        [course.public, course.global].sort(),
+      );
+      expect(await seen("modules", "id", Object.values(mod), admittedSession)).toEqual(
+        [mod.public, mod.global].sort(),
+      );
+      expect(await seen("materials", "id", Object.values(material), admittedSession)).toEqual(
+        [material.public, material.global, material.attached].sort(),
+      );
     });
 
     // A request with no session sets an empty session id, as a visitor with no account does.

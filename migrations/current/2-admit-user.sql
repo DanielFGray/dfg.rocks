@@ -415,6 +415,91 @@ begin
 end;
 $$ language plpgsql volatile security definer set search_path to pg_catalog, pg_temp;
 
+-- The same rule for an answer: a free member who asks about another reader gets false, not null.
+create or replace function app_public.can_read_course(
+  p_course_id uuid,
+  p_reader_id uuid default app_public.current_user_id()
+) returns boolean as $$
+  with
+  -- The learners a reader sees: the reader, and when the reader is a parent, the students in
+  -- every family the parent belongs to. A sibling is not a learner of the reader's enrollment.
+  learners as (
+    select p_reader_id as user_id
+    union
+    select fm2.user_id
+      from app_public.family_memberships fm1
+      join app_public.family_memberships fm2 on fm2.family_id = fm1.family_id
+      join app_public.users u on u.id = fm2.user_id
+     where fm1.user_id = p_reader_id
+       and u.role = 'student'
+       and exists (
+         select 1 from app_public.users r where r.id = p_reader_id and r.role = 'parent'
+       )
+  ),
+  payers as (
+    select p.user_id from app_public.family_payers(p_reader_id) as p(user_id)
+  )
+  select
+    -- A public course is readable by anyone, a visitor with no account included. Its answer
+    -- names no reader, so it is the same whoever asks about whom. ("and" binds tighter than
+    -- "or": everything after this first branch is one branch.)
+    exists (
+      select 1 from app_public.courses c where c.id = p_course_id and c.visibility = 'public'
+    )
+    or
+    -- Another user's access is reported only to staff and to members of a family the reader
+    -- belongs to, so an unrelated account cannot probe it. A visitor with no account has no
+    -- reader id, so nothing below applies to it.
+    (p_reader_id = app_public.current_user_id()
+     or app_public.current_user_role() in ('admin', 'teacher')
+     or p_reader_id in (
+       select fm.user_id
+         from app_public.family_memberships fm
+        where fm.family_id in (select app_public.current_user_member_family_ids())
+     )) is true
+    and (
+      exists (
+        select 1 from app_public.users u
+         where u.id = p_reader_id and u.role in ('admin', 'teacher')
+      )
+      -- The course's own level: global needs an admitted account.
+      or exists (
+        select 1
+          from app_public.courses c
+          join app_public.users u on u.id = p_reader_id
+         where c.id = p_course_id
+           and c.visibility = 'global' and u.role is not null
+      )
+      or exists (
+        select 1
+          from app_public.enrollments e
+         where e.course_id = p_course_id
+           and e.student_id in (select user_id from learners)
+      )
+      or exists (
+        select 1
+          from app_public.recurring_schedules rs
+          join app_public.student_rates sr on sr.id = rs.student_rate_id
+         where rs.active
+           and rs.starts_on <= (now() at time zone rs.timezone)::date
+           and (rs.ends_on is null or rs.ends_on >= (now() at time zone rs.timezone)::date)
+           and sr.student_id in (select user_id from learners)
+      )
+      or exists (
+        select 1
+          from app_public.subscriptions s
+         where s.payer_id in (select user_id from payers)
+           and app_public.subscription_is_live(s.status, s.current_period_end)
+      )
+      or exists (
+        select 1
+          from app_public.lifetime_passes lp
+         where lp.user_id = p_reader_id
+           and lp.revoked_at is null
+      )
+    );
+$$ language sql stable security definer set search_path to pg_catalog, pg_temp;
+
 -- The column, and the accounts that were never admitted -------------------------
 
 -- Runs once, while the column still refuses null: a later run must not clear a role an admin

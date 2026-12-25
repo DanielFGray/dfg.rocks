@@ -52,7 +52,7 @@ describe("free members and admission", () => {
     return r.rows[0]!.id;
   }
 
-  async function invite(familyId: string, userId: string, role: string): Promise<string> {
+  async function invite(familyId: string, userId: string, role: string | null): Promise<string> {
     const r = await db.owner.query<{ id: string }>(
       `insert into app_public.family_invitations (family_id, user_id, invited_role)
        values ($1, $2, $3) returning id`,
@@ -153,6 +153,24 @@ describe("free members and admission", () => {
         { user_id: child, is_owner: false, is_billing_contact: false },
       ]),
     );
+  });
+
+  it("accepting an invitation that names no role admits a student", async () => {
+    const familyId = await family();
+    // A billing contact, which a family needs before a student, and no owner.
+    await db.owner.query(
+      `insert into app_public.family_memberships (family_id, user_id, is_billing_contact)
+       values ($1, $2, true)`,
+      [familyId, await db.createUser("parent")],
+    );
+    const id = await freeMember();
+    const invitation = await invite(familyId, id, null);
+    await db.asVisitor(
+      await db.sessionFor(id),
+      `select app_public.accept_invitation_to_family($1)`,
+      [invitation],
+    );
+    expect(await roleOf(id)).toBe("student");
   });
 
   it("refuses to admit a member of two families as a student", async () => {
