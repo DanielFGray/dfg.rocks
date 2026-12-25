@@ -12,6 +12,7 @@ import {
   AssignmentReview,
   AssignmentTracking,
   Material,
+  StudentAssignments,
   SuccessResponse,
 } from "../schemas.js";
 import { params, PaginationQuery } from "./fields.js";
@@ -49,6 +50,13 @@ export const materialsGroup = HttpApiGroup.make("materials")
   .add(
     HttpApiEndpoint.get("assignments", "/assignments", {
       success: S.Array(AssignedMaterial),
+    }),
+  )
+  .add(
+    // Staff only. Every student, or the one named, so a change can refresh one student.
+    HttpApiEndpoint.get("studentAssignments", "/assignments/students", {
+      query: S.Struct({ student_id: S.optional(S.String) }),
+      success: S.Array(StudentAssignments),
     }),
   )
   .add(

@@ -246,18 +246,10 @@ export const getAssignmentsPageData = createServerFn({ method: "GET" }).handler(
         const materialService = yield* Materials;
 
         if (userCan(session.user, "manageAssignments")) {
-          const peopleSvc = yield* People;
-          const [studentsResult, libraryResult] = yield* Effect.all([
-            peopleSvc.listPeople("student"),
-            materialService.library({
-              limit: 1000,
-              offset: 0,
-            }),
-          ]);
+          const libraryResult = yield* materialService.library({ limit: 1000, offset: 0 });
 
           return {
             kind: "staff" as const,
-            students: normalizeStudents(studentsResult),
             allMaterials: libraryResult.map((m) => ({
               id: m.id,
               title: m.title,
@@ -271,7 +263,6 @@ export const getAssignmentsPageData = createServerFn({ method: "GET" }).handler(
             })),
           } as {
             kind: "staff";
-            students: User[];
             allMaterials: Material[];
           };
         }

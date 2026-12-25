@@ -24,8 +24,8 @@ const visitor = visitorDb<DB>();
  */
 export class People extends Context.Service<People>()("dfg-rocks/people", {
   make: Effect.succeed({
-    /** Every account, or only the accounts in `role`. */
-    listPeople: Effect.fn("listPeople")(function* (role?: UserRole) {
+    /** Every account, or only the accounts in `role`; `personId` narrows to that account. */
+    listPeople: Effect.fn("listPeople")(function* (role?: UserRole, personId?: string) {
       return yield* visitor.all(ProfileRow, (k) => {
         let query = k
           .selectFrom("app_public.users")
@@ -40,6 +40,7 @@ export class People extends Context.Service<People>()("dfg-rocks/people", {
               .as("email"),
           );
         if (role) query = query.where("role", "=", role);
+        if (personId) query = query.where("id", "=", personId);
         return query;
       });
     }),

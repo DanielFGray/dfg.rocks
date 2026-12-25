@@ -5,7 +5,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { runServerEffect } from "../../lib/serverEffect.js";
-import { fetchAuthUser, studentAssignmentsQuery } from "../../lib/queries.js";
+import { fetchAuthUser, myAssignmentsQuery } from "../../lib/queries.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
 import { Sessions } from "../../../server/services/sessions.js";
 import { Files } from "../../../server/services/files.js";
@@ -61,7 +61,7 @@ export const Route = createFileRoute("/_authed/assignments/$materialId")({
   loader: async ({ params, context }) => {
     const auth = await fetchAuthUser(context.queryClient);
     const assignments = await context.queryClient.ensureQueryData(
-      studentAssignmentsQuery(auth.activeStudentId ?? undefined),
+      myAssignmentsQuery(auth.activeStudentId ?? undefined),
     );
     const material = assignments.find((entry) => entry.id === params.materialId);
     const scoreQuery = material && staticScoreQuery(material);
@@ -78,7 +78,7 @@ function AssignmentDetailPage() {
   const { materialId } = Route.useParams();
   const { activeStudentId } = useAuth();
   const { data: assignments } = useSuspenseQuery(
-    studentAssignmentsQuery(activeStudentId ?? undefined),
+    myAssignmentsQuery(activeStudentId ?? undefined),
   );
   const material = assignments.find((entry) => entry.id === materialId) ?? null;
 

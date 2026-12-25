@@ -124,6 +124,31 @@ export const personDetailQuery = (id: string) =>
     queryFn: () => Effect.runPromise(api.peopleStaff.person({ params: { id } })),
   });
 
+/**
+ * Every student with their assignments, for the staff assignments page. It sits under
+ * ["admin", "people"], so a change on a person's page marks it stale, and outside
+ * ["assignments"], so a realtime event does not reload every student.
+ */
+export const studentAssignmentsQuery = queryOptions({
+  queryKey: ["admin", "people", "assignments"],
+  queryFn: () => Effect.runPromise(api.materials.studentAssignments({ query: {} })),
+});
+
+/** Reads one student again and puts them in place of their entry in the list above. */
+export async function refreshStudentAssignments(queryClient: QueryClient, studentId: string) {
+  const [fresh] = await Effect.runPromise(
+    api.materials.studentAssignments({ query: { student_id: studentId } }),
+  );
+  await queryClient.cancelQueries({ queryKey: studentAssignmentsQuery.queryKey });
+  queryClient.setQueryData(studentAssignmentsQuery.queryKey, (students) =>
+    students?.flatMap((student) =>
+      student.id === studentId ? (fresh ? [fresh] : []) : [student],
+    ),
+  );
+  // That student's own page reads the same assignments.
+  await queryClient.invalidateQueries({ queryKey: personDetailQuery(studentId).queryKey });
+}
+
 // ---- Shared / student queries ----
 
 export const libraryQuery = queryOptions({
@@ -145,7 +170,7 @@ export function assignmentsPageQuery(studentId?: string) {
   });
 }
 
-export function studentAssignmentsQuery(studentId?: string) {
+export function myAssignmentsQuery(studentId?: string) {
   return queryOptions({
     queryKey: ["assignments", studentId, "list"],
     queryFn: () => getStudentAssignments(),
