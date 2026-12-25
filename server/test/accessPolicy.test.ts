@@ -283,6 +283,7 @@ describe("access policy for signed-in accounts", () => {
       "app_public.bill_completed_lesson(uuid)",
       "app_public.book_hold_with_credit(uuid)",
       "app_public.booked_times(timestamp with time zone,timestamp with time zone)",
+      "app_public.booking_rates(uuid)",
       "app_public.booking_slot_is_free(timestamp with time zone,integer,uuid)",
       "app_public.can_book_for_family_student(uuid)",
       "app_public.can_edit_home_address(uuid)",

@@ -1,11 +1,10 @@
 import { Context, Effect, Layer } from "effect";
-import { Denied } from "../../shared/api/errors.js";
 import { GoogleIdentity } from "./googleIdentity.js";
 
 /**
- * Stands in for Google sign-in in E2E runs, which start with NODE_ENV=test. The "Google" page is
- * the app's own callback, so the browser comes straight back, signed in as the account the test
- * named with `signInAs`.
+ * Stands in for Google sign-in under NODE_ENV=test once a test names an account with `signInAs`:
+ * the "Google" page is then the app's own callback, so the browser comes straight back signed in
+ * as that account. With no account named, sign-in is Google's own.
  */
 export class GoogleIdentityFake extends Context.Service<GoogleIdentityFake>()(
   "dfg-rocks/googleIdentityFake",
@@ -30,20 +29,28 @@ export class GoogleIdentityFake extends Context.Service<GoogleIdentityFake>()(
   /** GoogleIdentity over the fake, which stays in the context for the testing API. */
   static readonly layerIdentity = Layer.effect(
     GoogleIdentity,
-    Effect.map(this, (fake) => ({
-      authorizationUrl: (rootUrl: string, state: string) =>
-        Effect.succeed(new URL(`/api/oauth/google/callback?code=fake&state=${state}`, rootUrl)),
-      signIn: () =>
-        Effect.gen(function* () {
-          const account = yield* fake.current;
-          if (account === null) {
-            return yield* new Denied({ message: "No fake Google account is signed in" });
-          }
-          return {
-            userInfo: { ...account, sub: `fake-${account.email}`, email_verified: true },
-            tokens: {},
-          };
-        }),
-    })),
+    Effect.gen(function* () {
+      const fake = yield* GoogleIdentityFake;
+      const google = yield* GoogleIdentity.make;
+      return {
+        authorizationUrl: (rootUrl: string, state: string, codeVerifier: string) =>
+          Effect.flatMap(fake.current, (account) =>
+            account === null
+              ? google.authorizationUrl(rootUrl, state, codeVerifier)
+              : Effect.succeed(
+                  new URL(`/api/oauth/google/callback?code=fake&state=${state}`, rootUrl),
+                ),
+          ),
+        signIn: (rootUrl: string, code: string, codeVerifier: string) =>
+          Effect.flatMap(fake.current, (account) =>
+            account === null
+              ? google.signIn(rootUrl, code, codeVerifier)
+              : Effect.succeed({
+                  userInfo: { ...account, sub: `fake-${account.email}`, email_verified: true },
+                  tokens: {},
+                }),
+          ),
+      };
+    }),
   ).pipe(Layer.provideMerge(this.layer));
 }
