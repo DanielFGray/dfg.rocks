@@ -695,6 +695,29 @@ describe("DFG Portal API", () => {
   );
 
   it.effect(
+    "materials: an upload whose row cannot be saved leaves the stored file",
+    Effect.fnUntraced(function* () {
+      // The key is the content hash, so another material may already use the object.
+      const bytes = Buffer.from(`%PDF-1.4\n% failed insert ${Date.now()}\n`);
+      const formData = new FormData();
+      formData.append("file", new File([bytes], "orphan.pdf", { type: "application/pdf" }));
+      // Postgres refuses a NUL byte in text, so the insert fails after the file is stored.
+      formData.append("title", "Refused\0Title");
+      formData.append("visibility", "global");
+      const upload = yield* reqEffect("POST", "/api/admin/materials/upload", {
+        body: formData,
+        cookie: adminCookie,
+      });
+      expect(upload.status).not.toBe(200);
+      expect(
+        yield* Storage.use((storage) =>
+          storage.exists(storage.materialLocation(Storage.hashBytes(bytes))),
+        ).pipe(Effect.provide(Storage.layer.pipe(Layer.provide(NodeFileSystem.layer)))),
+      ).toBe(true);
+    }),
+  );
+
+  it.effect(
     "materials: download of a material the reader cannot read answers 404",
     Effect.fnUntraced(function* () {
       const formData = new FormData();

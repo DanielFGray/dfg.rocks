@@ -104,8 +104,11 @@ const findMaterialByContentHashEffect = Effect.fnUntraced(function* (contentHash
  *
  * Visitor query methods (`findByContentHash`, `insertUploadedMaterial`, `locate`,
  * `locateForDownload`) must run inside `withAuthContext`. Storage methods
- * (`ensureStoredBlob`, `putBytes`, `cleanupObject`, `openDownload`) perform object
- * storage I/O and must run outside the visitor transaction.
+ * (`ensureStoredBlob`, `putBytes`, `openDownload`) perform object storage I/O and must
+ * run outside the visitor transaction.
+ *
+ * An upload whose insert fails leaves its object in storage: the key is the content
+ * hash, so a committed material may use the same object.
  */
 export class Files extends Context.Service<Files>()("dfg-rocks/files", {
   make: Effect.gen(function* () {
@@ -182,12 +185,6 @@ export class Files extends Context.Service<Files>()("dfg-rocks/files", {
         bytes: Uint8Array,
       ) {
         yield* storage.put(location, bytes);
-      }),
-
-      cleanupObject: Effect.fn("Files.cleanupObject")(function* (location: StorageLocation) {
-        yield* storage
-          .delete(location)
-          .pipe(Effect.catchCause((cause) => Effect.logWarning("Failed to delete orphaned upload", cause)));
       }),
 
       insertUploadedMaterial: Effect.fn("Files.insertUploadedMaterial")(function* (input: {

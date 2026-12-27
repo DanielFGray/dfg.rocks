@@ -299,10 +299,7 @@ export const MaterialsAdminApiGroupLive = HttpApiBuilder.group(
                   notationTracks: prepared.notationTracks,
                   uploadedBy: auth.user.id,
                 })
-                .pipe(
-                  withAuthContext(auth.session.id),
-                  Effect.onError(() => fileService.cleanupObject(prepared.location)),
-                );
+                .pipe(withAuthContext(auth.session.id));
               if (outcome._tag === "Created") {
                 return outcome.material;
               }
