@@ -6,12 +6,11 @@
       "name": "dfg-rocks",
       "dependencies": {
         "@coderline/alphatab": "1.9.0",
-        "@danielfgray/stompbox": "github:DanielFGray/effect-stompbox#v0.6.3",
+        "@danielfgray/stompbox": "github:DanielFGray/effect-stompbox#v0.7.1",
         "@effect/platform-bun": "4.2.0",
         "@effect/platform-node": "4.2.0",
         "@effect/sql-pg": "4.2.0",
         "@internationalized/date": "^3.12.4",
-        "@playwright/test": "^1.65.1",
         "@tailwindcss/typography": "^0.5.20",
         "@tanstack/react-form": "^1.33.5",
         "@tanstack/react-query": "^5.107.1",
@@ -42,14 +41,13 @@
         "tailwind-variants": "^4.0.2",
         "tailwindcss": "^4.3.5",
         "tw-animate-css": "^1.4.0",
-        "typescript": "^7.0.2",
-        "vitest": "^5.1.0",
         "web-push": "4.0.0",
       },
       "devDependencies": {
         "@effect/language-service": "^0.87.5",
         "@effect/tsgo": "0.69.0",
         "@effect/vitest": "4.2.0",
+        "@playwright/test": "^1.65.1",
         "@tailwindcss/vite": "^4.3.5",
         "@types/bun": "1.5.0",
         "@types/html-to-text": "^9.0.4",
@@ -69,7 +67,9 @@
         "npm-run-all": "^4.1.5",
         "oxfmt": "^0.79.0",
         "oxlint": "^1.94.0",
+        "typescript": "^7.0.2",
         "vite": "^8.3.8",
+        "vitest": "^5.1.0",
       },
     },
   },
@@ -115,7 +115,7 @@
 
     "@colordx/core": ["@colordx/core@5.8.0", "", {}, "sha512-cG0QJAO6VkaRUlIb0zOzX9gfJgs1pjoOL9gZ/PK1kfvBs0GCkADu5oQh6gPxXgQnZ3gV575h+lQRC0NlMDTclA=="],
 
-    "@danielfgray/stompbox": ["@danielfgray/stompbox@github:DanielFGray/effect-stompbox#84102c1", { "peerDependencies": { "@effect/platform-bun": "^4.2.0", "@effect/sql-pg": "^4.2.0", "effect": "^4.2.0", "graphile-worker": "^0.18.0", "html-to-text": "^10.0.1", "kysely": "^0.29.4", "lodash.template": "^4.18.1", "mjml": "^5.4.1", "nodemailer": "^10.5.0" }, "optionalPeers": ["@effect/platform-bun", "@effect/sql-pg", "graphile-worker", "html-to-text", "kysely", "lodash.template", "mjml", "nodemailer"] }, "DanielFGray-effect-stompbox-84102c1", "sha512-j7G7F7lYolG6aNMcdkDhdgjEbBN0RgSJ1oNcwjfbrW13gr1TLqWpBVhwDwF2S6EdgrAoheGWgIGHMsnGiZfQFA=="],
+    "@danielfgray/stompbox": ["@danielfgray/stompbox@github:DanielFGray/effect-stompbox#0f4f3cd", { "peerDependencies": { "@effect/platform-bun": "^4.2.0", "@effect/sql-pg": "^4.2.0", "effect": "^4.2.0", "graphile-worker": "^0.18.0", "html-to-text": "^10.0.1", "isbot": "^5.2.4", "kysely": "^0.29.4", "lodash.template": "^4.18.1", "mjml": "^5.4.1", "nodemailer": "^10.5.0" }, "optionalPeers": ["@effect/platform-bun", "@effect/sql-pg", "graphile-worker", "html-to-text", "isbot", "kysely", "lodash.template", "mjml", "nodemailer"] }, "DanielFGray-effect-stompbox-0f4f3cd", "sha512-BJHrl52zfBHqZi0irLnoq5bAKBDC/NLDBJKrSQpaEKQdpJpjbS7EXW3JP+iSVZOwsvLj0z4sY3LbQCwukUXp/Q=="],
 
     "@effect/language-service": ["@effect/language-service@0.87.5", "", { "bin": { "effect-language-service": "cli.js" } }, "sha512-np/zJgk71/PyHxtoqyUKLYcpQhoRBI+L6+1Z0ILk35JSQ/lvXzwlwOwddYZLDkeC4bdF2ukKekqKlla/F88R5w=="],
 

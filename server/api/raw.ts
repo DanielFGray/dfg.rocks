@@ -27,15 +27,3 @@ export function expireSessionCookie(response: HttpServerResponse.HttpServerRespo
     HttpServerResponse.expireCookie(response, "session", options),
   ).pipe(Effect.orDie);
 }
-
-export function normalizeToResponse(value: unknown): HttpServerResponse.HttpServerResponse {
-  if (value instanceof Response) {
-    return HttpServerResponse.fromWeb(value);
-  }
-  if (HttpServerResponse.isHttpServerResponse(value)) {
-    return value;
-  }
-  return value === undefined
-    ? HttpServerResponse.empty({ status: 204 })
-    : HttpServerResponse.jsonUnsafe(value);
-}
