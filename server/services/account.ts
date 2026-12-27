@@ -156,10 +156,12 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
                 "fm_student.family_id",
                 "fm_parent.family_id",
               )
+              .innerJoin("app_public.users as u", "u.id", "fm_student.user_id")
               .select("fm_student.user_id")
               .where("fm_parent.user_id", "=", userId)
               .where("fm_student.user_id", "=", studentId)
-              .where("fm_student.user_id", "<>", userId),
+              .where("fm_student.user_id", "<>", userId)
+              .where("u.role", "=", "student" as const),
         );
 
         if (Option.isNone(familyMembership)) {
