@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 let sharedEventSource: EventSource | null = null;
 let sharedConnected = false;
 
-export function useRealtimeSync(enabled = true) {
+export function useRealtimeSync(enabled = true, activeStudentId?: string | null) {
   const queryClient = useQueryClient();
   const router = useRouter();
 
@@ -51,5 +51,5 @@ export function useRealtimeSync(enabled = true) {
         sharedConnected = false;
       }
     };
-  }, [enabled, queryClient, router]);
+  }, [enabled, activeStudentId, queryClient, router]);
 }
