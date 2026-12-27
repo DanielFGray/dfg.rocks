@@ -31,10 +31,10 @@ export const Route = createFileRoute("/_authed")({
 });
 
 function AuthedLayout() {
-  const { user } = useAuth();
+  const { user, activeStudentId } = useAuth();
   const { pathname } = useLocation();
   const signedIn = Boolean(user);
-  useRealtimeSync(signedIn);
+  useRealtimeSync(signedIn, activeStudentId);
   // Tells the server whether this tab has focus. It depends on a boolean, not on `user`: each
   // refetch makes a new user object, which would restart the reports under a new tab id.
   useEffect(() => (signedIn ? reportTabFocus() : undefined), [signedIn]);

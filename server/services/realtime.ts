@@ -142,11 +142,10 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
         StudentIdColumns,
         (k) =>
           k
-            .selectFrom("app_public.module_materials as mm")
-            .innerJoin("app_public.modules as m", "m.id", "mm.module_id")
+            .selectFrom("app_public.modules as m")
             .innerJoin("app_public.enrollments as e", "e.course_id", "m.course_id")
             .select("e.student_id")
-            .where("mm.module_id", "=", moduleId),
+            .where("m.id", "=", moduleId),
       );
 
       return yield* expandUserIds(
