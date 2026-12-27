@@ -49,7 +49,7 @@ function toStorageLocation(
   };
 }
 
-function toMaterialResponse(material: MaterialRecord): MaterialRecord {
+export function toMaterialResponse(material: MaterialRecord): MaterialRecord {
   return {
     id: material.id,
     title: material.title,
@@ -60,6 +60,21 @@ function toMaterialResponse(material: MaterialRecord): MaterialRecord {
     notation_tracks: material.notation_tracks,
   };
 }
+
+export type PreparedUpload = {
+  filename: string;
+  mimeType: string;
+  bytes: Uint8Array;
+  contentHash: string;
+  notationTracks: unknown;
+  location: StorageLocation;
+};
+
+export type LocatedDownload = {
+  location: StorageLocation;
+  filename: string;
+  mimeType: string;
+};
 
 const findMaterialByContentHashEffect = Effect.fnUntraced(function* (contentHash: string) {
   return Option.getOrUndefined(
@@ -86,11 +101,16 @@ const findMaterialByContentHashEffect = Effect.fnUntraced(function* (contentHash
 
 /**
  * File upload / download service.
+ *
+ * Visitor query methods (`findByContentHash`, `insertUploadedMaterial`, `locate`,
+ * `locateForDownload`) must run inside `withAuthContext`. Storage methods
+ * (`ensureStoredBlob`, `putBytes`, `cleanupObject`, `openDownload`) perform object
+ * storage I/O and must run outside the visitor transaction.
  */
 export class Files extends Context.Service<Files>()("dfg-rocks/files", {
   make: Effect.gen(function* () {
     const storage = yield* Storage;
-    const ensureStoredBlobEffect = Effect.fnUntraced(function* (
+    const ensureStoredBlob = Effect.fn("Files.ensureStoredBlob")(function* (
       material: StoredMaterialRecord,
       bytes: Uint8Array,
     ) {
@@ -102,12 +122,9 @@ export class Files extends Context.Service<Files>()("dfg-rocks/files", {
     });
     const fileSystem = yield* FileSystem.FileSystem;
     return {
-      upload: Effect.fn("fileUpload")(function* (
+      prepareUpload: Effect.fn("Files.prepareUpload")(function* (
         file: File | Multipart.PersistedFile,
-        title: string,
-        visibility: ContentVisibility,
-        uploadedBy: string,
-      ) {
+      ): Effect.fn.Return<PreparedUpload, Denied | PayloadTooLarge> {
         let fileSize: number;
         let mimeType: string;
         let bytes: Uint8Array;
@@ -143,13 +160,47 @@ export class Files extends Context.Service<Files>()("dfg-rocks/files", {
         }
         const contentHash = Storage.hashBytes(bytes);
         const notationTracks = yield* extractNotationTracksFromBytes(bytes, file.name);
-        const existingMaterial = yield* findMaterialByContentHashEffect(contentHash);
-        if (existingMaterial) {
-          yield* ensureStoredBlobEffect(existingMaterial, bytes);
-          return yield* Effect.succeed(toMaterialResponse(existingMaterial));
-        }
         const location = storage.materialLocation(contentHash);
+        return {
+          filename: file.name,
+          mimeType,
+          bytes,
+          contentHash,
+          notationTracks,
+          location,
+        };
+      }),
+
+      findByContentHash: Effect.fn("Files.findByContentHash")(function* (contentHash: string) {
+        return yield* findMaterialByContentHashEffect(contentHash);
+      }),
+
+      ensureStoredBlob,
+
+      putBytes: Effect.fn("Files.putBytes")(function* (
+        location: StorageLocation,
+        bytes: Uint8Array,
+      ) {
         yield* storage.put(location, bytes);
+      }),
+
+      cleanupObject: Effect.fn("Files.cleanupObject")(function* (location: StorageLocation) {
+        yield* storage
+          .delete(location)
+          .pipe(Effect.catchCause((cause) => Effect.logWarning("Failed to delete orphaned upload", cause)));
+      }),
+
+      insertUploadedMaterial: Effect.fn("Files.insertUploadedMaterial")(function* (input: {
+        title: string;
+        filename: string;
+        location: StorageLocation;
+        contentHash: string;
+        mimeType: string;
+        bytes: Uint8Array;
+        visibility: ContentVisibility;
+        notationTracks: unknown;
+        uploadedBy: string;
+      }) {
         // A concurrent upload of the same bytes may commit first. `on conflict do nothing` answers
         // that as no row instead of an error, so this transaction stays usable for the lookup below.
         const inserted = yield* visitor.maybe(
@@ -158,17 +209,19 @@ export class Files extends Context.Service<Files>()("dfg-rocks/files", {
             k
               .insertInto("app_public.materials")
               .values({
-                title,
-                original_filename: file.name,
-                storage_backend: location.storageBackend,
-                storage_key: location.storageKey,
-                content_hash: contentHash,
-                mime_type: mimeType,
-                file_size: bytes.byteLength,
-                visibility,
+                title: input.title,
+                original_filename: input.filename,
+                storage_backend: input.location.storageBackend,
+                storage_key: input.location.storageKey,
+                content_hash: input.contentHash,
+                mime_type: input.mimeType,
+                file_size: input.bytes.byteLength,
+                visibility: input.visibility,
                 notation_tracks:
-                  notationTracks === null ? null : sql`${JSON.stringify(notationTracks)}::jsonb`,
-                uploaded_by: uploadedBy,
+                  input.notationTracks === null
+                    ? null
+                    : sql`${JSON.stringify(input.notationTracks)}::jsonb`,
+                uploaded_by: input.uploadedBy,
               })
               // The index is partial (`where content_hash is not null`), so the conflict target names that predicate too.
               .onConflict((oc) =>
@@ -184,16 +237,17 @@ export class Files extends Context.Service<Files>()("dfg-rocks/files", {
                 "notation_tracks",
               ]),
         );
-        if (Option.isSome(inserted)) return inserted.value;
-        const concurrent = yield* findMaterialByContentHashEffect(contentHash);
+        if (Option.isSome(inserted)) {
+          return { _tag: "Created" as const, material: inserted.value };
+        }
+        const concurrent = yield* findMaterialByContentHashEffect(input.contentHash);
         if (!concurrent) {
           return yield* new Conflict({
             message: "An identical file was uploaded at the same moment. Try again.",
             reason: "already_exists",
           });
         }
-        yield* ensureStoredBlobEffect(concurrent, bytes);
-        return toMaterialResponse(concurrent);
+        return { _tag: "Existing" as const, material: concurrent };
       }),
 
       // RLS on app_public.materials is the access check: a material the reader cannot read
@@ -220,7 +274,11 @@ export class Files extends Context.Service<Files>()("dfg-rocks/files", {
         );
       }),
 
-      download: Effect.fnUntraced(function* (materialId: string) {
+      /**
+       * Metadata and storage location for downloading a material, for a visitor who may
+       * read it. Run as the visitor, then call `openDownload` outside the transaction.
+       */
+      locateForDownload: Effect.fn("Files.locateForDownload")(function* (materialId: string) {
         const material = yield* visitor.maybe(
           DownloadMaterialColumns,
           (k) =>
@@ -240,16 +298,23 @@ export class Files extends Context.Service<Files>()("dfg-rocks/files", {
           material,
           () => new NotFound({ message: "Material not found" }),
         );
-        const location = toStorageLocation(found);
-        const exists = yield* storage.exists(location);
+        return {
+          location: toStorageLocation(found),
+          filename: found.original_filename,
+          mimeType: found.mime_type,
+        } satisfies LocatedDownload;
+      }),
+
+      openDownload: Effect.fn("Files.openDownload")(function* (found: LocatedDownload) {
+        const exists = yield* storage.exists(found.location);
         if (!exists) {
           return yield* Effect.die(new Error("Material blob missing from storage"));
         }
-        const stream = yield* storage.open(location);
+        const stream = yield* storage.open(found.location);
         return {
           stream,
-          filename: found.original_filename,
-          mimeType: found.mime_type,
+          filename: found.filename,
+          mimeType: found.mimeType,
         };
       }),
     };
