@@ -874,6 +874,18 @@ describe("DFG Portal API", () => {
       );
 
       const parentCookie = yield* loginAs("trackparent");
+      // Sharing a family is not enough: only a student can be acted for.
+      const coparent = yield* createUser("trackcoparent", "parent");
+      yield* sql(
+        `insert into app_public.family_memberships (family_id, user_id, is_owner, is_billing_contact)
+         values ($1, $2, false, false)`,
+        [family.rows[0].id, coparent],
+      );
+      const actForParent = yield* reqEffect("POST", "/api/switch-active-student", {
+        body: { student_id: coparent },
+        cookie: parentCookie,
+      });
+      expect(actForParent.status).toBe(403);
       const trackingFor = (child: string) =>
         Effect.gen(function* () {
           const sw = yield* reqEffect("POST", "/api/switch-active-student", {
