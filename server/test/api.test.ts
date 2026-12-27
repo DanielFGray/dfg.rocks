@@ -2378,7 +2378,7 @@ describe("DFG Portal API", () => {
         ).pipe(Effect.timeout("10 seconds"));
         expect(message).toStrictEqual(
           Option.some(
-            `data: ${JSON.stringify({ event: "insert", subject: studentId, queryKeys: [["messages"]] })}\n\n`,
+            `data: ${JSON.stringify({ event: "insert", subject: studentId, queryKeys: [["messages"], ["dashboard"]] })}\n\n`,
           ),
         );
       }),
