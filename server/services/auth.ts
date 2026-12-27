@@ -296,7 +296,10 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
               .selectFrom("app_public.user_emails")
               .select("id")
               .where("user_id", "=", userId)
-              .where("is_verified", "=", false),
+              .where("is_verified", "=", false)
+              .orderBy("is_primary", "desc")
+              .orderBy("created_at", "asc")
+              .limit(1),
         );
 
         if (Option.isSome(email)) {
