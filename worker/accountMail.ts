@@ -1,3 +1,4 @@
+import { sql } from "kysely";
 import { Array as Arr, Config, Context, Effect, Layer, Match, Option, Schema } from "effect";
 import { OwnerPool } from "../server/pools.js";
 import { runnerOn } from "@danielfgray/stompbox/db";
@@ -100,29 +101,52 @@ export class AccountMail extends Context.Service<AccountMail>()("dfg-rocks/accou
       sendVerification: Effect.fn("AccountMail.sendVerification")(function* (
         event: typeof SendVerification.Type,
       ) {
-        const found = yield* owner.maybe(EmailVerificationRow, (k) =>
+        // Matches v_token_min_duration_between_emails (3 minutes) in the password-reset SQL function.
+        const claimed = yield* owner.maybe(EmailVerificationRow, (k) =>
           k
-            .selectFrom("app_public.user_emails as email")
-            .innerJoin(
-              "app_private.user_email_secrets as secret",
-              "secret.user_email_id",
-              "email.id",
-            )
-            .select(["email.email", "secret.verification_token"])
+            .updateTable("app_private.user_email_secrets as secret")
+            .from("app_public.user_emails as email")
+            .set({ verification_email_sent_at: sql`now()` })
+            .whereRef("secret.user_email_id", "=", "email.id")
             .where("email.id", "=", event.id)
-            .where("email.is_verified", "=", false),
+            .where("email.is_verified", "=", false)
+            .where("secret.verification_token", "is not", null)
+            .where((eb) =>
+              eb.or([
+                eb("secret.verification_email_sent_at", "is", null),
+                eb("secret.verification_email_sent_at", "<=", sql<Date>`now() - interval '3 minutes'`),
+              ]),
+            )
+            .returning(["email.email", "secret.verification_token"]),
         );
-        if (Option.isNone(found) || !found.value.verification_token)
-          return yield* Effect.logWarning("Unverified address or token no longer exists");
-        const token = found.value.verification_token;
+        if (Option.isNone(claimed) || !claimed.value.verification_token)
+          return yield* Effect.logWarning(
+            "Unverified address or token no longer exists, or verification email was sent recently",
+          );
+        const token = claimed.value.verification_token;
         yield* queue({
-          options: { to: found.value.email, subject: "Verify your email address" },
+          options: { to: claimed.value.email, subject: "Verify your email address" },
           template: "verify_email.mjml",
           variables: {
             token,
             verifyLink: `${yield* rootUrl}/verify-email?token=${encodeURIComponent(token)}`,
           },
-        });
+        }).pipe(
+          Effect.onError(() =>
+            owner
+              .exec((k) =>
+                k
+                  .updateTable("app_private.user_email_secrets")
+                  .set({ verification_email_sent_at: null })
+                  .where("user_email_id", "=", event.id),
+              )
+              .pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logWarning("Failed to clear verification_email_sent_at after queue error", cause),
+                ),
+              ),
+          ),
+        );
       }),
     };
   }),

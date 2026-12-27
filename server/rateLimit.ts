@@ -36,6 +36,11 @@ const rules = {
   // A notice email's unsubscribe link tests a token. It only turns notices off, so an outage of
   // the store lets it through.
   unsubscribe: { limit: 10, window: "1 minute", whenStoreDown: "allow" },
+  // Verification resends send email, so an outage of the store must not open the gate.
+  "resend-verification": { limit: 5, window: "1 hour", whenStoreDown: "deny" },
+  // Token checks allow through when the store is down so an outage does not lock users out.
+  "verify-magic-link": { limit: 10, window: "1 minute", whenStoreDown: "allow" },
+  "verify-email": { limit: 10, window: "1 minute", whenStoreDown: "allow" },
 } satisfies Record<string, Rule>;
 
 export type RateLimitRule = keyof typeof rules;

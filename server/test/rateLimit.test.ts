@@ -71,6 +71,37 @@ describe("rateLimit", () => {
         expect(exceeded).toStrictEqual(Exit.fail(RateLimitError.new()));
       }),
     );
+
+    it.effect("limits verification email resends to five per hour per address", () =>
+      Effect.gen(function* () {
+        for (let request = 0; request < 5; request++) {
+          yield* checkRateLimit("resend-verification", headers);
+        }
+
+        const exceeded = yield* Effect.exit(checkRateLimit("resend-verification", headers));
+        expect(exceeded).toStrictEqual(Exit.fail(RateLimitError.new()));
+
+        yield* TestClock.adjust("1 hour");
+
+        yield* checkRateLimit("resend-verification", headers);
+      }),
+    );
+
+    it.effect("limits verify-magic-link and verify-email to ten per minute per address", () =>
+      Effect.gen(function* () {
+        for (let request = 0; request < 10; request++) {
+          yield* checkRateLimit("verify-magic-link", headers);
+          yield* checkRateLimit("verify-email", headers);
+        }
+
+        expect(yield* Effect.exit(checkRateLimit("verify-magic-link", headers))).toStrictEqual(
+          Exit.fail(RateLimitError.new()),
+        );
+        expect(yield* Effect.exit(checkRateLimit("verify-email", headers))).toStrictEqual(
+          Exit.fail(RateLimitError.new()),
+        );
+      }),
+    );
   });
 
   // Valkey refuses a command, or the client queues commands while it reconnects and never answers.
@@ -94,6 +125,27 @@ describe("rateLimit", () => {
           yield* TestClock.adjust(storeTimeout);
 
           expect(yield* Fiber.await(fiber)).toStrictEqual(Exit.fail(RateLimitError.new()));
+
+          const resendFiber = yield* Effect.forkChild(
+            checkRateLimit("resend-verification", headers),
+          );
+          yield* TestClock.adjust(storeTimeout);
+
+          expect(yield* Fiber.await(resendFiber)).toStrictEqual(Exit.fail(RateLimitError.new()));
+        }),
+      );
+
+      it.effect("allows token verification rules when the store is down", () =>
+        Effect.gen(function* () {
+          const magicFiber = yield* Effect.forkChild(
+            checkRateLimit("verify-magic-link", headers),
+          );
+          yield* TestClock.adjust(storeTimeout);
+          expect(yield* Fiber.await(magicFiber)).toStrictEqual(Exit.void);
+
+          const emailFiber = yield* Effect.forkChild(checkRateLimit("verify-email", headers));
+          yield* TestClock.adjust(storeTimeout);
+          expect(yield* Fiber.await(emailFiber)).toStrictEqual(Exit.void);
         }),
       );
     });
