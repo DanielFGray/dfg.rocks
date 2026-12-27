@@ -114,7 +114,11 @@ export class AccountMail extends Context.Service<AccountMail>()("dfg-rocks/accou
             .where((eb) =>
               eb.or([
                 eb("secret.verification_email_sent_at", "is", null),
-                eb("secret.verification_email_sent_at", "<=", sql<Date>`now() - interval '3 minutes'`),
+                eb(
+                  "secret.verification_email_sent_at",
+                  "<=",
+                  sql<Date>`now() - interval '3 minutes'`,
+                ),
               ]),
             )
             .returning(["email.email", "secret.verification_token"]),
@@ -142,7 +146,10 @@ export class AccountMail extends Context.Service<AccountMail>()("dfg-rocks/accou
               )
               .pipe(
                 Effect.catchCause((cause) =>
-                  Effect.logWarning("Failed to clear verification_email_sent_at after queue error", cause),
+                  Effect.logWarning(
+                    "Failed to clear verification_email_sent_at after queue error",
+                    cause,
+                  ),
                 ),
               ),
           ),

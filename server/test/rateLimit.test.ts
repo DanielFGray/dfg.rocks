@@ -137,9 +137,7 @@ describe("rateLimit", () => {
 
       it.effect("allows token verification rules when the store is down", () =>
         Effect.gen(function* () {
-          const magicFiber = yield* Effect.forkChild(
-            checkRateLimit("verify-magic-link", headers),
-          );
+          const magicFiber = yield* Effect.forkChild(checkRateLimit("verify-magic-link", headers));
           yield* TestClock.adjust(storeTimeout);
           expect(yield* Fiber.await(magicFiber)).toStrictEqual(Exit.void);
 
