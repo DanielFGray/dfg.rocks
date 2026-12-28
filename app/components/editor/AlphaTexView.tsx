@@ -5,33 +5,24 @@ const AlphaTabPlayer = lazy(() =>
   import("../alphatab/AlphaTabPlayer.js").then((m) => ({ default: m.AlphaTabPlayer })),
 );
 
-/** The score player; in an editable editor, the alphaTex source beneath it for editing. */
+// The editor carries alphaTab and the tab editor, so a reader's page loads only the player.
+const AlphaTexEditor = lazy(() => import("./AlphaTexEditor.js"));
+
+/** The score player; in an editable editor, the tab editor (or, for a part that is not tab, the alphaTex source). */
 export function AlphaTexView({ node, editor, updateAttributes }: NodeViewProps) {
   const tex = String(node.attrs.tex ?? "");
 
   return (
     <NodeViewWrapper className="my-4" data-testid="alpha-tex-node">
-      <Suspense
-        fallback={
-          <div className="p-6 text-center text-sm text-muted">Loading...</div>
-        }
-      >
-        {tex.trim() ? (
+      <Suspense fallback={<div className="p-6 text-center text-sm text-muted">Loading...</div>}>
+        {editor.isEditable ? (
+          <AlphaTexEditor tex={tex} onChange={(next) => updateAttributes({ tex: next })} />
+        ) : tex.trim() ? (
           <AlphaTabPlayer source={{ tex }} />
         ) : (
           <p className="text-sm text-muted">Write the score below.</p>
         )}
       </Suspense>
-      {editor.isEditable ? (
-        <textarea
-          aria-label="alphaTex source"
-          value={tex}
-          onChange={(event) => updateAttributes({ tex: event.target.value })}
-          rows={8}
-          spellCheck={false}
-          className="mt-2 w-full rounded-sm border border-overlay/10 bg-card p-2 font-mono text-xs"
-        />
-      ) : null}
     </NodeViewWrapper>
   );
 }
