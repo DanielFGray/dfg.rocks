@@ -30,6 +30,21 @@ export const AlphaTexNode = Node.create({
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(AlphaTexView);
+    return ReactNodeViewRenderer(AlphaTexView, {
+      // The tab editor works from the keyboard and takes clicks on the score, so the module editor must not
+      // read those as moving its own selection or deleting the block. tiptap's own rule, which this replaces,
+      // leaves only form fields and buttons alone.
+      stopEvent: ({ event }) => {
+        const target = event.target;
+        if (!(target instanceof HTMLElement)) return false;
+        return (
+          target.closest("[data-alpha-tex-editing]") !== null ||
+          FORM_TAGS.has(target.tagName) ||
+          target.isContentEditable
+        );
+      },
+    });
   },
 });
+
+const FORM_TAGS = new Set(["INPUT", "BUTTON", "SELECT", "TEXTAREA"]);
