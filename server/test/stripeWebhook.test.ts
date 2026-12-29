@@ -559,11 +559,12 @@ describe("Stripe webhook", () => {
 
 describe("Stripe webhook: booking deposits", () => {
   let studentId = "";
-  // Each test books its own hour, a year out, so no two tests' holds or lessons overlap.
+  // Each test books its own hour, so no two holds or lessons overlap. The files share one database:
+  // each books 1 January of its own year, and api.test.ts books the next two weeks.
   let nextHour = 0;
   const slotStart = () => {
     nextHour += 1;
-    return new Date(Date.UTC(new Date().getUTCFullYear() + 1, 0, 1, nextHour));
+    return new Date(Date.UTC(new Date().getUTCFullYear() + 5, 0, 1, nextHour));
   };
 
   beforeAll(async () => {
