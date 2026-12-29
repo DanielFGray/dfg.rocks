@@ -16,6 +16,7 @@ import {
   SuccessResponse,
 } from "../schemas.js";
 import { params, PaginationQuery } from "./fields.js";
+import { isCalendarDate } from "../dateRanges.js";
 
 const MyLessonsQuery = S.Struct({
   limit: S.optional(S.FiniteFromString),
@@ -25,11 +26,20 @@ const MyLessonsQuery = S.Struct({
   to: S.optional(S.String),
 });
 
-/** Bounded, because anyone may ask and each day and each short length is more work. */
+/** Bounded, because anyone may ask and each day and each short length is more work. The date must
+ * name a real day, and the days a whole number, so the calendar read covers what is offered. */
 export const AvailableSlotsQuery = S.Struct({
-  date: S.String.check(S.isPattern(/^\d{4}-\d{2}-\d{2}$/)),
-  days: S.optional(S.FiniteFromString.check(S.isBetween({ minimum: 1, maximum: 31 }))),
-  duration: S.optional(S.FiniteFromString.check(S.isBetween({ minimum: 30, maximum: 90 }))),
+  date: S.String.check(
+    S.makeFilter((date: string) =>
+      isCalendarDate(date) ? undefined : "must be a real calendar date (YYYY-MM-DD)",
+    ),
+  ),
+  days: S.optional(
+    S.FiniteFromString.pipe(S.check(S.isInt()), S.check(S.isBetween({ minimum: 1, maximum: 31 }))),
+  ),
+  duration: S.optional(
+    S.FiniteFromString.pipe(S.check(S.isInt()), S.check(S.isBetween({ minimum: 30, maximum: 90 }))),
+  ),
 });
 
 export const AvailableSlots = S.Union([
