@@ -16,21 +16,25 @@ export const RealtimeApiGroupLive = HttpApiBuilder.group(Contract, "realtime", (
       const listenerIds = effective.isActing ? [userId, effective.studentId] : [userId];
       const encoder = new TextEncoder();
 
-      const { messages: eventStream } = yield* Realtime;
+      const { subscribe } = yield* Realtime;
+      const encode = (data: object) => encoder.encode(`data: ${JSON.stringify(data)}\n\n`);
 
       const heartbeat = Stream.fromEffectRepeat(
         Effect.succeed(encoder.encode(":heartbeat\n\n")),
       ).pipe(Stream.schedule(Schedule.spaced("15 seconds")));
 
-      const sseStream = eventStream.pipe(
-        Stream.filter((msg) => listenerIds.includes(msg.userId)),
-        Stream.map((msg) =>
-          encoder.encode(
-            `data: ${JSON.stringify({ event: msg.event, subject: msg.subject, queryKeys: msg.queryKeys })}\n\n`,
+      // A change published before the subscription exists is never sent, so the first message asks
+      // for every query (the empty key) again. Each connection gets one, after it has subscribed:
+      // the response headers can reach the client before that.
+      const sseStream = Stream.unwrap(
+        Effect.map(subscribe, (subscription) =>
+          Stream.fromSubscription(subscription).pipe(
+            Stream.filter((msg) => listenerIds.includes(msg.userId)),
+            Stream.map(({ event, subject, queryKeys }) => encode({ event, subject, queryKeys })),
+            Stream.prepend([encode({ event: "subscribed", queryKeys: [[]] })]),
           ),
         ),
-        Stream.merge(heartbeat),
-      );
+      ).pipe(Stream.merge(heartbeat));
 
       return HttpServerResponse.fromWeb(
         new Response(sseStream.pipe(Stream.toReadableStream()), {

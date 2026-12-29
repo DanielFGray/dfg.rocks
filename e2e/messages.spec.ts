@@ -1,3 +1,4 @@
+import type { Route } from "@playwright/test";
 import { test, expect } from "./helpers.js";
 
 test.describe("messages", () => {
@@ -55,5 +56,33 @@ test.describe("messages", () => {
     await expect(studentOne).toHaveAttribute("aria-selected", "true");
     await expect(studentTwo).toHaveAttribute("aria-selected", "false");
     await expect(page.getByRole("heading", { name: "Student One" })).toBeVisible();
+  });
+
+  test("the nav counts a message sent before the event stream opened", async ({
+    page,
+    context,
+    testing,
+  }) => {
+    await testing.login({ username: "test_admin", role: "admin" });
+    await testing.login({ username: "test_student_one", role: "student", name: "Student One" });
+    const message = { sender_username: "test_student_one", recipient_username: "test_admin" };
+    await testing.seedMessage({ ...message, body: "First" });
+    await testing.login({ username: "test_admin", role: "admin" });
+
+    const stream = Promise.withResolvers<Route>();
+    await page.route("**/api/events", (route) => stream.resolve(route));
+    await page.goto("/dashboard");
+    const unread = page.getByTestId("portal-nav").getByTestId("nav-messages-unread");
+    await expect(unread).toHaveText("1");
+    // A second tab, whose stream is not held, shows when the next message has been published.
+    const witness = await context.newPage();
+    await witness.goto("/dashboard");
+    const witnessUnread = witness.getByTestId("portal-nav").getByTestId("nav-messages-unread");
+    await expect(witnessUnread).toHaveText("1");
+
+    await testing.seedMessage({ ...message, body: "Second" });
+    await expect(witnessUnread).toHaveText("2");
+    await (await stream.promise).continue();
+    await expect(unread).toHaveText("2");
   });
 });

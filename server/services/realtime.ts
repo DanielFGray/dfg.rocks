@@ -328,8 +328,8 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
     );
 
     return {
-      /** Every message published after the stream starts, for every user. */
-      messages: Stream.fromPubSub(hub),
+      /** Subscribes within the scope. The subscription holds every later message, for every user. */
+      subscribe: PubSub.subscribe(hub),
     };
   }),
 }) {
