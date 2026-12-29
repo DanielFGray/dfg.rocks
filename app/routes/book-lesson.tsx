@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createFileRoute, Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { api } from "../lib/api.js";
@@ -13,6 +13,7 @@ import {
   type TimeSlot,
 } from "../../shared/schemas.js";
 import { bookingDepositCents } from "../../shared/pricing.js";
+import { isCalendarDate } from "../../shared/dateRanges.js";
 import * as S from "effect/Schema";
 import type { BookingOption } from "../../shared/api/lessons.js";
 import { formatCents } from "../components/billing/helpers.js";
@@ -56,7 +57,7 @@ export const Route = createFileRoute("/book-lesson")({
   ssr: "data-only",
   validateSearch: (search: Record<string, unknown>): BookingSearch => ({
     date:
-      typeof search.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(search.date)
+      typeof search.date === "string" && isCalendarDate(search.date)
         ? search.date
         : getDefaultBookingDate(),
     minutes: parseLessonLength(search.minutes),
@@ -243,6 +244,17 @@ function Booking() {
     change({ date: date.toISOString().slice(0, 10) });
   };
 
+  // A place in the address that the student has no rate for — a sign-in return with another
+  // student's prices, or a rate staff withdrew — must not silently book as the first place on
+  // the list: drop it, and with it a chosen time from that view.
+  const placeMissing =
+    search.place !== undefined &&
+    options !== undefined &&
+    !options.some((candidate) => candidate.location_type === search.place);
+  useEffect(() => {
+    if (placeMissing) change({ place: undefined });
+  }, [placeMissing, change]);
+
   const bookMutation = useMutation({
     mutationFn: (slot: TimeSlot) =>
       Effect.runPromise(
@@ -288,10 +300,18 @@ function Booking() {
     ? `${formatConfirmDate(chosenSlot.start)} at ${formatTime(chosenSlot.start)}`
     : "";
   const childName = familyStudents.find((child) => child.id === studentId);
-  const deposit =
-    option?.billing_model === "single_booking"
-      ? ` The deposit is ${formatCents(bookingDepositCents)}.`
-      : "";
+  /** What the chosen length costs here, so the dialog shows the price it books, not only the deposit. */
+  const priceNote = (() => {
+    const chosenLength = option?.lengths.find((length) => length.minutes === minutes);
+    if (!chosenLength) return "";
+    const price = formatCents(chosenLength.price_cents);
+    return option?.billing_model === "single_booking"
+      ? ` The lesson is ${price}; the deposit is ${formatCents(bookingDepositCents)}.`
+      : chosenLength.price_cents === 0
+        ? " The lesson is in your plan."
+        : ` The lesson is ${price} beyond your plan.`;
+  })();
+  const chosenPlace = option ? locationLabel(option.location_type) : "";
 
   return (
     <Main data-testid="book-lesson">
@@ -491,9 +511,9 @@ function Booking() {
               <ConfirmDialog
                 open={chosenSlot !== undefined && studentId !== null && !needsAddress}
                 title="Confirm Booking"
-                message={`Book a ${minutes}-minute lesson on ${chosenTime}${
+                message={`Book a ${minutes}-minute ${chosenPlace} lesson on ${chosenTime}${
                   childName ? ` for ${childName.name || childName.username}` : ""
-                }?${deposit}`}
+                }?${priceNote}`}
                 confirmLabel="Book Lesson"
                 variant="default"
                 onConfirm={async () => {
@@ -505,7 +525,7 @@ function Booking() {
               <ConfirmDialog
                 open={chosenSlot !== undefined && user === null}
                 title="Sign in to book"
-                message={`Sign in to book the ${minutes}-minute lesson on ${chosenTime}. We bring you back to this time.${deposit}`}
+                message={`Sign in to book the ${minutes}-minute ${chosenPlace} lesson on ${chosenTime}. We bring you back to this time.${priceNote}`}
                 confirmLabel="Continue with Google"
                 onConfirm={() => {
                   window.location.assign(`/api/oauth/google?redirect=${encodeURIComponent(href)}`);
