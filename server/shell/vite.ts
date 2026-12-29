@@ -2,9 +2,8 @@ import { Config, Effect, Schema } from "effect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Path from "effect/Path";
-import * as ScopedRef from "effect/ScopedRef";
-import * as Semaphore from "effect/Semaphore";
 import type { Connect } from "vite";
+import { liveApp } from "./liveApp.js";
 import { startPage, type ServerEntry } from "./site.js";
 
 type AppModule = typeof import("../app.js");
@@ -53,25 +52,7 @@ export const viteSite = Effect.gen(function* () {
   const importEntry = Effect.promise(() =>
     ssr.runner.import<{ readonly default: ServerEntry }>("virtual:tanstack-start-server-entry"),
   );
-  const build = (module: AppModule) => Effect.map(module.App.make, (app) => ({ module, app }));
-
-  const current = yield* ScopedRef.fromAcquire(Effect.flatMap(importApp, build));
-  const rebuild = yield* Semaphore.make(1);
-  const app = Effect.flatMap(importApp, (module) =>
-    rebuild.withPermit(
-      Effect.gen(function* () {
-        const live = yield* ScopedRef.get(current);
-        if (live.module === module) return live.app;
-        yield* Effect.logInfo("Server code changed; building the application again");
-        // A failed build keeps the old application, and the request answers 500.
-        yield* ScopedRef.set(current, build(module)).pipe(
-          Effect.tapCause((cause) => Effect.logError("The application did not build", cause)),
-          Effect.orDie,
-        );
-        return (yield* ScopedRef.get(current)).app;
-      }),
-    ),
-  );
+  const app = yield* liveApp(importApp);
 
   return {
     api: Effect.flatMap(app, ({ api }) => api),
