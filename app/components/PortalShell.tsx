@@ -10,9 +10,9 @@ import { PushBanner } from "./PushBanner.js";
  * focus reports. `bare` keeps the sync and drops the nav and banner, as onboarding does.
  */
 export function PortalShell({ bare = false, children }: { bare?: boolean; children: ReactNode }) {
-  const { user } = useAuth();
+  const { user, activeStudentId } = useAuth();
   const signedIn = Boolean(user);
-  useRealtimeSync(signedIn);
+  useRealtimeSync(signedIn, activeStudentId);
   // Tells the server whether this tab has focus. It depends on a boolean, not on `user`: each
   // refetch makes a new user object, which would restart the reports under a new tab id.
   useEffect(() => (signedIn ? reportTabFocus() : undefined), [signedIn]);
