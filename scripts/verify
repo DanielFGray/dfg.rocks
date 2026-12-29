@@ -6,5 +6,6 @@
 # change to migrations/current.
 set -euo pipefail
 
+bun scripts/checkPatches.ts
 bun run typecheck
 bun run lint
