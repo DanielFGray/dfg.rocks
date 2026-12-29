@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import * as alphaTab from "@coderline/alphatab";
 import { describe, expect, it } from "vitest";
+import { generateMidi, silentOutput } from "./alphaTabTest";
 
 // Bar 1 is 4/4 at 60 bpm, bars 2 and 3 are 3/4 at 120 bpm, and bar 4 is at 90 bpm.
 const tex = String.raw`\tempo 60 . c4.4 c4.4 c4.4 c4.4 | \tempo 120 \ts 3 4 c4.4 c4.4 c4.4 | c4.4 c4.4 c4.4 | \tempo 90 c4.4 c4.4 c4.4`;
@@ -33,33 +34,23 @@ describe("count-in", () => {
 function countIn(moveTo: (synth: alphaTab.synth.AlphaSynth, barStartTicks: number[]) => void) {
   const settings = new alphaTab.Settings();
   const score = alphaTab.importer.ScoreLoader.loadAlphaTex(tex, settings);
-  const midi = new alphaTab.midi.MidiFile();
-  new alphaTab.midi.MidiFileGenerator(
-    score,
-    settings,
-    new alphaTab.midi.AlphaSynthMidiFileHandler(midi, true),
-  ).generate();
-
-  // A silent output that asks for samples and reports them played when the test says.
+  // The output asks for samples and reports them played when the test says.
   let requestSamples = () => {};
   let samplesPlayed = (_count: number) => {};
-  const unused = Object.assign(() => undefined, { on: () => undefined, off: () => undefined });
-  const output = new Proxy(
-    {
-      sampleRate: 44_100,
-      sampleRequest: { on: (handler: typeof requestSamples) => (requestSamples = handler) },
-      samplesPlayed: { on: (handler: typeof samplesPlayed) => (samplesPlayed = handler) },
-    },
-    { get: (target, key) => (key in target ? target[key as keyof typeof target] : unused) },
-  );
+  const sampleRate = 44_100;
+  const output = silentOutput({
+    sampleRate,
+    sampleRequest: { on: (handler: typeof requestSamples) => (requestSamples = handler) },
+    samplesPlayed: { on: (handler: typeof samplesPlayed) => (samplesPlayed = handler) },
+  });
 
-  const synth = new alphaTab.synth.AlphaSynth(output as never, 500);
+  const synth = new alphaTab.synth.AlphaSynth(output, 500);
   const dist = path.join(process.cwd(), "node_modules", "@coderline", "alphatab", "dist");
   synth.loadSoundFont(
     new Uint8Array(readFileSync(path.join(dist, "soundfont", "sonivox.sf2"))),
     false,
   );
-  synth.loadMidiFile(midi);
+  synth.loadMidiFile(generateMidi(score, settings));
 
   const clicks: number[] = [];
   let noteHeard = false;
@@ -85,10 +76,11 @@ function countIn(moveTo: (synth: alphaTab.synth.AlphaSynth, barStartTicks: numbe
   );
   synth.countInVolume = 1;
   synth.play();
-  // Four seconds of audio, longer than any count-in here.
-  while (!noteHeard) {
+  // Stops at the first note, or fails after four seconds of audio, longer than any count-in here.
+  for (let frames = 0; !noteHeard && frames < 4 * sampleRate; frames += 4096) {
     requestSamples();
     samplesPlayed(4096);
   }
+  if (!noteHeard) throw new Error("alphaTab played no note within four seconds of audio.");
   return clicks;
 }

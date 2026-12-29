@@ -1,29 +1,13 @@
 // patches/@coderline%2Falphatab@1.9.0.patch makes alphaTab listen to pointer events: stock alphaTab listens to mouse
-// events only, so a finger drag selects nothing. This serves the installed alphaTab from a stand-in origin, so it
-// needs no page of the app.
-import path from "node:path";
+// events only, so a finger drag selects nothing.
 import { expect, test } from "@playwright/test";
-
-const origin = "http://alphatab.test";
-const dist = path.join(process.cwd(), "node_modules", "@coderline", "alphatab", "dist");
-// Two bars: notes in the first, a rest in the second.
-const score = path.join(process.cwd(), "e2e", "fixtures", "drum-graces.musicxml");
+import { openAlphaTabPage } from "./alphaTabPage";
 
 test.use({ hasTouch: true });
 
 test("a finger drag across the score selects the bars it crosses", async ({ page }) => {
-  await page.route(`${origin}/**`, (route) => {
-    const file = new URL(route.request().url()).pathname;
-    // touch-action as app/styles.css sets it on the player, so the drag does not pan the page.
-    if (file === "/")
-      return route.fulfill({
-        contentType: "text/html",
-        body: '<!DOCTYPE html><div id="at" style="touch-action: none"></div>',
-      });
-    if (file === "/score.musicxml") return route.fulfill({ path: score });
-    return route.fulfill({ path: path.join(dist, file.replace(/^\/dist\//, "")) });
-  });
-  await page.goto(`${origin}/`);
+  // touch-action as app/styles.css sets it on the player, so the drag does not pan the page.
+  await openAlphaTabPage(page, '<div id="at" style="touch-action: none"></div>');
 
   const bars = await page.evaluate(renderScore);
 

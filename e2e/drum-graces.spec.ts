@@ -1,22 +1,11 @@
 // Drum grace leads (patches/@coderline%2Falphatab@1.9.0.patch) are made on the page and played by alphaTab's synth
 // worker, so they must survive the hand-off between the two. app/components/alphatab/drumPlayback.test.ts checks the
 // lead at each playback speed in Node, which cannot run the worker; this renders the score through the real worker.
-// It serves the installed alphaTab from a stand-in origin, so it needs no page of the app.
-import path from "node:path";
 import { expect, test } from "@playwright/test";
-
-const origin = "http://alphatab.test";
-const dist = path.join(process.cwd(), "node_modules", "@coderline", "alphatab", "dist");
-const score = path.join(process.cwd(), "e2e", "fixtures", "drum-graces.musicxml");
+import { openAlphaTabPage } from "./alphaTabPage";
 
 test("a flam's grace sounds 25 ms before its stroke when the synth worker plays it", async ({ page }) => {
-  await page.route(`${origin}/**`, (route) => {
-    const file = new URL(route.request().url()).pathname;
-    if (file === "/") return route.fulfill({ contentType: "text/html", body: '<!DOCTYPE html><div id="at"></div>' });
-    if (file === "/score.musicxml") return route.fulfill({ path: score });
-    return route.fulfill({ path: path.join(dist, file.replace(/^\/dist\//, "")) });
-  });
-  await page.goto(`${origin}/`);
+  await openAlphaTabPage(page, '<div id="at"></div>');
 
   const firstSoundMs = await page.evaluate(renderFirstSoundMs);
 

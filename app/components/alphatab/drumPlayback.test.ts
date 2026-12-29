@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import * as alphaTab from "@coderline/alphatab";
 import { describe, expect, it } from "vitest";
+import { generateMidi, silentOutput } from "./alphaTabTest";
 
 describe("drum grace notes", () => {
   it.each([0.5, 1, 2])("sound 25 ms of real time before the next stroke at speed %d", (speed) => {
@@ -19,14 +20,12 @@ describe("drum grace notes", () => {
   });
 });
 
-function generateMidi() {
+function drumMidi() {
   const settings = new alphaTab.Settings();
   // A quarter rest, a flam and a drag, at 96 bpm on a one-line snare staff.
   const solo = readFileSync(path.join(process.cwd(), "e2e", "fixtures", "drum-graces.musicxml"));
   const score = alphaTab.importer.ScoreLoader.loadScoreFromBytes(new Uint8Array(solo), settings);
-  const midi = new alphaTab.midi.MidiFile();
-  new alphaTab.midi.MidiFileGenerator(score, settings, new alphaTab.midi.AlphaSynthMidiFileHandler(midi, true)).generate();
-  return midi;
+  return generateMidi(score, settings);
 }
 
 interface Played {
@@ -39,11 +38,8 @@ interface Played {
  * time at which each note starts. alphaTab exports no sequencer, so this takes its class from a synthesizer's.
  */
 function play(speed: number): Played[] {
-  const midi = generateMidi();
-  // A silent output: every member is a no-op method that is also an event to subscribe to.
-  const member = Object.assign(() => undefined, { on: () => undefined, off: () => undefined });
-  const output = new Proxy({}, { get: () => member });
-  const host = new alphaTab.synth.AlphaSynth(output as never, 500) as unknown as { sequencer: object };
+  const midi = drumMidi();
+  const host = new alphaTab.synth.AlphaSynth(silentOutput(), 500) as unknown as { sequencer: object };
   const Sequencer = host.sequencer.constructor as new (synthesizer: object) => {
     playbackSpeed: number;
     readonly isFinished: boolean;
