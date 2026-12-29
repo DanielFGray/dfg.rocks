@@ -6,7 +6,6 @@ import * as alphaTab from "@coderline/alphatab";
 import { describe, expect, it } from "vitest";
 import { generateMidi, silentOutput } from "./alphaTabTest";
 
-// Bar 1 is 4/4 at 60 bpm, bars 2 and 3 are 3/4 at 120 bpm, and bar 4 is at 90 bpm.
 const tex = String.raw`\tempo 60 . c4.4 c4.4 c4.4 c4.4 | \tempo 120 \ts 3 4 c4.4 c4.4 c4.4 | c4.4 c4.4 c4.4 | \tempo 90 c4.4 c4.4 c4.4`;
 
 describe("count-in", () => {

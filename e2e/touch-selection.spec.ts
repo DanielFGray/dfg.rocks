@@ -1,15 +1,14 @@
 // patches/@coderline%2Falphatab@1.9.0.patch makes alphaTab listen to pointer events: stock alphaTab listens to mouse
 // events only, so a finger drag selects nothing.
 import { expect, test } from "@playwright/test";
-import { openAlphaTabPage } from "./alphaTabPage";
+import { openAlphaTab } from "./alphaTabPage";
 
 test.use({ hasTouch: true });
 
 test("a finger drag across the score selects the bars it crosses", async ({ page }) => {
-  // touch-action as app/styles.css sets it on the player, so the drag does not pan the page.
-  await openAlphaTabPage(page, '<div id="at" style="touch-action: none"></div>');
+  const player = await openAlphaTab(page, "EnabledExternalMedia");
 
-  const bars = await page.evaluate(renderScore);
+  const bars = await player.evaluate(barMiddles);
 
   // Playwright's touchscreen can only tap, so the drag goes through the DevTools protocol.
   const cdp = await page.context().newCDPSession(page);
@@ -36,19 +35,8 @@ interface Point {
   y: number;
 }
 
-/** Runs in the page: draws the score, and returns the middle of the first beat of each bar in viewport coordinates. */
-async function renderScore(): Promise<Point[]> {
-  const module = "/dist/alphaTab.mjs";
-  const alphaTab = await import(module);
-  const element = document.getElementById("at")!;
-  const api = new alphaTab.AlphaTabApi(element, {
-    core: { fontDirectory: "/dist/font/", scriptFile: "/dist/alphaTab.js" },
-    player: { playerMode: alphaTab.PlayerMode.EnabledExternalMedia },
-  });
-  const drawn = new Promise((resolve) => api.postRenderFinished.on(resolve));
-  api.load(new Uint8Array(await (await fetch("/score.musicxml")).arrayBuffer()));
-  await drawn;
-
+/** Runs in the page: returns the middle of the first beat of each bar in viewport coordinates. */
+function barMiddles({ api }: { api: any }): Point[] {
   const barOfTick = (tick: number) =>
     api.score.masterBars.filter((bar: { start: number }) => bar.start <= tick).length - 1;
   Object.assign(window, {
@@ -58,7 +46,7 @@ async function renderScore(): Promise<Point[]> {
     },
   });
 
-  const surface = element.querySelector(".at-surface")!.getBoundingClientRect();
+  const surface = document.querySelector("#at .at-surface")!.getBoundingClientRect();
   return api.score.tracks[0].staves[0].bars.map((bar: { voices: { beats: unknown[] }[] }) => {
     const { x, y, w, h } = api.boundsLookup.findBeat(bar.voices[0]!.beats[0]).visualBounds;
     return { x: surface.x + x + w / 2, y: surface.y + y + h / 2 };
