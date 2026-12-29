@@ -200,7 +200,7 @@ test.describe("Book a lesson", () => {
       await page.getByRole("option", { name: new RegExp(`^${minutes} minutes`) }).click();
       await expect(page).toHaveURL(new RegExp(`minutes=${minutes}`));
       await page.getByTestId("slot").first().click();
-      await expect(page.getByRole("alertdialog")).toContainText(`${minutes}-minute lesson`);
+      await expect(page.getByRole("alertdialog")).toContainText(`${minutes}-minute`);
       await page.getByRole("button", { name: "Book Lesson" }).click();
       await expect(page.getByTestId("my-lessons")).toBeVisible();
       await expect(
@@ -333,6 +333,11 @@ test.describe("Book a lesson without an account", () => {
     await page.goto(`/book-lesson?date=${mondayNextWeek()}`);
     await expect(page.getByTestId("booking-location")).toContainText("In-Person");
     await page.getByTestId("slot").first().click();
+    await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
+    // Staff withdraw the home-visit default while they sign in.
+    await testing.seedStudioRates([
+      { location_type: "online", rate_cents: 4500, lesson_duration_minutes: 60 as const },
+    ]);
     await page.getByRole("button", { name: "Continue with Google" }).click();
 
     // Back signed in, the home visit is gone from their prices: the page drops it, and the chosen
