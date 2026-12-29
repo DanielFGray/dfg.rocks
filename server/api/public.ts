@@ -338,7 +338,8 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
 
     .handle(
       "verifyEmail",
-      Effect.fnUntraced(function* ({ payload }) {
+      Effect.fnUntraced(function* ({ request, payload }) {
+        yield* checkRateLimit("verify-email", request.headers);
         yield* Account.use((accountService) => accountService.verifyEmail(payload.token));
         return { success: true as const };
       }),

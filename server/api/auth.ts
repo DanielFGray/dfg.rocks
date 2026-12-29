@@ -50,7 +50,8 @@ export const AuthApiGroupLive = HttpApiBuilder.group(Contract, "auth", (handlers
     )
     .handle(
       "verifyMagicLink",
-      Effect.fnUntraced(function* ({ payload }) {
+      Effect.fnUntraced(function* ({ request, payload }) {
+        yield* checkRateLimit("verify-magic-link", request.headers);
         const session = yield* Auth.use((authService) =>
           authService.consumeMagicLink(payload.token),
         );
@@ -107,6 +108,7 @@ export const AuthApiGroupLive = HttpApiBuilder.group(Contract, "auth", (handlers
     .handle(
       "resendVerification",
       Effect.fnUntraced(function* ({ request }) {
+        yield* checkRateLimit("resend-verification", request.headers);
         const session = yield* Sessions.use((sessionService) =>
           sessionService.validateSessionToken(request.cookies.session),
         );

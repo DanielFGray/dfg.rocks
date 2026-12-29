@@ -2,6 +2,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import { Effect } from "effect";
 import { withAuthContext } from "../visitor.js";
+import { checkRateLimit } from "../rateLimit.js";
 import { Contract } from "../../shared/httpApi.js";
 import { CurrentSession } from "../../shared/api/guards.js";
 import { Account } from "../services/account.js";
@@ -80,7 +81,8 @@ export const AccountsApiGroupLive = HttpApiBuilder.group(Contract, "accounts", (
     )
     .handle(
       "resendEmailVerification",
-      Effect.fnUntraced(function* ({ params }) {
+      Effect.fnUntraced(function* ({ request, params }) {
+        yield* checkRateLimit("resend-verification", request.headers);
         const auth = yield* CurrentSession;
         yield* Account.use((accountService) =>
           accountService.resendEmailVerification(params.id).pipe(withAuthContext(auth.session.id)),

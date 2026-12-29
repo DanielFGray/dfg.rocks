@@ -695,6 +695,29 @@ describe("DFG Portal API", () => {
   );
 
   it.effect(
+    "materials: an upload whose row cannot be saved leaves the stored file",
+    Effect.fnUntraced(function* () {
+      // The key is the content hash, so another material may already use the object.
+      const bytes = Buffer.from(`%PDF-1.4\n% failed insert ${Date.now()}\n`);
+      const formData = new FormData();
+      formData.append("file", new File([bytes], "orphan.pdf", { type: "application/pdf" }));
+      // Postgres refuses a NUL byte in text, so the insert fails after the file is stored.
+      formData.append("title", "Refused\0Title");
+      formData.append("visibility", "global");
+      const upload = yield* reqEffect("POST", "/api/admin/materials/upload", {
+        body: formData,
+        cookie: adminCookie,
+      });
+      expect(upload.status).not.toBe(200);
+      expect(
+        yield* Storage.use((storage) =>
+          storage.exists(storage.materialLocation(Storage.hashBytes(bytes))),
+        ).pipe(Effect.provide(Storage.layer.pipe(Layer.provide(NodeFileSystem.layer)))),
+      ).toBe(true);
+    }),
+  );
+
+  it.effect(
     "materials: download of a material the reader cannot read answers 404",
     Effect.fnUntraced(function* () {
       const formData = new FormData();
@@ -874,6 +897,18 @@ describe("DFG Portal API", () => {
       );
 
       const parentCookie = yield* loginAs("trackparent");
+      // Sharing a family is not enough: only a student can be acted for.
+      const coparent = yield* createUser("trackcoparent", "parent");
+      yield* sql(
+        `insert into app_public.family_memberships (family_id, user_id, is_owner, is_billing_contact)
+         values ($1, $2, false, false)`,
+        [family.rows[0].id, coparent],
+      );
+      const actForParent = yield* reqEffect("POST", "/api/switch-active-student", {
+        body: { student_id: coparent },
+        cookie: parentCookie,
+      });
+      expect(actForParent.status).toBe(403);
       const trackingFor = (child: string) =>
         Effect.gen(function* () {
           const sw = yield* reqEffect("POST", "/api/switch-active-student", {
@@ -2378,7 +2413,7 @@ describe("DFG Portal API", () => {
         ).pipe(Effect.timeout("10 seconds"));
         expect(message).toStrictEqual(
           Option.some(
-            `data: ${JSON.stringify({ event: "insert", subject: studentId, queryKeys: [["messages"]] })}\n\n`,
+            `data: ${JSON.stringify({ event: "insert", subject: studentId, queryKeys: [["messages"], ["dashboard"]] })}\n\n`,
           ),
         );
       }),

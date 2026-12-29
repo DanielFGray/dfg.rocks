@@ -2,8 +2,7 @@ import * as S from "effect/Schema";
 import { createServerFn } from "@tanstack/react-start";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { TokenSearch } from "../../shared/schemas.js";
-import { runServerEffect } from "../lib/serverEffect.js";
-import { Account } from "../../server/services/account.js";
+import { callApi } from "../lib/inProcessCall.js";
 
 const verifyEmailPageData = createServerFn({ method: "GET" })
   .validator((data: unknown) => S.decodeUnknownSync(TokenSearch)(data))
@@ -14,7 +13,7 @@ const verifyEmailPageData = createServerFn({ method: "GET" })
     }
 
     try {
-      await runServerEffect(Account.use((accountService) => accountService.verifyEmail(token)));
+      await callApi((api) => api.public.verifyEmail({ payload: { token } }));
       return { status: "verified" as const, error: null };
     } catch (error) {
       return {

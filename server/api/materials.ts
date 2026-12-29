@@ -14,7 +14,7 @@ import { Materials } from "../services/materials.js";
 import { People } from "../services/people.js";
 import { Practice } from "../services/practice.js";
 import { resolveEffectiveStudent } from "../services/sessions.js";
-import { Files } from "../services/files.js";
+import { Files, toMaterialResponse } from "../services/files.js";
 import { Forbidden, NotFound } from "@danielfgray/stompbox/http";
 
 const assertCanManageAssignments = Effect.fnUntraced(function* (auth: SignedIn) {
@@ -201,8 +201,13 @@ export const MaterialsApiGroupLive = HttpApiBuilder.group(Contract, "materials",
       Effect.fnUntraced(function* (context) {
         const auth = yield* CurrentSession;
         const { params } = context;
-        const fileInfo = yield* Files.use((fileService) =>
-          fileService.download(params.id).pipe(withAuthContext(auth.session.id)),
+        const fileInfo = yield* Files.use(
+          Effect.fnUntraced(function* (fileService) {
+            const located = yield* fileService
+              .locateForDownload(params.id)
+              .pipe(withAuthContext(auth.session.id));
+            return yield* fileService.openDownload(located);
+          }),
         );
         return HttpServerResponse.fromWeb(
           new Response(fileInfo.stream as unknown as BodyInit, {
@@ -271,10 +276,36 @@ export const MaterialsAdminApiGroupLive = HttpApiBuilder.group(
         "uploadMaterial",
         Effect.fnUntraced(function* ({ payload }) {
           const auth = yield* CurrentSession;
-          return (yield* Files.use((fileService) =>
-            fileService
-              .upload(payload.file, payload.title, payload.visibility, auth.user.id)
-              .pipe(withAuthContext(auth.session.id)),
+          return (yield* Files.use(
+            Effect.fnUntraced(function* (fileService) {
+              const prepared = yield* fileService.prepareUpload(payload.file);
+              const existing = yield* fileService
+                .findByContentHash(prepared.contentHash)
+                .pipe(withAuthContext(auth.session.id));
+              if (existing) {
+                yield* fileService.ensureStoredBlob(existing, prepared.bytes);
+                return toMaterialResponse(existing);
+              }
+              yield* fileService.putBytes(prepared.location, prepared.bytes);
+              const outcome = yield* fileService
+                .insertUploadedMaterial({
+                  title: payload.title,
+                  filename: prepared.filename,
+                  location: prepared.location,
+                  contentHash: prepared.contentHash,
+                  mimeType: prepared.mimeType,
+                  bytes: prepared.bytes,
+                  visibility: payload.visibility,
+                  notationTracks: prepared.notationTracks,
+                  uploadedBy: auth.user.id,
+                })
+                .pipe(withAuthContext(auth.session.id));
+              if (outcome._tag === "Created") {
+                return outcome.material;
+              }
+              yield* fileService.ensureStoredBlob(outcome.material, prepared.bytes);
+              return toMaterialResponse(outcome.material);
+            }),
           )) as MaterialResponse;
         }),
       ),
