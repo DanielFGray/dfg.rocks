@@ -139,6 +139,11 @@ const LessonRateJoinRow = Schema.Struct({
   billing_model: BillingModel,
 });
 
+const RescheduleRow = Schema.Struct({
+  ...LessonRateJoinRow.fields,
+  duration_minutes: Schema.Finite,
+});
+
 const PolicyRateJoinRow = Schema.Struct({
   scheduled_at: Schema.Date,
   status: LessonStatus,
@@ -938,7 +943,10 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         const oldStart = found.scheduled_at;
 
         const settings = yield* lessonPolicy.getSettings();
-        const row = yield* visitor.one(LessonRateJoinRow, (k) =>
+        // Takes the booking lock before any row lock, as every caller of the slot check must:
+        // a booker who holds it may be waiting to write this lesson (docs/design/paid-booking.md).
+        const free = yield* slotIsFree(values.scheduledAt, found.duration_minutes, values.lessonId);
+        const row = yield* visitor.one(RescheduleRow, (k) =>
           k
             .selectFrom("app_public.lessons as l")
             .innerJoin("app_public.student_rates as sr", (join) =>
@@ -950,6 +958,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
               "l.id",
               "l.scheduled_at",
               "l.status",
+              "l.duration_minutes",
               "sr.billing_model",
               sql<number>`app_public.lesson_price_cents(sr.rate_cents, sr.lesson_duration_minutes, l.duration_minutes)`.as(
                 "price_cents",
@@ -961,7 +970,11 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
             // would hide the whole row from them under row security.
             .forUpdate("l"),
         );
-        if (row.status !== "scheduled" || row.scheduled_at.getTime() !== oldStart.getTime()) {
+        if (
+          row.status !== "scheduled" ||
+          row.scheduled_at.getTime() !== oldStart.getTime() ||
+          row.duration_minutes !== found.duration_minutes
+        ) {
           return yield* new Conflict({
             message: "Lesson changed while it was being rescheduled",
             reason: "related_data",
@@ -997,7 +1010,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
           }
           // Otherwise the held deposit stays with this lesson, which keeps its id: it moves with it.
         }
-        if (!(yield* slotIsFree(values.scheduledAt, found.duration_minutes, row.id))) {
+        if (!free) {
           return yield* new Conflict({
             message: "The new lesson time overlaps another lesson or a held booking",
             reason: "related_data",
