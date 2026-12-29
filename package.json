@@ -25,7 +25,7 @@
     "test": "run-s typecheck lint test:unit test:bun test:e2e",
     "test:unit": "ops dev db test -- vitest run",
     "test:bun": "ops dev db test -- sh -c 'bun scripts/migrateTestDatabase.ts && bun test worker/test .bun.test.'",
-    "test:e2e": "ops dev db test -- playwright test",
+    "test:e2e": "ops dev db test -- bun scripts/privateNetwork.ts playwright test",
     "e2e:server": "bun scripts/e2eServer.ts",
     "migrate": "bun --cwd=worker graphile-worker --schema-only && graphile-migrate migrate",
     "migrate:staged": "bun run migrate && graphile-migrate watch --once",
