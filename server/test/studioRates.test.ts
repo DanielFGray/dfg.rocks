@@ -110,6 +110,8 @@ describe("studio default rates", () => {
       expect(await ratesAs(stranger, stranger)).toEqual([
         { location_type: "online", rate_cents: 6000, is_default: false },
       ]);
+      // Another person reads none of it: the personal-rate branch checks who asks.
+      expect(await ratesAs(freeMember, stranger)).toEqual([]);
     }));
 
   it("copies the quoted price and admits a free member only when the deposit is confirmed", () =>
@@ -127,12 +129,14 @@ describe("studio default rates", () => {
       expect(await account(freeMember)).toEqual({ role: "student", rates: [4500] });
     }));
 
-  it("makes a free member who adds a child a parent", () =>
+  it("makes a free member who adds a child a parent, and gives a parent no default", () =>
     withDefaults(async () => {
       const rows = await queryAs(freeMember, `select (app_public.add_my_child('Kid')).id as id`);
       expect((await account(freeMember)).role).toBe("parent");
       expect(await ratesAs(freeMember, rows[0]!.id)).toEqual([
         { location_type: "online", rate_cents: 4500, is_default: true },
       ]);
+      // The lesson is the child's (ep-e06cf2): a parent booking for themselves gets no default.
+      expect(await ratesAs(freeMember, freeMember)).toEqual([]);
     }));
 });
