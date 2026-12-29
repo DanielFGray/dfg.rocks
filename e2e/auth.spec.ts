@@ -77,6 +77,33 @@ test.describe("authentication", () => {
     await expect(page.getByTestId("apple-oauth")).toHaveCount(0);
   });
 
+  test("Google sign-in whose unverified address belongs to another account returns to login with a message", async ({
+    page,
+    testing,
+  }) => {
+    await testing.login({
+      username: "test_oauth_taken",
+      role: "student",
+      email: "oauth-taken@test.local",
+    });
+    await page.context().clearCookies();
+    await testing.signInAsGoogle({
+      email: "oauth-taken@test.local",
+      name: "Google Taken",
+      email_verified: false,
+    });
+
+    await page.goto("/login?redirect=%2Fsettings");
+    await page.getByTestId("google-oauth").click();
+
+    await expect(page.getByTestId("login-error")).toContainText(
+      "An account already uses that email address. Sign in with your password.",
+    );
+    await expect(page).toHaveURL(/\/login\?.*redirect=%2Fsettings/);
+    const me = await page.request.get("/api/me");
+    expect(((await me.json()) as { user: unknown }).user).toBeNull();
+  });
+
   test("a signed-in user is sent away from the login page", async ({ page, testing }) => {
     await testing.login({ username: "test_already_signed_in", role: "student" });
 

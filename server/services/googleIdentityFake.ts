@@ -1,6 +1,8 @@
 import { Context, Effect, Layer } from "effect";
 import { GoogleIdentity } from "./googleIdentity.js";
 
+type FakeGoogleAccount = { email: string; name: string; email_verified?: boolean };
+
 /**
  * Stands in for Google sign-in under NODE_ENV=test once a test names an account with `signInAs`:
  * the "Google" page is then the app's own callback, so the browser comes straight back signed in
@@ -10,9 +12,9 @@ export class GoogleIdentityFake extends Context.Service<GoogleIdentityFake>()(
   "dfg-rocks/googleIdentityFake",
   {
     make: Effect.sync(() => {
-      let account: { email: string; name: string } | null = null;
+      let account: FakeGoogleAccount | null = null;
       return {
-        signInAs: (next: { email: string; name: string }) =>
+        signInAs: (next: FakeGoogleAccount) =>
           Effect.sync(() => {
             account = next;
           }),
@@ -46,7 +48,11 @@ export class GoogleIdentityFake extends Context.Service<GoogleIdentityFake>()(
             account === null
               ? google.signIn(rootUrl, code, codeVerifier)
               : Effect.succeed({
-                  userInfo: { ...account, sub: `fake-${account.email}`, email_verified: true },
+                  userInfo: {
+                    ...account,
+                    sub: `fake-${account.email}`,
+                    email_verified: account.email_verified ?? true,
+                  },
                   tokens: {},
                 }),
           ),
