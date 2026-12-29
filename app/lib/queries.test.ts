@@ -1,6 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthState } from "./auth.js";
+import type { AvailableSlots } from "../../shared/api/lessons.js";
 
 const parentState: AuthState = {
   user: {
@@ -73,8 +74,9 @@ describe("invalidateStudentQueries", () => {
 
     queryClient.setQueryData(s1Courses, []);
     queryClient.setQueryData(s2Courses, []);
-    queryClient.setQueryData(s1Slots, { _tag: "Slots", slots: [] });
-    queryClient.setQueryData(s2Slots, { _tag: "Slots", slots: [] });
+    const noSlots: AvailableSlots = { _tag: "Slots", slots: [] };
+    queryClient.setQueryData(s1Slots, noSlots);
+    queryClient.setQueryData(s2Slots, noSlots);
     queryClient.setQueryData(["dashboard", "s1"], { kind: "student" });
     queryClient.setQueryData(["dashboard", "s2"], { kind: "student" });
     queryClient.setQueryData(["auth", "user"], parentState);

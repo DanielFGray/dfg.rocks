@@ -8,6 +8,7 @@ import { ContactFormat, ContactInstrument, ContactMethod } from "../contactOptio
 import { FeedbackCategory, feedbackPageUrlMaxLength, feedbackTextMaxLength } from "../feedback.js";
 import { params } from "./fields.js";
 import { PlansResponse } from "./subscriptions.js";
+import { AvailableSlots, AvailableSlotsQuery, BookingOption } from "./lessons.js";
 
 /**
  * The contact form. `website` is a field people never see; a bot that fills it is refused.
@@ -109,6 +110,18 @@ export const publicGroup = HttpApiGroup.make("public")
   .add(
     HttpApiEndpoint.get("subscriptionPlans", "/subscriptions/plans", {
       success: PlansResponse,
+    }),
+  )
+  // The booking page is open to a visitor with no account: the open times and the studio's prices.
+  .add(
+    HttpApiEndpoint.get("availableSlots", "/available-slots", {
+      query: AvailableSlotsQuery,
+      success: AvailableSlots,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("bookingPrices", "/booking-prices", {
+      success: S.Array(BookingOption),
     }),
   )
   .add(HttpApiEndpoint.get("oauthGoogle", "/oauth/google", {}))

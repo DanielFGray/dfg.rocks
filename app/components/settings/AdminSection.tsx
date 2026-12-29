@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import { StudioRatesForm } from "./StudioRatesForm.js";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../lib/api.js";
@@ -121,6 +122,7 @@ export function AdminSection({
 
       <WorkingHoursForm saved={workingHoursData} onRefresh={onRefresh} />
 
+      <StudioRatesForm />
       <MileageSettingsForm />
       <PaymentHandlesForm />
 
@@ -352,7 +354,10 @@ function WorkingHoursForm({
 function CancellationPolicyForm({
   saved,
 }: {
-  saved: { cancellation_window_hours: number; late_cancel_charge_percent: number };
+  saved: {
+    cancellation_window_hours: number;
+    late_cancel_charge_percent: number;
+  };
 }) {
   const queryClient = useQueryClient();
   const [policyWindowHours, setPolicyWindowHours] = useState(
@@ -366,7 +371,10 @@ function CancellationPolicyForm({
       cancellation_window_hours: number;
       late_cancel_charge_percent: number;
     }) => Effect.runPromise(api.lessonsAdmin.saveCancellationPolicySettings({ payload })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["admin", "cancellation-policy"] }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["admin", "cancellation-policy"],
+      }),
   });
 
   const parsedWindowHours = Number(policyWindowHours);
@@ -495,7 +503,9 @@ function MileageSettingsForm() {
             key={JSON.stringify(saved)}
             saved={saved}
             onSaved={() =>
-              queryClient.invalidateQueries({ queryKey: ["admin", "mileage-settings"] })
+              queryClient.invalidateQueries({
+                queryKey: ["admin", "mileage-settings"],
+              })
             }
           />
         )}
@@ -597,7 +607,9 @@ export function PaymentHandlesForm() {
             key={JSON.stringify(saved)}
             saved={saved}
             onSaved={() =>
-              queryClient.invalidateQueries({ queryKey: ["admin", "payment-handles"] })
+              queryClient.invalidateQueries({
+                queryKey: ["admin", "payment-handles"],
+              })
             }
           />
         )}
@@ -615,7 +627,11 @@ function PaymentHandleFields({ saved, onSaved }: { saved: PaymentHandles; onSave
       Effect.runPromise(api.paymentHandlesAdmin.savePaymentHandles({ payload: next })),
     onSuccess: onSaved,
   });
-  const next: PaymentHandles = { venmo: venmo.trim(), zelle: zelle.trim(), paypal: paypal.trim() };
+  const next: PaymentHandles = {
+    venmo: venmo.trim(),
+    zelle: zelle.trim(),
+    paypal: paypal.trim(),
+  };
   const changed = JSON.stringify(next) !== JSON.stringify(saved);
 
   return (

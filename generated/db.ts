@@ -383,6 +383,11 @@ export interface AppPublicBookingHolds {
    * Mileage the held booking will carry, priced when the slot was held. The lesson copies it.
    */
   mileage_cents: Generated<number>;
+  /**
+   * The studio default rate this booking was priced at; null when the student has a rate of their own. Set by the database.
+   */
+  quoted_rate_cents: number | null;
+  quoted_rate_duration_minutes: number | null;
   scheduled_at: Timestamp;
   student_id: string;
 }

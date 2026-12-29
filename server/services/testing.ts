@@ -10,6 +10,8 @@ import type {
   LocationType,
 } from "../../shared/schemas.js";
 import { CalendarFake } from "./googleCalendarFake.js";
+import { GoogleIdentityFake } from "./googleIdentityFake.js";
+import { studioRatesKey } from "./studioRates.js";
 import { checkoutSessionMetadata, checkoutSessionWith } from "./stripeFake.js";
 import { planPrices } from "../../shared/pricing.js";
 import type { ContactMethod } from "../../shared/contactOptions.js";
@@ -400,8 +402,12 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         }
         // Mileage settings belong to no test user, so they would carry into the next test.
         yield* owner.exec((k) =>
-          k.deleteFrom("app_private.admin_settings").where("key", "=", "mileage_settings"),
+          k
+            .deleteFrom("app_private.admin_settings")
+            .where("key", "in", ["mileage_settings", studioRatesKey]),
         );
+        const googleFake = yield* Effect.serviceOption(GoogleIdentityFake);
+        if (Option.isSome(googleFake)) yield* googleFake.value.reset;
         // Seeded submissions use a test- email; the public form cannot create one.
         yield* owner.exec((k) =>
           k.deleteFrom("app_public.contact_submissions").where("email", "like", "test-%"),

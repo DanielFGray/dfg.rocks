@@ -32,6 +32,9 @@ const rules = {
   // store must not open either gate.
   checkout: { limit: 10, window: "1 minute", whenStoreDown: "deny" },
   "billing-portal": { limit: 10, window: "1 minute", whenStoreDown: "deny" },
+  // The booking page's open times, one Google Calendar read per week or length shown. An outage of
+  // the store must not stop booking.
+  "available-slots": { limit: 60, window: "1 minute", whenStoreDown: "allow" },
   "accept-invite": { limit: 10, window: "1 minute", whenStoreDown: "allow" },
   // A notice email's unsubscribe link tests a token. It only turns notices off, so an outage of
   // the store lets it through.

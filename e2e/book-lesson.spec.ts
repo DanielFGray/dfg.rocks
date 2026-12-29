@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "./helpers.js";
 
 /** The Monday at least a week ahead, so every slot on it is in the future. */
@@ -199,7 +200,7 @@ test.describe("Book a lesson", () => {
       await page.getByRole("option", { name: new RegExp(`^${minutes} minutes`) }).click();
       await expect(page).toHaveURL(new RegExp(`minutes=${minutes}`));
       await page.getByTestId("slot").first().click();
-      await expect(page.getByRole("alertdialog")).toContainText(`${minutes}-minute lesson`);
+      await expect(page.getByRole("alertdialog")).toContainText(`${minutes}-minute`);
       await page.getByRole("button", { name: "Book Lesson" }).click();
       await expect(page.getByTestId("my-lessons")).toBeVisible();
       await expect(
@@ -218,4 +219,183 @@ test.describe("Book a lesson", () => {
     await expect(page.getByTestId("booking-location")).toHaveCount(0);
     await expect(page.getByTestId("slot")).toHaveCount(0);
   });
+});
+
+/** The first-login steps a newly admitted account meets before the rest of the portal. */
+async function finishOnboarding(page: Page) {
+  await expect(page.getByTestId("onboarding")).toBeVisible();
+  const next = page.getByTestId("onboarding-next");
+  while ((await next.textContent()) !== "Finish") await next.click();
+  await next.click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+}
+
+test.describe("Book a lesson without an account", () => {
+  const onlineRate = [
+    { location_type: "online", rate_cents: 4500, lesson_duration_minutes: 60 as const },
+  ];
+
+  test("a visitor signs in with Google, books for themselves, pays and is a student", async ({
+    page,
+    testing,
+  }) => {
+    await testing.connectCalendar();
+    await testing.seedStudioRates(onlineRate);
+    await testing.signInAsGoogle({ email: "test_visitor@example.com", name: "test_visitor" });
+
+    await page.goto(`/book-lesson?date=${mondayNextWeek()}`);
+    await expect(page.getByTestId("booking-length")).toContainText("$45");
+    const slot = page.getByTestId("slot").first();
+    const chosen = (await slot.textContent()) ?? "";
+    await slot.click();
+    await page.getByRole("button", { name: "Continue with Google" }).click();
+
+    // Back on the booking page with the chosen time, asked who the lesson is for.
+    await expect(page.getByTestId("booking-choose-who")).toContainText(chosen);
+    await page.getByTestId("booking-for-me").click();
+    await expect(page.getByRole("alertdialog")).toContainText(chosen);
+    await page.getByRole("button", { name: "Book Lesson" }).click();
+    await expect(page.getByTestId("deposit-received")).toBeVisible();
+    await testing.payBookingDeposit("test_visitor");
+
+    // The confirmed payment made them a student, who sees onboarding once.
+    await page.goto("/my-lessons");
+    await finishOnboarding(page);
+    await page.goto("/my-lessons");
+    await expect(page.getByTestId("my-lesson-card")).toHaveCount(1);
+
+    // The studio's price is now the student's own, so a later change of the default leaves it.
+    await testing.seedStudioRates([{ ...onlineRate[0], rate_cents: 9900 }]);
+    await page.goto(`/book-lesson?date=${mondayNextWeek()}`);
+    await expect(page.getByTestId("booking-length")).toContainText("$45");
+    await expect(page.getByTestId("booking-who")).toHaveCount(0);
+  });
+
+  test("a visitor adds a child and books and pays for the child's first lesson", async ({
+    page,
+    testing,
+  }) => {
+    await testing.connectCalendar();
+    await testing.seedStudioRates(onlineRate);
+    await testing.signInAsGoogle({ email: "test_parent@example.com", name: "test_parent" });
+
+    await page.goto(`/book-lesson?date=${mondayNextWeek()}`);
+    await page.getByTestId("slot").first().click();
+    await page.getByRole("button", { name: "Continue with Google" }).click();
+
+    await page.getByTestId("booking-for-child").click();
+    await page.getByTestId("child-name-input").fill("test_child");
+    await page.getByTestId("add-student-submit").click();
+    await expect(page.getByRole("alertdialog")).toContainText("for test_child");
+    await page.getByRole("button", { name: "Book Lesson" }).click();
+    // Adding the child made them a parent, who sees onboarding on the way back from Stripe.
+    await finishOnboarding(page);
+    await testing.payBookingDeposit("test_parent");
+
+    await page.goto("/my-lessons");
+    await expect(page.getByTestId("my-lesson-card")).toHaveCount(1);
+    await page.goto(`/book-lesson?date=${mondayNextWeek()}`);
+    await expect(page.getByTestId("booking-student")).toContainText("test_child");
+    await expect(page.getByTestId("booking-length")).toContainText("$45");
+  });
+  test("a sign-in return whose prices lost the chosen place shows the place it books", async ({
+    page,
+    testing,
+  }) => {
+    await testing.connectCalendar();
+    // The visitor sees one studio place, the home visit, and picks a time at it.
+    await testing.seedStudioRates([
+      {
+        location_type: "in_person_teacher_travels",
+        rate_cents: 7000,
+        lesson_duration_minutes: 60 as const,
+      },
+    ]);
+    // An existing student whose own prices cover only online, whom the Google sign-in returns as.
+    await testing.login({
+      username: "test_online_student",
+      role: "student",
+      email: "test_online_student@example.com",
+    });
+    await testing.seedRate({
+      username: "test_online_student",
+      location_type: "online",
+      rate_cents: 4800,
+      duration_minutes: 60,
+      billing_model: "single_booking",
+    });
+    await page.context().clearCookies();
+    await testing.signInAsGoogle({
+      email: "test_online_student@example.com",
+      name: "test_online_student",
+    });
+
+    await page.goto(`/book-lesson?date=${mondayNextWeek()}`);
+    await expect(page.getByTestId("booking-location")).toContainText("In-Person");
+    await page.getByTestId("slot").first().click();
+    await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
+    // Staff withdraw the home-visit default while they sign in.
+    await testing.seedStudioRates([
+      { location_type: "online", rate_cents: 4500, lesson_duration_minutes: 60 as const },
+    ]);
+    await page.getByRole("button", { name: "Continue with Google" }).click();
+
+    // Back signed in, the home visit is gone from their prices: the page drops it, and the chosen
+    // time with it, instead of booking the first place on the list silently.
+    await expect(page.getByTestId("booking-location")).toContainText("Online");
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+
+    // They book again, and the dialog names the place and the price it books.
+    await page.getByTestId("slot").first().click();
+    await expect(page.getByRole("alertdialog")).toContainText("Online");
+    await expect(page.getByRole("alertdialog")).toContainText("$48");
+    await page.getByRole("button", { name: "Book Lesson" }).click();
+    await expect(page.getByTestId("deposit-received")).toBeVisible();
+    await testing.payBookingDeposit("test_online_student");
+    await page.goto("/my-lessons");
+    await expect(page.getByTestId("my-lesson-card")).toHaveCount(1);
+  });
+});
+
+test("an admin sets the studio price that a visitor is shown", async ({ page, testing }) => {
+  await testing.connectCalendar();
+  await testing.login({ username: "test_admin", role: "admin" });
+  await page.goto("/settings");
+  await page.getByTestId("studio-rate-online").fill("52");
+  await page.getByTestId("save-studio-rates").click();
+  await expect(page.getByTestId("save-studio-rates")).toBeDisabled();
+
+  // Leave the settings page first, so nothing on it asks for admin data once signed out.
+  await page.goto("about:blank");
+  await page.context().clearCookies();
+  await page.goto(`/book-lesson?date=${mondayNextWeek()}`);
+  await expect(page.getByTestId("booking-length")).toContainText("$52");
+});
+
+test("the open times anyone may ask for are bounded", async ({ page }) => {
+  for (const query of [
+    "date=2030-01-07&duration=0",
+    "date=2030-01-07&days=100000",
+    "date=soon",
+    // A date-shaped string that names no day must not reach the calendar read, which would
+    // throw, and a fractional day count must not offer times past what was checked.
+    "date=2030-99-99",
+    "date=2030-02-30",
+    "date=2030-01-07&days=1.5",
+    "date=2030-01-07&duration=45.5",
+  ]) {
+    const response = await page.request.get(`/api/available-slots?${query}`);
+    expect(response.status(), query).toBe(400);
+  }
+});
+
+test("an impossible date in the booking address shows a real week", async ({ page, testing }) => {
+  await testing.connectCalendar();
+  await testing.seedStudioRates([
+    { location_type: "online", rate_cents: 4500, lesson_duration_minutes: 60 as const },
+  ]);
+  await page.goto("/book-lesson?date=2030-02-30");
+  await expect(page.getByTestId("booking-location")).toBeVisible();
+  // The page falls back to a real day; it must not show "Week of Invalid Date".
+  await expect(page.getByText(/Week of/)).not.toContainText("Invalid");
 });

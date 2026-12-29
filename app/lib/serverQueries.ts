@@ -4,6 +4,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { Forbidden } from "@danielfgray/stompbox/http";
 import { runServerEffect } from "./serverEffect.js";
+import { callApi } from "./inProcessCall.js";
 import { userCan } from "./capabilities.js";
 import { withAuthContext } from "../../server/visitor.js";
 import { Sessions, resolveEffectiveStudent } from "../../server/services/sessions.js";
@@ -34,6 +35,7 @@ import type {
   PersonSummary,
   User,
 } from "../../shared/schemas.js";
+import type { AvailableSlots } from "../../shared/api/lessons.js";
 import type { PendingInvitation } from "../../shared/api/invitations.js";
 import {
   normalizeStudents,
@@ -246,7 +248,10 @@ export const getAssignmentsPageData = createServerFn({ method: "GET" }).handler(
         const materialService = yield* Materials;
 
         if (userCan(session.user, "manageAssignments")) {
-          const libraryResult = yield* materialService.library({ limit: 1000, offset: 0 });
+          const libraryResult = yield* materialService.library({
+            limit: 1000,
+            offset: 0,
+          });
 
           return {
             kind: "staff" as const,
@@ -301,7 +306,10 @@ export const getSubmissionsPageData = createServerFn({ method: "GET" }).handler(
       const token = getCookie("session");
       const session = yield* Sessions.use((sessions) => sessions.requireSession(token));
       if (!userCan(session.user, "administer")) {
-        throw new Forbidden({ message: "Forbidden", reason: "access_denied" });
+        throw new Forbidden({
+          message: "Forbidden",
+          reason: "access_denied",
+        });
       }
       const { inbox, spam, families } = yield* Effect.all({
         inbox: Practice.use((practiceService) => practiceService.listSubmissions(5000, 0)),
@@ -377,19 +385,14 @@ export const getBookLessonSlots = createServerFn({ method: "GET" })
       minutes: parseLessonLength(obj.minutes),
     };
   })
-  .handler(async ({ data }) => {
-    const token = getCookie("session");
-    await runServerEffect(Sessions.use((sessions) => sessions.requireSession(token)));
-    return runServerEffect(
-      GoogleCalendar.use((googleCalendarService) =>
-        googleCalendarService.getAvailableSlots({
-          date: data.date,
-          days: 7,
-          duration: data.minutes,
-        }),
-      ),
-    );
-  });
+  // Open to a visitor with no account, so it goes through the API, which limits how often.
+  .handler(({ data }): Promise<AvailableSlots> =>
+    callApi((api) =>
+      api.public.availableSlots({
+        query: { date: data.date, days: 7, duration: data.minutes },
+      }),
+    ),
+  );
 
 export const getDashboardPageData = createServerFn({ method: "GET" }).handler(() =>
   runServerEffect(

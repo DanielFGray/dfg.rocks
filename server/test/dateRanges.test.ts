@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { BUSINESS_TIME_ZONE, todayRange, weekRange } from "../../shared/dateRanges.js";
+import {
+  BUSINESS_TIME_ZONE,
+  isCalendarDate,
+  todayRange,
+  weekRange,
+} from "../../shared/dateRanges.js";
 
 function iso(range: ReturnType<typeof todayRange>) {
   return {
@@ -55,5 +60,19 @@ describe("Central-Time date ranges", () => {
       to: "2026-03-09T05:00:00.000Z",
     });
     expect(range.to.getTime() - range.from.getTime()).toBe(167 * 60 * 60 * 1_000);
+  });
+});
+
+describe("isCalendarDate", () => {
+  it("accepts a real day, including a leap day", () => {
+    expect(isCalendarDate("2030-01-07")).toBe(true);
+    expect(isCalendarDate("2028-02-29")).toBe(true);
+  });
+
+  it("refuses a day the calendar has no room for", () => {
+    expect(isCalendarDate("2030-99-99")).toBe(false);
+    expect(isCalendarDate("2030-02-30")).toBe(false);
+    expect(isCalendarDate("2029-02-29")).toBe(false);
+    expect(isCalendarDate("soon")).toBe(false);
   });
 });

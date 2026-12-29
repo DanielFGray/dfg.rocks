@@ -7,7 +7,7 @@ import { Button } from "../ui/Button.js";
 import { Card } from "../ui/Card.js";
 import { unreadMessages } from "../messages/helpers.js";
 import { locationLabel } from "./helpers.js";
-import { getDefaultBookingDate } from "../../routes/_authed/book-lesson.js";
+import { getDefaultBookingDate } from "../../routes/book-lesson.js";
 import { TestimonialEditor } from "../testimonials/TestimonialEditor.js";
 
 export function StudentDashboard({
@@ -56,7 +56,10 @@ export function StudentDashboard({
     const days = Math.floor(hours / 24);
     if (days === 1) return "yesterday";
     if (days < 7) return `${days} days ago`;
-    return value.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    return value.toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+    });
   }
 
   return (

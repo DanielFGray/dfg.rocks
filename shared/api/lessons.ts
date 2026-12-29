@@ -16,6 +16,7 @@ import {
   SuccessResponse,
 } from "../schemas.js";
 import { params, PaginationQuery } from "./fields.js";
+import { isCalendarDate } from "../dateRanges.js";
 
 const MyLessonsQuery = S.Struct({
   limit: S.optional(S.FiniteFromString),
@@ -25,10 +26,20 @@ const MyLessonsQuery = S.Struct({
   to: S.optional(S.String),
 });
 
-const AvailableSlotsQuery = S.Struct({
-  date: S.String,
-  days: S.optional(S.FiniteFromString),
-  duration: S.optional(S.FiniteFromString),
+/** Bounded, because anyone may ask and each day and each short length is more work. The date must
+ * name a real day, and the days a whole number, so the calendar read covers what is offered. */
+export const AvailableSlotsQuery = S.Struct({
+  date: S.String.check(
+    S.makeFilter((date: string) =>
+      isCalendarDate(date) ? undefined : "must be a real calendar date (YYYY-MM-DD)",
+    ),
+  ),
+  days: S.optional(
+    S.FiniteFromString.pipe(S.check(S.isInt()), S.check(S.isBetween({ minimum: 1, maximum: 31 }))),
+  ),
+  duration: S.optional(
+    S.FiniteFromString.pipe(S.check(S.isInt()), S.check(S.isBetween({ minimum: 30, maximum: 90 }))),
+  ),
 });
 
 export const AvailableSlots = S.Union([
@@ -175,12 +186,6 @@ export const lessonsGroup = HttpApiGroup.make("lessons")
     HttpApiEndpoint.get("myLessonNotesList", "/my-lesson-notes", {
       query: PaginationQuery,
       success: S.Array(LessonNote),
-    }),
-  )
-  .add(
-    HttpApiEndpoint.get("availableSlots", "/available-slots", {
-      query: AvailableSlotsQuery,
-      success: AvailableSlots,
     }),
   )
   .add(
