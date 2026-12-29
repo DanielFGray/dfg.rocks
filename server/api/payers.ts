@@ -25,8 +25,7 @@ export const PayersAdminApiGroupLive = HttpApiBuilder.group(Contract, "payersAdm
             ...summary,
             outstanding_cents: balances[index]?.outstandingCents ?? summary.outstanding_cents,
             overdue_cents: balances[index]?.overdueCents ?? summary.overdue_cents,
-            credit_balance_cents:
-              balances[index]?.creditBalanceCents ?? summary.credit_balance_cents,
+            credit_balance_cents: balances[index]!.creditBalanceCents,
           }));
         }).pipe(withAuthContext(auth.session.id));
       }),
