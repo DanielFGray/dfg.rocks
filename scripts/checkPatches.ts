@@ -1,5 +1,6 @@
 // `bun install` only warns when a patchedDependencies key names a version that is not installed, and installs the
-// package unpatched. This fails instead, so an upgrade cannot drop a patch without notice.
+// package unpatched. package.json's prepare script runs this, so that install fails instead. scripts/verify runs it
+// too, for a tree installed with --ignore-scripts.
 import pkg from "../package.json" with { type: "json" };
 
 for (const key of Object.keys(pkg.patchedDependencies)) {
