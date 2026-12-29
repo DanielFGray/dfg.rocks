@@ -1,7 +1,8 @@
-import { randomUUID } from "node:crypto";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
+import * as FileSystem from "effect/FileSystem";
+import path from "node:path";
 import { Storage, type StorageLocation } from "../services/storage.js";
 
 const readBytes = (stream: ReadableStream<Uint8Array>) =>
@@ -23,11 +24,18 @@ const exerciseStorage = Effect.fnUntraced(function* (location: StorageLocation) 
 });
 
 describe("StorageService", () => {
-  it.layer(Storage.layer.pipe(Layer.provide(NodeFileSystem.layer)))((it) => {
-    it.effect("uses the platform filesystem and returns a web-readable Node stream", () =>
-      exerciseStorage({
-        storageBackend: "local",
-        storageKey: `/tmp/dfg-storage-${randomUUID()}/nested/file.bin`,
+  // provideMerge keeps FileSystem in the test's environment, so the test can make its
+  // own scratch directory; makeTempDirectoryScoped removes it when the test ends.
+  it.layer(Storage.layer.pipe(Layer.provideMerge(NodeFileSystem.layer)))((it) => {
+    it.effect(
+      "uses the platform filesystem and returns a web-readable Node stream",
+      Effect.fnUntraced(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "dfg-storage-" });
+        yield* exerciseStorage({
+          storageBackend: "local",
+          storageKey: path.join(root, "nested", "file.bin"),
+        });
       }),
     );
   });
