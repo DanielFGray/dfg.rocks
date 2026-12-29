@@ -9,7 +9,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as HttpBody from "effect/http/HttpBody";
 import * as Cookies from "effect/http/Cookies";
-import { Effect, Layer, Option, Schedule, Stream } from "effect";
+import { Effect, Layer, Option, Stream } from "effect";
 
 import pg from "pg";
 import { runWorkerJob } from "../../worker/test/jobs.js";
@@ -1075,7 +1075,9 @@ describe("DFG Portal API", () => {
       });
       expect(one.status).toBe(200);
       const oneStudent = yield* resJson(one);
-      expect(oneStudent).toEqual(everyStudent.filter((row: { id: string }) => row.id === studentId));
+      expect(oneStudent).toEqual(
+        everyStudent.filter((row: { id: string }) => row.id === studentId),
+      );
       expect(oneStudent).toMatchObject([
         {
           id: studentId,
@@ -2391,31 +2393,32 @@ describe("DFG Portal API", () => {
         const body = res.body;
         if (body === null) return yield* Effect.die("the events response has no body");
 
-        const firstMessage = Stream.fromReadableStream({
+        const received = Stream.fromReadableStream({
           evaluate: () => body,
           onError: (cause) => cause,
         }).pipe(
           Stream.decodeText,
           Stream.filter((chunk) => chunk.startsWith("data: ")),
-          Stream.runHead,
-        );
-        // The stream subscribes when it is first read, so the change is written until one arrives.
-        const writeChange = Effect.promise(() =>
-          testDb.query(
-            `insert into app_private.realtime_events (topic, event, subject) values ('rt:messages', 'insert', $1)`,
-            [studentId],
+          // The first message says the stream is listening, so one write after it is delivered.
+          Stream.tap((chunk) =>
+            chunk.includes(`"subscribed"`)
+              ? Effect.promise(() =>
+                  testDb.query(
+                    `insert into app_private.realtime_events (topic, event, subject) values ('rt:messages', 'insert', $1)`,
+                    [studentId],
+                  ),
+                )
+              : Effect.void,
           ),
-        ).pipe(Effect.repeat(Schedule.spaced("200 millis")));
+          Stream.take(2),
+          Stream.runCollect,
+        );
 
-        const message = yield* Effect.raceFirst(
-          firstMessage,
-          writeChange.pipe(Effect.andThen(Effect.never)),
-        ).pipe(Effect.timeout("10 seconds"));
-        expect(message).toStrictEqual(
-          Option.some(
-            `data: ${JSON.stringify({ event: "insert", subject: studentId, queryKeys: [["messages"], ["dashboard"]] })}\n\n`,
-          ),
-        );
+        const messages = yield* received.pipe(Effect.timeout("10 seconds"));
+        expect(messages).toStrictEqual([
+          `data: ${JSON.stringify({ event: "subscribed", queryKeys: [[]] })}\n\n`,
+          `data: ${JSON.stringify({ event: "insert", subject: studentId, queryKeys: [["messages"], ["dashboard"]] })}\n\n`,
+        ]);
       }),
     30_000,
   );

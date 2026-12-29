@@ -77,6 +77,9 @@ test.describe("assignments management", () => {
     }
     await loginViaUi(page, "test_admin", "testpassword123");
 
+    // This counts the page's own requests. The realtime stream refetches when it connects, so
+    // it is held unanswered.
+    await page.route("**/api/events", () => {});
     const apiRequests: string[] = [];
     page.on("request", (request) => {
       const url = new URL(request.url());

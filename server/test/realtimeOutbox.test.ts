@@ -58,15 +58,13 @@ it.layer(services, { excludeTestServices: true })("the outbox reader", (test) =>
     Effect.gen(function* () {
       const [rolledBack, kept] = [randomUUID(), randomUUID()];
       const realtime = yield* Realtime;
-      const delivered = yield* realtime.messages.pipe(
+      const subscription = yield* realtime.subscribe;
+      const delivered = yield* Stream.fromSubscription(subscription).pipe(
         Stream.filter((message) => message.subject === kept),
         Stream.runHead,
         Effect.timeout("10 seconds"),
         Effect.forkScoped,
       );
-      // The stream subscribes once its fiber starts; give it a moment before the writes.
-      yield* Effect.sleep("200 millis");
-
       const older = yield* openWriter(rolledBack);
       // This commit notifies, but its event is held back while the older writer is open.
       yield* writeEvent(session.owner, kept);

@@ -2,7 +2,6 @@ import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 let sharedEventSource: EventSource | null = null;
-let sharedConnected = false;
 
 export function useRealtimeSync(enabled = true, activeStudentId?: string | null) {
   const queryClient = useQueryClient();
@@ -26,17 +25,9 @@ export function useRealtimeSync(enabled = true, activeStudentId?: string | null)
       }
     };
 
-    es.onopen = () => {
-      if (sharedConnected) {
-        void queryClient.invalidateQueries();
-      }
-      sharedConnected = true;
-    };
-
     es.onerror = () => {
       if (es.readyState === EventSource.CLOSED && sharedEventSource === es) {
         sharedEventSource = null;
-        sharedConnected = false;
       }
     };
 
@@ -44,7 +35,6 @@ export function useRealtimeSync(enabled = true, activeStudentId?: string | null)
       if (sharedEventSource === es) {
         es.close();
         sharedEventSource = null;
-        sharedConnected = false;
       }
     };
   }, [enabled, activeStudentId, queryClient]);

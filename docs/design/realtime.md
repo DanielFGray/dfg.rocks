@@ -19,6 +19,10 @@ Signed-in pages refetch their data when a row they show changes. The database re
 - A new process starts its watermark at the current xmin. Events from before it started were delivered by whichever process listened then.
 - Rows older than 24 hours are deleted every hour.
 
+## Connecting
+
+The hub keeps no history: a change published before a stream subscribes is never sent on it. This covers the first connection (the page's data is fetched before the stream opens) and every re-connect. So each stream sends one first message, after it has subscribed, with the query key `[]`, which matches every query. The client refetches all it shows, except queries with `staleTime: "static"`, which an invalidation does not rerun: a score drawing, which depends only on its file and track, and this browser's push state, which no row change alters and whose load saves the subscription. The cost is one extra fetch of each other query on screen per connection. The response headers, and so the client's `open` event, can arrive before the server has subscribed, which is why the client does not refetch on `open`.
+
 ## Cost
 
 Delivery waits for the oldest open write transaction on the whole Postgres cluster, in any database, because xmin covers them all. Transactions are normally short, so the wait is milliseconds. A write transaction left open stalls delivery until it ends. When the watermark has not moved for 30 seconds while events wait, the API logs a warning.
