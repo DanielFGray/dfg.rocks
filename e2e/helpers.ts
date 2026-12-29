@@ -181,10 +181,18 @@ export const test = base.extend<{
   expectRefusedApi: [[], { option: true }],
   browserErrorGuard: [
     async ({ page, expectMissingPages, expectRefusedFeedbackPost, expectRefusedApi }, use) => {
-      // The pages load DM Sans from Google Fonts. A test must not depend on the internet: a failed
-      // font request is a console error the guard below would count. Tests get no web font.
+      // The pages load DM Sans from Google Fonts, and the home page a photo from Gravatar. A test
+      // must not depend on the internet: a failed request is a console error the guard below would
+      // count. Tests get no web font and an empty photo.
       await page.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//, (route) =>
         route.fulfill({ status: 200, contentType: "text/css", body: "" }),
+      );
+      await page.route("https://www.gravatar.com/**", (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "image/svg+xml",
+          body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+        }),
       );
       const browserErrors: string[] = [];
       const handleConsole = (message: ConsoleMessage) => {
