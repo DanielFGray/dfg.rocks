@@ -2,7 +2,6 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import * as FileSystem from "effect/FileSystem";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { Storage, type StorageLocation } from "../services/storage.js";
 
@@ -32,10 +31,7 @@ describe("StorageService", () => {
       "uses the platform filesystem and returns a web-readable Node stream",
       Effect.fnUntraced(function* () {
         const fileSystem = yield* FileSystem.FileSystem;
-        const root = yield* fileSystem.makeTempDirectoryScoped({
-          directory: tmpdir(),
-          prefix: "dfg-storage-",
-        });
+        const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "dfg-storage-" });
         yield* exerciseStorage({
           storageBackend: "local",
           storageKey: path.join(root, "nested", "file.bin"),
