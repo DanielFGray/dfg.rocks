@@ -29,6 +29,8 @@ export default defineConfig({
     command: "bun run e2e:server",
     url: baseURL,
     reuseExistingServer: false,
-    timeout: 120_000,
+    // The command migrates the database and builds the app before the server listens. That took more
+    // than 120 s on an 8-core machine at load 32, so the run ended before its first test.
+    timeout: 300_000,
   },
 });
