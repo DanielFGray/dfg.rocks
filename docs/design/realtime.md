@@ -21,7 +21,7 @@ Signed-in pages refetch their data when a row they show changes. The database re
 
 ## Connecting
 
-The hub keeps no history: a change published before a stream subscribes is never sent on it. This covers the first connection (the page's data is fetched before the stream opens) and every re-connect. So each stream sends one first message, after it has subscribed, with the query key `[]`, which matches every query. The client refetches all it shows. The cost is one extra fetch of each query on screen per connection. The response headers, and so the client's `open` event, can arrive before the server has subscribed, which is why the client does not refetch on `open`.
+The hub keeps no history: a change published before a stream subscribes is never sent on it. This covers the first connection (the page's data is fetched before the stream opens) and every re-connect. So each stream sends one first message, after it has subscribed, with the query key `[]`, which matches every query. The client refetches all it shows, except queries with `staleTime: "static"`, which an invalidation does not rerun: a score drawing, which depends only on its file and track, and this browser's push state, which no row change alters and whose load saves the subscription. The cost is one extra fetch of each other query on screen per connection. The response headers, and so the client's `open` event, can arrive before the server has subscribed, which is why the client does not refetch on `open`.
 
 ## Cost
 

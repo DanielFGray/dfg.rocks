@@ -21,7 +21,9 @@ export function usePushDevice() {
   const state = useQuery({
     queryKey: pushDeviceKey,
     queryFn: loadPushDevice,
-    staleTime: Infinity,
+    // No row change alters this browser's push state, and loading it saves the subscription, so
+    // invalidations (the realtime stream sends one on each connection) must not rerun it.
+    staleTime: "static",
   });
   const set = (device: PushDevice) => queryClient.setQueryData(pushDeviceKey, device);
   const turnOn = useMutation({ mutationFn: turnOnPush, onSuccess: set });

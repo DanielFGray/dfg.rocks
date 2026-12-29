@@ -45,14 +45,15 @@ const getStaticScore = createServerFn({ method: "GET" })
 
 /**
  * A drawing depends only on the file and the track, so it never goes stale. Caching it as a
- * query with staleTime Infinity keeps it from being drawn again on later navigations.
+ * query with staleTime "static" keeps it from being drawn again on later navigations, and by
+ * the invalidation of every query when the realtime stream connects.
  */
 const staticScoreQuery = (material: AssignedMaterial) => {
   const trackIndex = material.assigned_track_index ?? 0;
   return queryOptions({
     queryKey: ["static-score", material.id, trackIndex],
     queryFn: () => getStaticScore({ data: { materialId: material.id, trackIndex } }),
-    staleTime: Infinity,
+    staleTime: "static",
     enabled: categorize(material.mime_type, material.original_filename) === "notation",
   });
 };
