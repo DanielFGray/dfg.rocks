@@ -227,6 +227,73 @@ describe("Billing ledger foundation", () => {
       }),
     );
 
+    effectIt.effect("payer summaries count a partly spent credit at its remaining", () =>
+      Effect.gen(function* () {
+        const svc = yield* BillingLedger;
+        const bill = yield* svc
+          .createBill({
+            payerId: otherPayerId,
+            billingPeriodStart: "2026-12-01",
+            billingPeriodEnd: "2026-12-31",
+            lineItems: [
+              {
+                studentId,
+                lineType: "lesson",
+                description: "Partial credit",
+                quantity: 1,
+                unitPriceCents: 5000,
+                amountCents: 5000,
+              },
+            ],
+          })
+          .pipe(withAuthContext(adminSessionId));
+        yield* svc.issueBill(bill.id).pipe(withAuthContext(adminSessionId));
+        const credit = yield* owner.one(BillIdRow, (k) =>
+          k
+            .insertInto("app_public.credits")
+            .values({
+              payer_id: otherPayerId,
+              amount_cents: 3000,
+              reason: "Goodwill",
+              created_by: adminId,
+            })
+            .returning("id"),
+        );
+        yield* svc
+          .applyCredit({ creditId: credit.id, billId: bill.id, amountCents: 2000 })
+          .pipe(withAuthContext(adminSessionId));
+        yield* owner.one(BillIdRow, (k) =>
+          k
+            .insertInto("app_public.credits")
+            .values({
+              payer_id: otherPayerId,
+              amount_cents: 5000,
+              reason: "Expired",
+              created_by: adminId,
+              // The table requires expires_at >= created_at, so an expired credit was created in the past.
+              created_at: new Date("2019-12-01"),
+              expires_at: new Date("2020-01-01"),
+            })
+            .returning("id"),
+        );
+
+        // 3000 - 2000 applied to the bill; the expired 5000 counts nothing.
+        const summaries = yield* svc.listPayers().pipe(withAuthContext(adminSessionId));
+        const summary = summaries.find((s) => s.payer_id === otherPayerId);
+        expect(summary?.credit_balance_cents).toBe(1000);
+
+        const balance = yield* svc
+          .getPayerBalance(otherPayerId)
+          .pipe(withAuthContext(adminSessionId));
+        expect(balance.creditBalanceCents).toBe(1000);
+
+        const detail = yield* svc
+          .getPayerBillingDetail(otherPayerId)
+          .pipe(withAuthContext(adminSessionId));
+        expect(detail.balance.credit_balance_cents).toBe(1000);
+      }),
+    );
+
     effectIt.effect("auto-allocates the remainder after an explicit allocation", () =>
       Effect.gen(function* () {
         const svc = yield* BillingLedger;

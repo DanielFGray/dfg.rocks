@@ -1020,14 +1020,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
             .select(sql<number>`app_public.credit_remaining_cents(c.id)`.as("remaining_cents"))
             .where("c.payer_id", "=", payerId),
         );
-        const unexpiredCredits = credits.reduce(
-          (sum, c) =>
-            sum +
-            (c.expires_at && new Date(c.expires_at) <= new Date()
-              ? 0
-              : Math.max(0, c.remaining_cents)),
-          0,
-        );
+        const unexpiredCredits = unexpiredCreditTotal(credits, new Date());
 
         const materializedCreditPaymentIds = new Set(
           credits.filter((c) => c.source_payment_id !== null).map((c) => c.source_payment_id),
@@ -1324,7 +1317,12 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         const [allBills, allPayments, allCredits] = yield* Effect.all([
           visitor.all(BillColumns, (k) => k.selectFrom("app_public.bills").selectAll()),
           visitor.all(PaymentColumns, (k) => k.selectFrom("app_public.payments").selectAll()),
-          visitor.all(CreditColumns, (k) => k.selectFrom("app_public.credits").selectAll()),
+          visitor.all(PayerCreditRemainingRow, (k) =>
+            k
+              .selectFrom("app_public.credits")
+              .select(["payer_id", "amount_cents", "source_payment_id", "expires_at"])
+              .select(sql<number>`app_public.credit_remaining_cents(id)`.as("remaining_cents")),
+          ),
         ]);
 
         const payMap = new Map<string, Array<(typeof allPayments)[number]>>();
@@ -1423,9 +1421,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           }
           const overdueCents = Math.max(0, overdueTotal - overduePaid);
 
-          const activeCredits = payerCredits
-            .filter((c) => c.consumed_at === null)
-            .reduce((s, c) => s + c.amount_cents, 0);
+          const activeCredits = unexpiredCreditTotal(payerCredits, now);
 
           const payTotal = payerPayments.reduce((s, p) => s + p.amount_cents, 0);
           const materializedCreditTotal = payerCredits
@@ -1484,6 +1480,13 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
               .orderBy("created_at", "desc"),
           ),
         ]);
+        const creditRemaining = yield* visitor.all(CreditWithRemainingRow, (k) =>
+          k
+            .selectFrom("app_public.credits as c")
+            .select(["c.id", "c.expires_at", "c.source_payment_id"])
+            .select(sql<number>`app_public.credit_remaining_cents(c.id)`.as("remaining_cents"))
+            .where("c.payer_id", "=", payerId),
+        );
 
         const issuedBills = bills.filter((b) => b.status === "issued" || b.status === "paid");
         const grossOutstandingCents = issuedBills.reduce((s, b) => s + b.total_cents, 0);
@@ -1519,9 +1522,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           refundTotal = Number(refundResult.total);
         }
 
-        const activeCredits = credits
-          .filter((c) => c.consumed_at === null)
-          .reduce((s, c) => s + c.amount_cents, 0);
+        const activeCredits = unexpiredCreditTotal(creditRemaining, now);
         const payTotal = payments.reduce((s, p) => s + p.amount_cents, 0);
         const paymentsNet = payTotal - refundTotal;
         const materializedCreditTotal = credits
@@ -1668,6 +1669,26 @@ const CreditWithRemainingRow = Schema.Struct({
   /** What bills and deposits have not used (app_public.credit_remaining_cents). */
   remaining_cents: Schema.Finite,
 });
+
+/** What each payer's credits hold, for the payer summaries: the stored columns the sums need, plus credit_remaining_cents. */
+const PayerCreditRemainingRow = Schema.Struct({
+  payer_id: Schema.String,
+  amount_cents: Schema.Finite,
+  source_payment_id: Schema.NullOr(Schema.String),
+  expires_at: Schema.NullOr(Schema.Date),
+  remaining_cents: Schema.Finite,
+});
+
+/** What a payer's credits hold: each at app_public.credit_remaining_cents, expired credits at nothing. */
+const unexpiredCreditTotal = (
+  credits: ReadonlyArray<{ expires_at: Date | null; remaining_cents: number }>,
+  now: Date,
+): number =>
+  credits.reduce(
+    (sum, c) =>
+      sum + (c.expires_at && new Date(c.expires_at) <= now ? 0 : Math.max(0, c.remaining_cents)),
+    0,
+  );
 
 const PayerRow = Schema.Struct({
   id: Schema.String,
