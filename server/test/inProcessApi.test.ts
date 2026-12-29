@@ -1,5 +1,6 @@
-import { expect, it } from "@effect/vitest";
-import { Effect, Exit, Layer } from "effect";
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import { expect, it, vi } from "@effect/vitest";
+import { Effect, Exit, FileSystem, Layer } from "effect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import { Contract } from "../../shared/httpApi.js";
 import { InProcessApi } from "../inProcessApi.js";
@@ -47,5 +48,29 @@ it.layer(
       expect(contractRoutes.length).toBeGreaterThan(0);
       expect(unanswered).toEqual([]);
     }),
+  );
+
+  // A multipart form is written to a temporary folder that the request's Scope removes. With the
+  // application's Scope in its place, each upload would stay on disk until the server stops.
+  it.effect("removes the temporary folder of a multipart form when its request ends", () =>
+    Effect.gen(function* () {
+      const { handler } = yield* InProcessApi;
+      const fs = yield* FileSystem.FileSystem;
+      const temporary = yield* fs.makeTempDirectoryScoped();
+      vi.stubEnv("TMPDIR", temporary);
+      yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));
+      const body = new FormData();
+      body.set("error", "access_denied");
+      yield* handler.pipe(
+        Effect.provideService(
+          HttpServerRequest.HttpServerRequest,
+          HttpServerRequest.fromWeb(
+            new Request("http://api.internal/api/oauth/apple/callback", { method: "POST", body }),
+          ),
+        ),
+        Effect.scoped,
+      );
+      expect(yield* fs.readDirectory(temporary)).toEqual([]);
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
   );
 });

@@ -4,6 +4,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
+import { Scope } from "effect/Scope";
 import { Contract } from "../shared/httpApi.js";
 import { InProcessOrigin, loopbackClient } from "./loopback.js";
 import { clientAddressHeader } from "./rateLimit.js";
@@ -17,7 +18,8 @@ import { HttpApiLive, type ApplicationServices } from "./runtime.js";
  */
 export class InProcessApi extends Context.Service<InProcessApi>()("dfg-rocks/inProcessApi", {
   make: Effect.gen(function* () {
-    const services = yield* Effect.context<ApplicationServices>();
+    // Without the Scope of this build, so each request keeps its own and its uploads are removed.
+    const services = Context.omit(Scope)(yield* Effect.context<ApplicationServices | Scope>());
     const handler = (yield* HttpRouter.toHttpEffect(HttpApiLive)).pipe(
       Effect.provideContext(services),
     );
