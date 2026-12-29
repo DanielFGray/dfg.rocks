@@ -237,7 +237,7 @@ function About() {
     <Section id="about">
       <div className="grid grid-cols-1 items-center gap-10 md:grid-cols-2 md:gap-16">
         <div className="max-h-[50vh] w-full overflow-hidden rounded-xl">
-          <img className="block h-full w-full object-cover" src={site.gravatar} alt={site.name} />
+          <img className="block h-full w-full object-cover" src="/photo.jpg" alt={site.name} />
         </div>
         <div>
           <SectionHeading label={about.sectionLabel} heading={about.heading} />
