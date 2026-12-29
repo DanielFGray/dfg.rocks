@@ -62,6 +62,9 @@ import { GoogleCalendar } from "./services/googleCalendar.js";
 import { HomeAddresses } from "./services/homeAddresses.js";
 import { PaymentHandles } from "./services/paymentHandles.js";
 import { PaymentHandlesAdminApiGroupLive } from "./api/paymentHandles.js";
+import { StudioRates } from "./services/studioRates.js";
+import { GoogleIdentity } from "./services/googleIdentity.js";
+import { StudioRatesAdminApiGroupLive } from "./api/studioRates.js";
 import { DrivingRoutes } from "./services/drivingRoutes.js";
 import { LessonPolicy } from "./services/lessonPolicy.js";
 import { Contact } from "./services/contact.js";
@@ -143,6 +146,18 @@ const googleCalendarLayer = Layer.unwrap(
   }),
 );
 
+// E2E runs sign in as the account the testing API names, with no request to Google.
+// GoogleIdentityFake stays in the context for that API; outside E2E it is absent.
+const googleIdentityLayer = Layer.unwrap(
+  Effect.gen(function* () {
+    if ((yield* Config.String("NODE_ENV")) !== "test") return GoogleIdentity.layer;
+    const { GoogleIdentityFake } = yield* Effect.promise(
+      () => import("./services/googleIdentityFake.js"),
+    );
+    return GoogleIdentityFake.layerIdentity;
+  }),
+);
+
 // E2E runs answer OpenRouteService from a fake that places an address by its text, so no address
 // leaves the test server. The fake module loads only then.
 const drivingRoutesLayer = Layer.unwrap(
@@ -175,6 +190,7 @@ const servicesLayer = Layer.mergeAll(
   Auth.layer,
   MyBills.layer,
   PaymentHandles.layer,
+  StudioRates.layer,
   stripeLayer,
   // The webhook calls Stripe through the same client as the app, so E2E's fake answers it too.
   StripeWebhook.layer.pipe(Layer.provide(stripeLayer)),
@@ -184,7 +200,7 @@ const servicesLayer = Layer.mergeAll(
   Files.layer,
   Contact.layer,
   BetaApplications.layer,
-  OAuth.layer,
+  OAuth.layer.pipe(Layer.provideMerge(googleIdentityLayer)),
   Testimonials.layer,
   Account.layer,
   Families.layer,
@@ -256,6 +272,7 @@ const GroupHandlersLive = Layer.mergeAll(
   HomeAddressesApiGroupLive,
   HomeAddressesStaffApiGroupLive,
   MileageSettingsAdminApiGroupLive,
+  StudioRatesAdminApiGroupLive,
   PaymentHandlesAdminApiGroupLive,
 );
 

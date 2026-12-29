@@ -1,11 +1,4 @@
-import {
-  Apple,
-  ArcticFetchError,
-  Google,
-  OAuth2RequestError,
-  generateCodeVerifier,
-  generateState,
-} from "arctic";
+import { Apple, generateCodeVerifier, generateState } from "arctic";
 import { Config, Context, Option, Duration, Effect, Layer, Redacted } from "effect";
 import * as S from "effect/Schema";
 import { sql } from "kysely";
@@ -13,9 +6,10 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { UserRow } from "./users.js";
 import { OwnerPool } from "../pools.js";
 import { runnerOn } from "@danielfgray/stompbox/db";
-import { AccountRole, BooleanFromString } from "../../shared/schemas.js";
+import { AccountRole } from "../../shared/schemas.js";
+import { GoogleIdentity, mapOAuthError } from "./googleIdentity.js";
 import { ServiceUnavailable } from "@danielfgray/stompbox/http";
-import { BadGateway, Denied } from "../../shared/api/errors.js";
+import { Denied } from "../../shared/api/errors.js";
 import type { DB } from "../../generated/db.js";
 
 const OAuthUserRow = S.Struct({
@@ -32,6 +26,7 @@ export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
     // The pool is bound here, so the OAuth methods stay free of OwnerPool in
     // their context: the public handlers call them where no pool is provided.
     const owner = runnerOn<DB, never>(Effect.succeed(yield* OwnerPool));
+    const google = yield* GoogleIdentity;
     return {
       createAuthorizationRequest: Effect.fnUntraced(function* (
         provider: OAuthProvider,
@@ -42,12 +37,7 @@ export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
         const state = generateState();
         if (provider === "google") {
           const codeVerifier = generateCodeVerifier();
-          const url = (yield* getGoogleClientEffect(rootUrl)).createAuthorizationURL(
-            state,
-            codeVerifier,
-            [...oauthScopeByProvider.google],
-          );
-          url.searchParams.set("access_type", "offline");
+          const url = yield* google.authorizationUrl(rootUrl, state, codeVerifier);
           return {
             state: {
               state,
@@ -57,9 +47,10 @@ export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
             url,
           };
         }
-        const url = (yield* getAppleClientEffect(rootUrl)).createAuthorizationURL(state, [
-          ...oauthScopeByProvider.apple,
-        ]);
+        const url = (yield* getAppleClientEffect(rootUrl)).createAuthorizationURL(
+          state,
+          appleScopes,
+        );
         url.searchParams.set("response_mode", "form_post");
         return {
           state: {
@@ -89,13 +80,9 @@ export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
         };
       }),
 
-      exchangeGoogleCode: Effect.fnUntraced(function* (rootUrl: string, code: string, codeVerifier: string) {
-        const client = yield* getGoogleClientEffect(rootUrl);
-        return yield* Effect.tryPromise({
-          try: () => client.validateAuthorizationCode(code, codeVerifier),
-          catch: (error) => mapOAuthError("google", error),
-        });
-      }),
+      /** Who the callback's code belongs to, with the provider's tokens. */
+      signInWithGoogle: (rootUrl: string, code: string, codeVerifier: string) =>
+        google.signIn(rootUrl, code, codeVerifier),
 
       exchangeAppleCode: Effect.fnUntraced(function* (rootUrl: string, code: string) {
         const client = yield* getAppleClientEffect(rootUrl);
@@ -123,20 +110,18 @@ export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
         profile: unknown;
         tokens: unknown;
       }) {
-        return yield* owner.one(
-          OAuthUserRow,
-          (k) =>
-            k
-              .selectFrom(
-                sql<UserRow>`app_private.link_or_register_user(
+        return yield* owner.one(OAuthUserRow, (k) =>
+          k
+            .selectFrom(
+              sql<UserRow>`app_private.link_or_register_user(
             null,
             ${values.service},
             ${values.identifier},
             ${JSON.stringify(values.profile)}::json,
             ${JSON.stringify(values.tokens)}::json
           )`.as("u"),
-              )
-              .selectAll(),
+            )
+            .selectAll(),
         );
       }),
     };
@@ -145,12 +130,9 @@ export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
   static readonly layer = Layer.effect(this, this.make);
 }
 
-const oauthScopeByProvider = {
-  google: ["openid", "email", "profile"],
-  apple: ["name", "email"],
-} as const;
+const appleScopes = ["name", "email"];
 
-export type OAuthProvider = keyof typeof oauthScopeByProvider;
+export type OAuthProvider = "google" | "apple";
 
 type OAuthRequestState = {
   state: string;
@@ -177,25 +159,6 @@ function normalizeRedirect(value: unknown): string | undefined {
 function getRootOrigin(rootUrl: string): URL {
   return new URL(rootUrl);
 }
-
-function providerName(provider: OAuthProvider): string {
-  return provider === "google" ? "Google" : "Apple";
-}
-
-const googleConfig = Effect.gen(function* () {
-  return {
-    clientId: yield* Config.NonEmptyString("GOOGLE_CLIENT_ID"),
-    clientSecret: yield* Config.Redacted("GOOGLE_CLIENT_SECRET"),
-  };
-}).pipe(
-  Effect.mapError(
-    () =>
-      new ServiceUnavailable({
-        message: "Google OAuth is not configured",
-        reason: "misconfigured",
-      }),
-  ),
-);
 
 const appleConfigEffect = Effect.gen(function* () {
   return {
@@ -227,15 +190,6 @@ const normalizeApplePrivateKey = Effect.fnUntraced(function* (privateKey: string
     return yield* Effect.die(new Error("Apple OAuth private key is invalid"));
   }
   return Uint8Array.from(Buffer.from(base64, "base64"));
-});
-
-const getGoogleClientEffect = Effect.fnUntraced(function* (rootUrl: string) {
-  const config = yield* googleConfig;
-  return new Google(
-    config.clientId,
-    Redacted.value(config.clientSecret),
-    `${rootUrl}/api/oauth/google/callback`,
-  );
 });
 
 const getAppleClientEffect = Effect.fnUntraced(function* (rootUrl: string) {
@@ -287,20 +241,3 @@ export function decodeOAuthRedirect(value: unknown): string | undefined {
 export function getOAuthRedirectTarget(value: unknown): string {
   return normalizeRedirect(value) ?? "/dashboard";
 }
-
-function mapOAuthError(provider: OAuthProvider, error: unknown): Denied | BadGateway {
-  if (error instanceof OAuth2RequestError) {
-    return new Denied({
-      message: `${providerName(provider)} OAuth request failed (${error.code})`,
-    });
-  }
-  if (error instanceof ArcticFetchError) {
-    return new BadGateway({ message: `${providerName(provider)} OAuth request failed` });
-  }
-  return new BadGateway({ message: `${providerName(provider)} OAuth failed` });
-}
-
-export const emailVerifiedClaim = (claim: unknown): boolean =>
-  Option.getOrElse(S.decodeUnknownOption(EmailVerifiedClaim)(claim), () => false);
-
-const EmailVerifiedClaim = S.Union([S.Boolean, BooleanFromString]);

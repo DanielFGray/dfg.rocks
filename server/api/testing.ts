@@ -3,12 +3,15 @@
  * Enabled outside production so local development can use the helpers too.
  */
 import * as HttpApi from "effect/http-api/HttpApi";
+import { StudioRates as StudioRatesPayload } from "../../shared/api/studioRates.js";
+import { StudioRates } from "../services/studioRates.js";
+import { GoogleIdentityFake } from "../services/googleIdentityFake.js";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
-import { Config, Effect, Layer, Schema as S } from "effect";
+import { Config, Effect, Layer, Schema as S, Option } from "effect";
 import { ContactMethod } from "../../shared/contactOptions.js";
 import { SubscriptionPlan } from "../../shared/api/subscriptions.js";
 import { Testing } from "../services/testing.js";
@@ -269,6 +272,16 @@ export const testingGroup = HttpApiGroup.make("testing")
   )
   .add(HttpApiEndpoint.get("connectCalendar", "/testing/connect-calendar", {}))
   .add(
+    HttpApiEndpoint.get("signInAsGoogle", "/testing/sign-in-as-google", {
+      query: S.Struct({ email: S.String, name: S.String }),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("seedStudioRates", "/testing/seed-studio-rates", {
+      payload: StudioRatesPayload,
+    }),
+  )
+  .add(
     HttpApiEndpoint.get("payBookingDeposit", "/testing/pay-booking-deposit", {
       query: S.Struct({ username: S.String }),
     }),
@@ -524,6 +537,25 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
       "connectCalendar",
       Effect.fnUntraced(function* () {
         yield* Testing.use((testingService) => testingService.connectCalendar());
+        return HttpServerResponse.jsonUnsafe({ success: true });
+      }, dieUnexpected),
+    )
+    .handle(
+      "signInAsGoogle",
+      Effect.fnUntraced(function* ({ query }) {
+        // The account the next "Sign in with Google" comes back as.
+        const fake = yield* Effect.serviceOption(GoogleIdentityFake);
+        if (Option.isNone(fake)) {
+          return yield* Effect.die("sign-in-as-google needs the Google fake (NODE_ENV=test)");
+        }
+        yield* fake.value.signInAs(query);
+        return HttpServerResponse.jsonUnsafe({ success: true });
+      }, dieUnexpected),
+    )
+    .handle(
+      "seedStudioRates",
+      Effect.fnUntraced(function* ({ payload }) {
+        yield* StudioRates.use((rates) => rates.save(payload));
         return HttpServerResponse.jsonUnsafe({ success: true });
       }, dieUnexpected),
     )

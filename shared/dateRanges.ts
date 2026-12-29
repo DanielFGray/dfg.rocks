@@ -1,6 +1,17 @@
-import { fromAbsolute, startOfWeek, toCalendarDate } from "@internationalized/date";
+import { fromAbsolute, parseDate, startOfWeek, toCalendarDate } from "@internationalized/date";
 
 export const BUSINESS_TIME_ZONE = "America/Chicago";
+
+/** A `YYYY-MM-DD` string that names a real day: 2030-02-30 and 2030-99-99 fail. */
+export function isCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  try {
+    parseDate(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export interface DateRange {
   /** Inclusive lower UTC instant. */

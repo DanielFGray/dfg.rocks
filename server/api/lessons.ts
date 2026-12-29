@@ -10,7 +10,6 @@ import { GoogleCalendar } from "../services/googleCalendar.js";
 import { resolveEffectiveStudent } from "../services/sessions.js";
 import { LessonPolicy } from "../services/lessonPolicy.js";
 import { NotFound } from "@danielfgray/stompbox/http";
-import { Denied } from "../../shared/api/errors.js";
 
 export const LessonsApiGroupLive = HttpApiBuilder.group(Contract, "lessons", (handlers) =>
   handlers
@@ -112,21 +111,6 @@ export const LessonsApiGroupLive = HttpApiBuilder.group(Contract, "lessons", (ha
       }),
     )
     .handle(
-      "availableSlots",
-      Effect.fnUntraced(function* ({ query }) {
-        if (!query.date) {
-          return yield* new Denied({ message: "Missing date" });
-        }
-        return yield* GoogleCalendar.use((googleCalendarService) =>
-          googleCalendarService.getAvailableSlots({
-            date: query.date,
-            days: query.days ?? 7,
-            duration: query.duration ?? 60,
-          }),
-        );
-      }),
-    )
-    .handle(
       "bookLesson",
       Effect.fnUntraced(function* ({ payload }) {
         const auth = yield* CurrentSession;
@@ -142,7 +126,10 @@ export const LessonsApiGroupLive = HttpApiBuilder.group(Contract, "lessons", (ha
           })
           .pipe(withAuthContext(auth.session.id));
         if (booking._tag === "Booked") {
-          return { _tag: "Booked", lesson: serializeLesson(booking.lesson) } as const;
+          return {
+            _tag: "Booked",
+            lesson: serializeLesson(booking.lesson),
+          } as const;
         }
         // The hold has committed; Stripe is called outside the visitor transaction. A failed call
         // releases the hold, so the slot does not stay blocked for half an hour.
@@ -160,7 +147,11 @@ export const LessonsApiGroupLive = HttpApiBuilder.group(Contract, "lessons", (ha
         );
         // Kept on the hold, so a payer who leaves Checkout can return to it or release the slot.
         yield* lessons
-          .attachCheckout({ holdId: booking.hold.id, sessionId: session.id, url: session.url })
+          .attachCheckout({
+            holdId: booking.hold.id,
+            sessionId: session.id,
+            url: session.url,
+          })
           .pipe(withAuthContext(auth.session.id));
         return { _tag: "PayDeposit", checkout_url: session.url } as const;
       }),

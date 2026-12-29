@@ -225,9 +225,7 @@ export const StudentAssignments = S.Struct({
   username: S.String,
   name: S.NullOr(S.String),
   email: S.NullOr(S.String),
-  materials: S.Array(
-    S.Struct({ ...AssignedMaterial.fields, takes: S.Array(PracticeTake) }),
-  ),
+  materials: S.Array(S.Struct({ ...AssignedMaterial.fields, takes: S.Array(PracticeTake) })),
 });
 
 export type StudentAssignments = S.Schema.Type<typeof StudentAssignments>;
@@ -312,11 +310,11 @@ export const FamilyInvitation = S.Struct({
 
 export type FamilyInvitation = S.Schema.Type<typeof FamilyInvitation>;
 
-export const LocationType = S.Union([
-  S.Literal("in_person_teacher_travels"),
-  S.Literal("in_person_student_travels"),
-  S.Literal("studio"),
-  S.Literal("online"),
+export const LocationType = S.Literals([
+  "in_person_teacher_travels",
+  "in_person_student_travels",
+  "studio",
+  "online",
 ]);
 
 export type LocationType = S.Schema.Type<typeof LocationType>;
