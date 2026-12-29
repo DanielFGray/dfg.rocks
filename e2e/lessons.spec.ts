@@ -141,7 +141,13 @@ test.describe("lesson management", () => {
       await page.getByTestId("nav-lessons").click();
       await expect(page.getByText("Stale Delete Student")).toBeVisible();
 
-      // A second tab deletes the same lesson while the first tab's page still shows it.
+      // Open the dialog while the lesson still exists. It captures the row the first tab is
+      // about to delete, so a realtime refetch that removes the row cannot close the dialog.
+      await page.getByTestId("delete-lesson").first().click();
+      const dialog = page.getByRole("alertdialog", { name: "Delete Lesson" });
+      await expect(dialog).toBeVisible();
+
+      // A second tab deletes the same lesson.
       const otherPage = await context.newPage();
       await otherPage.goto("/lessons");
       await otherPage.getByTestId("delete-lesson").first().click();
@@ -153,10 +159,8 @@ test.describe("lesson management", () => {
       ).not.toBeVisible();
       await otherPage.close();
 
-      // The first tab's row is now stale: the delete misses, and the refusal
+      // The first tab's dialog target is now stale: the delete misses, and the refusal
       // must keep the dialog open with the server's message.
-      await page.getByTestId("delete-lesson").first().click();
-      const dialog = page.getByRole("alertdialog", { name: "Delete Lesson" });
       await dialog.getByRole("button", { name: "Delete Forever" }).click();
       await expect(dialog.getByRole("alert")).toContainText("Lesson not found");
       await expect(dialog).toBeVisible();
