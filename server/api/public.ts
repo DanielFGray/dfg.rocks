@@ -14,7 +14,7 @@ import {
 import { Families } from "../services/families.js";
 import { Account } from "../services/account.js";
 import { Contact } from "../services/contact.js";
-import { OAuth } from "../services/oauth.js";
+import { OAuth, type OAuthProvider } from "../services/oauth.js";
 import { Sessions } from "../services/sessions.js";
 import { checkRateLimit, clientIdentifierFromHeaders } from "../rateLimit.js";
 import { FEEDBACK_EVENT, stripPageUrl } from "../../shared/feedback.js";
@@ -26,6 +26,38 @@ import { GoogleCalendar } from "../services/googleCalendar.js";
 import { StudioRates } from "../services/studioRates.js";
 import { setSessionCookie } from "./raw.js";
 import { Denied } from "../../shared/api/errors.js";
+
+const OAUTH_EMAIL_TAKEN_MESSAGE =
+  "An account already uses that email address. Sign in with your password.";
+
+/**
+ * A provider email that belongs to another account returns the browser to the login page with a
+ * message, not a raw API error, and clears the OAuth cookies the callback consumed.
+ */
+const oauthEmailTakenRedirect = Effect.fnUntraced(function* (
+  provider: OAuthProvider,
+  rootUrl: string,
+  redirectTarget: string | undefined,
+) {
+  const oauth = yield* OAuth;
+  const cookieOptions = yield* oauth.getOAuthCookieOptions(provider, rootUrl);
+  const query = new URLSearchParams({ error: OAUTH_EMAIL_TAKEN_MESSAGE });
+  if (redirectTarget) query.set("redirect", redirectTarget);
+  let response = HttpServerResponse.redirect(
+    new URL(`/login?${query.toString()}`, rootUrl).toString(),
+  );
+  response = yield* HttpServerResponse.expireCookie(
+    response,
+    getOAuthCookieName(provider),
+    cookieOptions,
+  ).pipe(Effect.orDie);
+  response = yield* HttpServerResponse.expireCookie(
+    response,
+    getOAuthRedirectCookieName(provider),
+    cookieOptions,
+  ).pipe(Effect.orDie);
+  return response;
+});
 
 export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (handlers) =>
   handlers
@@ -185,7 +217,10 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
             profile: userInfo,
             tokens,
           }),
-        );
+        ).pipe(Effect.catchTag("OAuthEmailTaken", () => Effect.succeed(null)));
+        if (user === null) {
+          return yield* oauthEmailTakenRedirect("google", rootUrl, redirectTarget);
+        }
         const session = yield* Users.use((userService) =>
           userService.sessionFromUser({ ...user, name: user.name ?? "" }),
         );
@@ -311,7 +346,10 @@ export const PublicApiGroupLive = HttpApiBuilder.group(Contract, "public", (hand
             profile,
             tokens: tokens.data,
           }),
-        );
+        ).pipe(Effect.catchTag("OAuthEmailTaken", () => Effect.succeed(null)));
+        if (linkedUser === null) {
+          return yield* oauthEmailTakenRedirect("apple", rootUrl, redirectTarget);
+        }
         const session = yield* Users.use((userService) =>
           userService.sessionFromUser({
             ...linkedUser,

@@ -273,7 +273,11 @@ export const testingGroup = HttpApiGroup.make("testing")
   .add(HttpApiEndpoint.get("connectCalendar", "/testing/connect-calendar", {}))
   .add(
     HttpApiEndpoint.get("signInAsGoogle", "/testing/sign-in-as-google", {
-      query: S.Struct({ email: S.String, name: S.String }),
+      query: S.Struct({
+        email: S.String,
+        name: S.String,
+        email_verified: S.optional(BooleanFromString),
+      }),
     }),
   )
   .add(
