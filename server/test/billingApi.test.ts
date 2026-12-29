@@ -380,6 +380,26 @@ describe("Admin Billing API", () => {
     expect(secondIssue.status).toBe(409);
   });
 
+  it("answers a query the database refuses as invalid input, not as a missing bill", async () => {
+    const issue = async (id: string) => {
+      const res = await req("POST", `/api/admin/billing/bills/${id}/issue`, {
+        cookie: adminCookie,
+      });
+      return { status: res.status, body: await resJson(res) };
+    };
+    const absentId = "00000000-0000-0000-0000-000000000000";
+
+    expect(await issue(absentId)).toMatchObject({
+      status: 404,
+      body: { _tag: "BillNotFoundError" },
+    });
+    // A URL that lost its last character: PostgreSQL refuses the id, so the query fails.
+    expect(await issue(absentId.slice(0, -1))).toMatchObject({
+      status: 400,
+      body: { _tag: "InvalidOperation", reason: "invalid_input" },
+    });
+  });
+
   // ==================================================================
   // Void bill
   // ==================================================================
