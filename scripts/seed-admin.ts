@@ -32,32 +32,22 @@ const seedAdmin = Effect.gen(function* () {
     return;
   }
 
-  const user = yield* owner.one(
-    IdRow,
-    (k) =>
-      k
-        .selectFrom(
-          sql<{ id: string }>`
-          app_private.create_user(
-            ${username}::citext,
-            ${email}::citext,
-            ${name},
-            'admin'::app_public.user_role
+  // One statement, so a failure leaves no account without its password or role.
+  yield* owner.exec((k) =>
+    k
+      .selectFrom(
+        sql<{ id: string }>`
+          app_private.really_create_user(
+            username => ${username}::citext,
+            name => ${name},
+            avatar_url => null,
+            email_is_verified => true,
+            email => ${email}::citext,
+            password => ${Redacted.value(password)}
           )
         `.as("u"),
-        )
-        .select("id"),
-  );
-
-  yield* owner.exec((k) =>
-    k.selectNoFrom((eb) =>
-      eb
-        .fn<void>("app_private.set_password", [
-          sql`${user.id}::uuid`,
-          eb.val(Redacted.value(password)),
-        ])
-        .as("set_password"),
-    ),
+      )
+      .select(sql`app_private.admit_user(u.id, 'admin')`.as("admitted")),
   );
 
   yield* Effect.log(`Created admin user '${username}' (${email})`);
