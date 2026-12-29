@@ -94,7 +94,7 @@ type TestingApi = {
   /** Connects the server's in-memory calendar with no events, so booking shows slots. */
   connectCalendar(): Promise<void>;
   /** The account the next "Sign in with Google" comes back as. */
-  signInAsGoogle(data: { email: string; name: string }): Promise<void>;
+  signInAsGoogle(data: { email: string; name: string; email_verified?: boolean }): Promise<void>;
   /** The studio's default price for each place, as admin settings saves them. */
   seedStudioRates(
     rates: Array<{
@@ -405,7 +405,11 @@ export const test = base.extend<{
       },
 
       async signInAsGoogle(data) {
-        await get("sign-in-as-google", data);
+        await get("sign-in-as-google", {
+          email: data.email,
+          name: data.name,
+          email_verified: data.email_verified?.toString(),
+        });
       },
 
       async seedStudioRates(rates) {

@@ -5,7 +5,7 @@ import { sql } from "kysely";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { UserRow } from "./users.js";
 import { OwnerPool } from "../pools.js";
-import { runnerOn } from "@danielfgray/stompbox/db";
+import { onSqlState, runnerOn } from "@danielfgray/stompbox/db";
 import { AccountRole } from "../../shared/schemas.js";
 import { GoogleIdentity, mapOAuthError } from "./googleIdentity.js";
 import { ServiceUnavailable } from "@danielfgray/stompbox/http";
@@ -19,6 +19,12 @@ const OAuthUserRow = S.Struct({
   role: AccountRole,
   is_verified: S.Boolean,
 });
+
+/** The provider's unverified email matches an address that already has an account. */
+export class OAuthEmailTaken extends S.TaggedError<
+  OAuthEmailTaken,
+  { readonly brand: unique symbol }
+>()("OAuthEmailTaken", {}) {}
 
 /** Accounts that sign in through an OAuth provider. */
 export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
@@ -110,19 +116,26 @@ export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
         profile: unknown;
         tokens: unknown;
       }) {
-        return yield* owner.one(OAuthUserRow, (k) =>
-          k
-            .selectFrom(
-              sql<UserRow>`app_private.link_or_register_user(
+        return yield* owner
+          .one(OAuthUserRow, (k) =>
+            k
+              .selectFrom(
+                sql<UserRow>`app_private.link_or_register_user(
             null,
             ${values.service},
             ${values.identifier},
             ${JSON.stringify(values.profile)}::json,
             ${JSON.stringify(values.tokens)}::json
           )`.as("u"),
-            )
-            .selectAll(),
-        );
+              )
+              .selectAll(),
+          )
+          .pipe(
+            onSqlState({
+              // Registering another account on the existing verified address is refused.
+              EMTKN: () => new OAuthEmailTaken(),
+            }),
+          );
       }),
     };
   }),
