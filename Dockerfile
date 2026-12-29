@@ -9,6 +9,7 @@ RUN bun install --frozen-lockfile --production --ignore-scripts
 FROM base AS build
 COPY package.json bun.lock ./
 COPY patches ./patches
+COPY scripts/checkPatches.ts ./scripts/
 RUN bun install --frozen-lockfile
 COPY . .
 RUN bun run build
