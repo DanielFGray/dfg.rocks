@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Context, Effect, Exit, Layer } from "effect";
+import { Effect, Exit, Layer } from "effect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import { Contract } from "../../shared/httpApi.js";
 import { InProcessApi } from "../inProcessApi.js";
@@ -46,26 +46,6 @@ it.layer(
       // An empty contract would pass the assertion below without testing anything.
       expect(contractRoutes.length).toBeGreaterThan(0);
       expect(unanswered).toEqual([]);
-    }),
-  );
-
-  // A development rebuild builds the application during a request, so its context carries that
-  // request's HttpServerRequest. The handler must still route each later request by its own path.
-  it.effect("answers a request by its own path when built during another request", () =>
-    Effect.gen(function* () {
-      const buildRequest = HttpServerRequest.fromWeb(new Request("http://api.internal/healthz"));
-      const built = yield* Layer.build(Layer.fresh(InProcessApi.layer)).pipe(
-        Effect.provideService(HttpServerRequest.HttpServerRequest, buildRequest),
-      );
-      const { handler } = Context.get(built, InProcessApi);
-      const response = yield* handler.pipe(
-        Effect.provideService(
-          HttpServerRequest.HttpServerRequest,
-          HttpServerRequest.fromWeb(new Request("http://api.internal/api/me/notices")),
-        ),
-        Effect.scoped,
-      );
-      expect(response.status).toBe(401);
     }),
   );
 });

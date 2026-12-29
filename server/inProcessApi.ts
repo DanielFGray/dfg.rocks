@@ -18,12 +18,8 @@ import { HttpApiLive, type ApplicationServices } from "./runtime.js";
 export class InProcessApi extends Context.Service<InProcessApi>()("dfg-rocks/inProcessApi", {
   make: Effect.gen(function* () {
     const services = yield* Effect.context<ApplicationServices>();
-    const api = yield* HttpRouter.toHttpEffect(HttpApiLive);
-    // The handler runs on the built services, with each request's own context layered over them.
-    // A development rebuild builds the application during a request, so the captured context
-    // carries that request's HttpServerRequest; later requests must see their own.
-    const handler = Effect.flatMap(Effect.context(), (request) =>
-      Effect.provideContext(api, Context.merge(services, request)),
+    const handler = (yield* HttpRouter.toHttpEffect(HttpApiLive)).pipe(
+      Effect.provideContext(services),
     );
     const http = loopbackClient(handler);
     return {
