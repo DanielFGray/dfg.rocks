@@ -278,10 +278,7 @@ describe("Billing ledger foundation", () => {
         );
 
         // 3000 - 2000 applied to the bill; the expired 5000 counts nothing.
-        const summaries = yield* svc.listPayers().pipe(withAuthContext(adminSessionId));
-        const summary = summaries.find((s) => s.payer_id === otherPayerId);
-        expect(summary?.credit_balance_cents).toBe(1000);
-
+        // My bills (getPayerBalance) and the admin's payer detail must agree.
         const balance = yield* svc
           .getPayerBalance(otherPayerId)
           .pipe(withAuthContext(adminSessionId));

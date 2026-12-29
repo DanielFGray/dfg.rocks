@@ -1314,15 +1314,9 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           else studentsByPayer.set(payer_id, [{ id, name }]);
         }
 
-        const [allBills, allPayments, allCredits] = yield* Effect.all([
+        const [allBills, allPayments] = yield* Effect.all([
           visitor.all(BillColumns, (k) => k.selectFrom("app_public.bills").selectAll()),
           visitor.all(PaymentColumns, (k) => k.selectFrom("app_public.payments").selectAll()),
-          visitor.all(PayerCreditRemainingRow, (k) =>
-            k
-              .selectFrom("app_public.credits")
-              .select(["payer_id", "amount_cents", "source_payment_id", "expires_at"])
-              .select(sql<number>`app_public.credit_remaining_cents(id)`.as("remaining_cents")),
-          ),
         ]);
 
         const payMap = new Map<string, Array<(typeof allPayments)[number]>>();
@@ -1337,13 +1331,6 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           const arr = billMap.get(b.payer_id);
           if (arr) arr.push(b);
           else billMap.set(b.payer_id, [b]);
-        }
-
-        const creditMap = new Map<string, Array<(typeof allCredits)[number]>>();
-        for (const c of allCredits) {
-          const arr = creditMap.get(c.payer_id);
-          if (arr) arr.push(c);
-          else creditMap.set(c.payer_id, [c]);
         }
 
         const allPaymentIds = allPayments.map((p) => p.id);
@@ -1389,13 +1376,11 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           total_paid_cents: number;
           outstanding_cents: number;
           overdue_cents: number;
-          credit_balance_cents: number;
         }> = [];
 
         for (const payer of payers) {
           const payerBills = billMap.get(payer.id) ?? [];
           const payerPayments = payMap.get(payer.id) ?? [];
-          const payerCredits = creditMap.get(payer.id) ?? [];
 
           const issuedBills = payerBills.filter(
             (b) => b.status === "issued" || b.status === "paid",
@@ -1421,13 +1406,6 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           }
           const overdueCents = Math.max(0, overdueTotal - overduePaid);
 
-          const activeCredits = unexpiredCreditTotal(payerCredits, now);
-
-          const payTotal = payerPayments.reduce((s, p) => s + p.amount_cents, 0);
-          const materializedCreditTotal = payerCredits
-            .filter((c) => c.source_payment_id !== null)
-            .reduce((s, c) => s + c.amount_cents, 0);
-          const unallocatedPayments = payTotal - totalPaidCents - materializedCreditTotal;
           summaries.push({
             payer_id: payer.id,
             payer_name: payer.name,
@@ -1437,7 +1415,6 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
             total_paid_cents: totalPaidCents,
             outstanding_cents: outstandingCents,
             overdue_cents: overdueCents,
-            credit_balance_cents: activeCredits + Math.max(0, unallocatedPayments),
           });
         }
 
@@ -1457,7 +1434,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           () => new NotFound({ message: "Payer not found" }),
         );
 
-        const [bills, payments, credits] = yield* Effect.all([
+        const [bills, payments, creditRows] = yield* Effect.all([
           visitor.all(BillColumns, (k) =>
             k
               .selectFrom("app_public.bills")
@@ -1472,21 +1449,16 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
               .where("payer_id", "=", payerId)
               .orderBy("received_at", "desc"),
           ),
-          visitor.all(CreditColumns, (k) =>
+          visitor.all(CreditDetailRow, (k) =>
             k
               .selectFrom("app_public.credits")
               .selectAll()
+              .select(sql<number>`app_public.credit_remaining_cents(id)`.as("remaining_cents"))
               .where("payer_id", "=", payerId)
               .orderBy("created_at", "desc"),
           ),
         ]);
-        const creditRemaining = yield* visitor.all(CreditWithRemainingRow, (k) =>
-          k
-            .selectFrom("app_public.credits as c")
-            .select(["c.id", "c.expires_at", "c.source_payment_id"])
-            .select(sql<number>`app_public.credit_remaining_cents(c.id)`.as("remaining_cents"))
-            .where("c.payer_id", "=", payerId),
-        );
+        const credits = creditRows.map(({ remaining_cents: _remaining_cents, ...credit }) => credit);
 
         const issuedBills = bills.filter((b) => b.status === "issued" || b.status === "paid");
         const grossOutstandingCents = issuedBills.reduce((s, b) => s + b.total_cents, 0);
@@ -1522,7 +1494,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           refundTotal = Number(refundResult.total);
         }
 
-        const activeCredits = unexpiredCreditTotal(creditRemaining, now);
+        const activeCredits = unexpiredCreditTotal(creditRows, now);
         const payTotal = payments.reduce((s, p) => s + p.amount_cents, 0);
         const paymentsNet = payTotal - refundTotal;
         const materializedCreditTotal = credits
@@ -1670,15 +1642,6 @@ const CreditWithRemainingRow = Schema.Struct({
   remaining_cents: Schema.Finite,
 });
 
-/** What each payer's credits hold, for the payer summaries: the stored columns the sums need, plus credit_remaining_cents. */
-const PayerCreditRemainingRow = Schema.Struct({
-  payer_id: Schema.String,
-  amount_cents: Schema.Finite,
-  source_payment_id: Schema.NullOr(Schema.String),
-  expires_at: Schema.NullOr(Schema.Date),
-  remaining_cents: Schema.Finite,
-});
-
 /** What a payer's credits hold: each at app_public.credit_remaining_cents, expired credits at nothing. */
 const unexpiredCreditTotal = (
   credits: ReadonlyArray<{ expires_at: Date | null; remaining_cents: number }>,
@@ -1777,6 +1740,12 @@ export const CreditColumns = Schema.Struct({
   expires_at: Schema.NullOr(Schema.Date),
   consumed_at: Schema.NullOr(Schema.Date),
   created_at: Schema.Date,
+});
+
+/** One payer's credits as the detail returns them, plus what bills and deposits have left of each (credit_remaining_cents). */
+const CreditDetailRow = Schema.Struct({
+  ...CreditColumns.fields,
+  remaining_cents: Schema.Finite,
 });
 
 export const RefundColumns = Schema.Struct({
