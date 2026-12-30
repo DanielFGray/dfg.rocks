@@ -184,7 +184,7 @@ finish() {
 # Replace the example below. Set TOTAL_STAGES to match the stages you write.
 # ──────────────────────────────────────────────────────────────────────────
 
-# Stripe go-live for dfg.rocks (task ts-c53b8f). Two phases: test keys and two purchases on the
+# Stripe go-live for dfg.rocks (task ts-ac82ad). Two phases: test keys and two purchases on the
 # staged copy (a subscription, then a booking deposit), then live keys just before the release. The
 # staged copy and production read the same OpenBao path (secret/data/dfg-rocks), so after stage 12
 # the staged copy runs on live keys too (server-ansible task ts-7e43c4). Delete this script once
@@ -516,4 +516,4 @@ pause
 
 finish
 (( ${#WRITTEN_KV[@]} )) && note "stored ${#WRITTEN_KV[@]} OpenBao key(s): ${WRITTEN_KV[*]}"
-note "Mark the task done: tasks done ts-c53b8f"
+note "Mark the task done: tasks done ts-ac82ad"
