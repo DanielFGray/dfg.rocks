@@ -32,6 +32,7 @@ import type {
   Material,
   ModuleWithMaterials,
   PersonSummary,
+  FreeMember,
   User,
 } from "../../shared/schemas.js";
 import type { AvailableSlots } from "../../shared/api/lessons.js";
@@ -228,6 +229,25 @@ export const getPeoplePageData = createServerFn({ method: "GET" }).handler(() =>
         families: families.map(serializeFamily),
         pendingInvitations,
       } satisfies PeoplePageData;
+    }),
+  ),
+);
+
+/** The free-members view of the People page: one row per free member, with its matched submissions. */
+export type FreeMembersPageData = {
+  members: readonly FreeMember[];
+};
+
+export const getFreeMembersPageData = createServerFn({ method: "GET" }).handler(() =>
+  runServerEffect(
+    Effect.gen(function* () {
+      const session = yield* Sessions.use((sessions) =>
+        sessions.requireStaffSession(getCookie("session")),
+      );
+      const members = yield* People.use((people) =>
+        people.listFreeMembers(),
+      ).pipe(withAuthContext(session.session.id));
+      return { members } satisfies FreeMembersPageData;
     }),
   ),
 );

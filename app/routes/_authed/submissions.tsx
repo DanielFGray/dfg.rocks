@@ -1,6 +1,6 @@
 import { Effect, Option, Schema as S } from "effect";
 import { useEffect, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { requireCapability } from "../../lib/requireCapability.js";
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api.js";
@@ -179,6 +179,16 @@ function SubmissionsPage() {
                       <a href={`mailto:${s.email}`} className="text-accent hover:underline">
                         {s.email}
                       </a>
+                      {s.account_id ? (
+                        <Link
+                          to="/people/$id"
+                          params={{ id: s.account_id }}
+                          data-testid="submission-account"
+                          className="text-accent no-underline hover:underline"
+                        >
+                          Has an account: @{s.account_username}
+                        </Link>
+                      ) : null}
                       {s.phone ? <span>{formatPhone(s.phone)}</span> : null}
                       <span className="rounded-full border border-overlay/10 px-2 py-0.5 text-xs">
                         {s.instrument}

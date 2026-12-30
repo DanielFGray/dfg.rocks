@@ -1,0 +1,164 @@
+import { test, expect, loginViaUi } from "./helpers.js";
+
+/**
+ * The admin's free-members list on the People page, under the "Free members" role filter: what
+ * each row shows, and the actions that admit an account. A submission's address is free text, so
+ * the match it shows is read-only context.
+ */
+
+const adminUi = async (page: import("@playwright/test").Page) => {
+  await loginViaUi(page, "test_admin", "testpassword123");
+  await page.getByTestId("nav-people").click();
+  await expect(page.getByTestId("people")).toBeVisible();
+  await page.getByTestId("people-role-filter").click();
+  await page.getByTestId("select-option-free").click();
+};
+
+test.describe("free members list", () => {
+  test("a free member shows sign-up, provider, last session and its matched submissions", async ({
+    page,
+    testing,
+  }) => {
+    await testing.login();
+    await testing.login({
+      username: "test_freemember",
+      role: null,
+      name: "Fay Free",
+      email: "fay.free@example.com",
+    });
+    // The submission's address is typed by a visitor: it matches in another case.
+    await testing.seedSubmission({ name: "Fay Inquirer", email: "FAY.FREE@example.com" });
+    await testing.seedSubmission({ name: "Stray Inquirer", email: "stray@example.com" });
+
+    await adminUi(page);
+
+    const member = page.getByTestId("free-member").filter({ hasText: "Fay Free" });
+    await expect(member).toBeVisible();
+    await expect(member.getByTestId("free-member-provider")).toContainText("Password");
+    await expect(member.getByText(/Signed up /)).toBeVisible();
+    await expect(member.getByText(/Last session /)).toBeVisible();
+
+    const submission = member.getByTestId("free-member-submission");
+    await expect(submission).toContainText("Fay Inquirer");
+    await expect(submission).toContainText("FAY.FREE@example.com");
+    // Another visitor's submission never matches.
+    await expect(page.getByTestId("free-member-submission").filter({ hasText: "Stray Inquirer" })).toHaveCount(0);
+  });
+
+  test("admitting as a student from the list gives the role", async ({ page, testing }) => {
+    await testing.login();
+    await testing.login({
+      username: "test_admit_member",
+      role: null,
+      name: "Ada Admit",
+      email: "ada.admit@example.com",
+    });
+
+    await adminUi(page);
+    const member = page.getByTestId("free-member").filter({ hasText: "Ada Admit" });
+    await member.getByTestId("admit-student").click();
+
+    const dialog = page.getByRole("alertdialog", { name: "Admit as student?" });
+    await dialog.getByRole("button", { name: "Admit" }).click();
+
+    // The admitted account leaves the free list.
+    await expect(member).toHaveCount(0);
+
+    // The role filter the account holds is now the role it was admitted to.
+    await page.getByTestId("people-role-filter").click();
+    await page.getByTestId("select-option-student").click();
+    await expect(
+      page.getByTestId("people").getByText("Ada Admit").locator("xpath=ancestor::div[contains(@class,'rounded-xl')]").first(),
+    ).toBeVisible();
+  });
+
+  test("setting a rate and enrolling from the list admit the member", async ({ page, testing }) => {
+    await testing.login();
+    await testing.login({
+      username: "test_rate_member",
+      role: null,
+      name: "Rory Rate",
+      email: "rory.rate@example.com",
+    });
+    await testing.login({
+      username: "test_enroll_member",
+      role: null,
+      name: "Ellie Enroll",
+      email: "ellie.enroll@example.com",
+    });
+    await testing.seedCourse({ title: "Test: Enrollment Course", instrument: "Drums" });
+
+    await adminUi(page);
+
+    const rateMember = page.getByTestId("free-member").filter({ hasText: "Rory Rate" });
+    await rateMember.getByRole("button", { name: "Set rate" }).click();
+    const rateForm = page.getByTestId("student-rate-form");
+    await rateForm.getByLabel("Rate amount (USD)").fill("180");
+    await rateForm.getByRole("button", { name: "Save rate" }).click();
+    await expect(rateMember).toHaveCount(0);
+
+    const enrollMember = page.getByTestId("free-member").filter({ hasText: "Ellie Enroll" });
+    await enrollMember.getByRole("button", { name: "Enroll" }).click();
+    const enrollForm = page.getByTestId("enroll-form");
+    await enrollForm.getByRole("button", { name: /Course/ }).click();
+    const courseOption = page.getByRole("option", { name: /Test: Enrollment Course/ });
+    await expect(courseOption).toBeVisible();
+    await courseOption.click();
+    await enrollForm.getByRole("button", { name: "Enroll", exact: true }).click();
+    await expect(enrollMember).toHaveCount(0);
+  });
+
+  test("add to family puts the account into the family and admits nothing", async ({
+    page,
+    testing,
+  }) => {
+    await testing.login();
+    await testing.login({
+      username: "test_family_member",
+      role: null,
+      name: "Fina Family",
+      email: "fina.family@example.com",
+    });
+    await testing.seedFamily({ name: "Free Member Family", slug: "free-member-family" });
+
+    await adminUi(page);
+    const member = page.getByTestId("free-member").filter({ hasText: "Fina Family" });
+    await member.getByRole("button", { name: "Add to family" }).click();
+
+    const dialog = page.getByRole("alertdialog", { name: "Add to family" });
+    await dialog.getByTestId("add-family-select").click();
+    await page.getByRole("option", { name: "Free Member Family" }).click();
+    await dialog.getByRole("button", { name: "Add" }).click();
+
+    // The account stays a free member: adding to a family admits nothing.
+    await expect(member).toBeVisible();
+
+    await page.getByTestId("people-role-filter").click();
+    await page.getByTestId("select-option-all").click();
+    await page.getByRole("link", { name: "Fina Family" }).click();
+    await expect(page.getByTestId("person-families")).toContainText("Free Member Family");
+  });
+});
+
+test.describe("submissions account match", () => {
+  test("a submission whose address matches a verified account links to it", async ({
+    page,
+    testing,
+  }) => {
+    await testing.login();
+    await testing.login({
+      username: "test_match_member",
+      role: null,
+      name: "Mia Match",
+      email: "mia.match@example.com",
+    });
+    await testing.seedSubmission({ name: "Matched Inquirer", email: "MIA.MATCH@example.com" });
+
+    await loginViaUi(page, "test_admin", "testpassword123");
+    await page.getByTestId("nav-submissions").click();
+    const row = page.getByTestId("submission").filter({ hasText: "Matched Inquirer" });
+    await row.getByTestId("submission-account").click();
+    await expect(page.getByTestId("person-detail")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Mia Match" })).toBeVisible();
+  });
+});

@@ -3,9 +3,12 @@ import { Effect } from "effect";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { requireCapability } from "../../lib/requireCapability.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
-import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api.js";
+import type { Family } from "../../../shared/schemas.js";
 import {
+  adminCoursesQuery,
+  freeMembersQuery,
   invalidateAccountQueries,
   invalidateFamilyQueries,
   peoplePageQuery,
@@ -19,6 +22,7 @@ import { QrInviteModal } from "../../components/students/QrInviteModal.js";
 import { InviteAccountModal } from "../../components/students/InviteAccountModal.js";
 import { PendingInvitations } from "../../components/students/PendingInvitations.js";
 import { CreateFamilyModal } from "../../components/students/CreateFamilyModal.js";
+import { FreeMembersList } from "../../components/students/FreeMembersList.js";
 
 /* ---------------------------------------------------------------------------
  * Route
@@ -49,12 +53,20 @@ function PeoplePage() {
   const { can } = useAuth();
   const canAdminister = can("administer");
 
+  // Only admins reach the course list, so the enroll action on a free member waits for admin.
+  const { data: courses } = useQuery({ ...adminCoursesQuery, enabled: canAdminister });
+  const allCourses = courses ?? [];
+
   const [formOpen, setFormOpen] = useState(false);
   const [invited, setInvited] = useState<string | null>(null);
   const [qrOpen, setQrOpen] = useState(false);
   const [createFamilyOpen, setCreateFamilyOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
+
+  const refreshAccounts = () => {
+    void invalidateAccountQueries(queryClient);
+  };
 
   const filteredPeople = useMemo(
     () =>
@@ -79,9 +91,7 @@ function PeoplePage() {
   });
 
   const openForm = () => setFormOpen(true);
-  const refresh = () => {
-    void invalidateAccountQueries(queryClient);
-  };
+  const refresh = refreshAccounts;
 
   return (
     <main data-testid="people" className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 md:px-8">
@@ -135,11 +145,19 @@ function PeoplePage() {
             value={roleFilter}
             onChange={setRoleFilter}
             options={ROLE_FILTER_OPTIONS}
+            data-testid="people-role-filter"
           />
         </div>
       </div>
 
-      {filteredPeople.length === 0 ? (
+      {roleFilter === "free" ? (
+        <FreeMembers
+          searchQuery={searchQuery}
+          families={families}
+          courses={allCourses}
+          canAdminister={canAdminister}
+        />
+      ) : filteredPeople.length === 0 ? (
         <EmptyState
           message={
             searchQuery || roleFilter !== "all" ? "No people match your search." : "No people yet."
@@ -189,7 +207,6 @@ function PeoplePage() {
           refresh();
         }}
       />
-
       <QrInviteModal
         open={qrOpen}
         onClose={() => setQrOpen(false)}
@@ -205,5 +222,36 @@ function PeoplePage() {
         onSubmit={(value) => createFamilyMutation.mutate(value)}
       />
     </main>
+  );
+}
+
+/** The free-members view, fetched only while the role filter asks for it. */
+function FreeMembers({
+  searchQuery,
+  families,
+  courses,
+  canAdminister,
+}: {
+  searchQuery: string;
+  families: readonly Family[];
+  courses: ReadonlyArray<{ id: string; title: string; instrument: string }>;
+  canAdminister: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const {
+    data: { members },
+  } = useSuspenseQuery(freeMembersQuery);
+
+  return (
+    <FreeMembersList
+      members={members}
+      families={families}
+      courses={courses}
+      canAdminister={canAdminister}
+      searchQuery={searchQuery}
+      onChanged={() => {
+        void invalidateAccountQueries(queryClient);
+      }}
+    />
   );
 }
