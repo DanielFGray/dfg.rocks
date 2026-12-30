@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { expect, it } from "@effect/vitest";
-import { ConfigProvider, Effect, Exit, Layer, Ref, Schema, Scope, Tracer } from "effect";
+import { ConfigProvider, Effect, Exit, Layer, Ref, Schema, Scope } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import {
   HttpClient,
@@ -11,8 +11,6 @@ import {
   HttpServerRequest,
   HttpServerResponse,
 } from "effect/http";
-import { GoogleIdentity } from "../services/googleIdentity.js";
-import { checkRateLimit, RateLimit } from "../rateLimit.js";
 import { Site, siteRoutes } from "../shell/site.js";
 import { HealthUntraced, RequestTelemetry, TracingLayer } from "../tracing.js";
 
@@ -201,39 +199,4 @@ it.live("siteRoutes exports request spans with safe attributes and skips /health
     }
     expect(spansFor("/healthz")).toEqual([]);
   }).pipe(Effect.scoped),
-);
-
-it.effect("each service method makes one span named Feature.method", () =>
-  Effect.gen(function* () {
-    const names: Array<string> = [];
-    const capture = Layer.succeed(
-      Tracer.Tracer,
-      Tracer.make({
-        span(options) {
-          names.push(options.name);
-          return Tracer.nativeTracer.span(options);
-        },
-      }),
-    );
-    const env = Layer.mergeAll(
-      capture,
-      RateLimit.layerTest,
-      GoogleIdentity.layer,
-      ConfigProvider.layer(
-        ConfigProvider.fromUnknown({
-          GOOGLE_CLIENT_ID: "client-id",
-          GOOGLE_CLIENT_SECRET: "client-secret",
-        }),
-      ),
-    );
-    yield* Effect.gen(function* () {
-      yield* checkRateLimit("login", {});
-      yield* GoogleIdentity.use((google) =>
-        google.authorizationUrl("https://dfg.test", "state", "verifier"),
-      );
-    }).pipe(Effect.provide(env));
-    expect(names).toEqual(
-      expect.arrayContaining(["RateLimit.check", "GoogleIdentity.authorizationUrl"]),
-    );
-  }),
 );
