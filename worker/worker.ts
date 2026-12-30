@@ -29,6 +29,7 @@ import {
   UnreadMessagesEmail,
   MessagePush,
 } from "../server/services/messageNotices.js";
+import { LessonNotices, LessonNotify, LessonPush } from "../server/services/lessonNotices.js";
 
 export class WorkerJobs extends Context.Service<WorkerJobs>()("dfg-rocks/worker/WorkerJobs", {
   /** The decoded job list shared by the runner and its integration tests. */
@@ -44,6 +45,7 @@ export class WorkerJobs extends Context.Service<WorkerJobs>()("dfg-rocks/worker/
     const homeAddresses = yield* HomeAddresses;
     const messageNotices = yield* MessageNotices;
     const billEmails = yield* BillEmails;
+    const lessonNotices = yield* LessonNotices;
     const context = yield* Effect.context<OwnerPool>();
     const task = effectTask(context);
     const empty = Schema.Struct({});
@@ -71,6 +73,8 @@ export class WorkerJobs extends Context.Service<WorkerJobs>()("dfg-rocks/worker/
       messages__notify: task(MessageNotify, messageNotices.notify),
       messages__email_unread: task(UnreadMessagesEmail, messageNotices.emailUnread),
       messages__push: task(MessagePush, messageNotices.pushMessage),
+      lessons__notify_change: task(LessonNotify, lessonNotices.notify),
+      lessons__push: task(LessonPush, lessonNotices.push),
     };
   }),
 }) {
@@ -86,6 +90,7 @@ export class WorkerJobs extends Context.Service<WorkerJobs>()("dfg-rocks/worker/
         Invitations.layer,
         TestimonialReminder.layer,
         MessageNotices.layer,
+        LessonNotices.layer,
         BillEmails.layer,
       ),
     ),
