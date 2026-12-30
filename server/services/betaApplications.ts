@@ -82,7 +82,10 @@ export class BetaApplications extends Context.Service<BetaApplications>()(
             k.selectFrom("app_public.beta_applications").selectAll().orderBy("created_at", "desc"),
           );
         }),
-        setAccepted: Effect.fn("BetaApplications.setAccepted")(function* (id: string, accepted: boolean) {
+        setAccepted: Effect.fn("BetaApplications.setAccepted")(function* (
+          id: string,
+          accepted: boolean,
+        ) {
           const row = yield* visitor.maybe(Schema.Struct({ id: Schema.String }), (k) =>
             k
               .updateTable("app_public.beta_applications")

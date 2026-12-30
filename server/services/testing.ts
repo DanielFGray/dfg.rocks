@@ -321,7 +321,10 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
        * The signed Stripe event that a paid bill payment sends for the account's newest bill whose
        * Checkout Session the fake opened, for the caller to pass to the webhook.
        */
-      paidBillEvent: Effect.fn("Testing.paidBillEvent")(function* (username: string, amountCents: number) {
+      paidBillEvent: Effect.fn("Testing.paidBillEvent")(function* (
+        username: string,
+        amountCents: number,
+      ) {
         const payer = yield* queries.userIdByUsername(username);
         const bills = yield* owner.all(Schema.Struct({ id: Schema.String }), (k) =>
           k
@@ -665,7 +668,10 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         return material.id;
       }),
 
-      enroll: Effect.fn("Testing.enroll")(function* (values: { username: string; courseTitle: string }) {
+      enroll: Effect.fn("Testing.enroll")(function* (values: {
+        username: string;
+        courseTitle: string;
+      }) {
         const student = yield* queries.userIdByUsername(values.username);
         const course = yield* owner.one(IdColumns, (k) =>
           k.selectFrom("app_public.courses").select("id").where("title", "=", values.courseTitle),
@@ -732,7 +738,10 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
       }),
 
       /** A bill owed by this user, as the owner role writes it. */
-      seedBill: Effect.fn("Testing.seedBill")(function* (values: { username: string; totalCents: number }) {
+      seedBill: Effect.fn("Testing.seedBill")(function* (values: {
+        username: string;
+        totalCents: number;
+      }) {
         const user = yield* queries.userIdByUsername(values.username);
         const today = new Date().toISOString().slice(0, 10);
         yield* owner.exec((k) =>
@@ -750,7 +759,10 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
       }),
 
       /** Account credit for a payer who pays their own bills. */
-      seedCredit: Effect.fn("Testing.seedCredit")(function* (values: { username: string; amountCents: number }) {
+      seedCredit: Effect.fn("Testing.seedCredit")(function* (values: {
+        username: string;
+        amountCents: number;
+      }) {
         const user = yield* queries.userIdByUsername(values.username);
         yield* owner.exec((k) =>
           k.insertInto("app_public.credits").values({

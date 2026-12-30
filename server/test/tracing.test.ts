@@ -133,9 +133,7 @@ it.live("siteRoutes exports request spans with safe attributes and skips /health
       HttpRouter.serve(siteRoutes, { disableLogger: true, disableListenLog: true }).pipe(
         Layer.provideMerge(TestServer),
         Layer.provideMerge(Layer.mergeAll(TracingLayer, RequestTelemetry, HealthUntraced)),
-        Layer.provide(
-          testSite(Effect.succeed(HttpServerResponse.text("ok"))),
-        ),
+        Layer.provide(testSite(Effect.succeed(HttpServerResponse.text("ok")))),
         Layer.provide(ConfigProvider.layer(config)),
       ),
       scope,

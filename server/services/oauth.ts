@@ -95,7 +95,10 @@ export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
         return yield* google.signIn(rootUrl, code, codeVerifier);
       }),
 
-      exchangeAppleCode: Effect.fn("OAuth.exchangeAppleCode")(function* (rootUrl: string, code: string) {
+      exchangeAppleCode: Effect.fn("OAuth.exchangeAppleCode")(function* (
+        rootUrl: string,
+        code: string,
+      ) {
         const client = yield* getAppleClientEffect(rootUrl);
         return yield* Effect.tryPromise({
           try: () => client.validateAuthorizationCode(code),

@@ -766,61 +766,60 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         });
       }),
 
-      myLessonCancellationPolicy: Effect.fn("Lessons.myLessonCancellationPolicy")(function* (values: {
-        studentId: string;
-        lessonId: string;
-      }) {
-        const row = yield* visitor.maybe(PolicyRateJoinRow, (k) =>
-          k
-            .selectFrom("app_public.lessons as l")
-            .innerJoin("app_public.student_rates as sr", (join) =>
-              join
-                .onRef("sr.student_id", "=", "l.student_id")
-                .onRef("sr.location_type", "=", "l.location_type"),
-            )
-            .select([
-              "l.scheduled_at",
-              "l.status",
-              "sr.billing_model",
-              sql<number>`app_public.lesson_price_cents(sr.rate_cents, sr.lesson_duration_minutes, l.duration_minutes)`.as(
-                "price_cents",
-              ),
-            ])
-            .where("l.id", "=", values.lessonId)
-            .where("l.student_id", "=", values.studentId),
-        );
-        const lesson = yield* Effect.fromOption(
-          row,
-          () => new NotFound({ message: "Lesson not found" }),
-        );
-        if (lesson.status !== "scheduled") {
-          return yield* new Conflict({
-            message: "Only scheduled lessons can be cancelled",
-            reason: "related_data",
+      myLessonCancellationPolicy: Effect.fn("Lessons.myLessonCancellationPolicy")(
+        function* (values: { studentId: string; lessonId: string }) {
+          const row = yield* visitor.maybe(PolicyRateJoinRow, (k) =>
+            k
+              .selectFrom("app_public.lessons as l")
+              .innerJoin("app_public.student_rates as sr", (join) =>
+                join
+                  .onRef("sr.student_id", "=", "l.student_id")
+                  .onRef("sr.location_type", "=", "l.location_type"),
+              )
+              .select([
+                "l.scheduled_at",
+                "l.status",
+                "sr.billing_model",
+                sql<number>`app_public.lesson_price_cents(sr.rate_cents, sr.lesson_duration_minutes, l.duration_minutes)`.as(
+                  "price_cents",
+                ),
+              ])
+              .where("l.id", "=", values.lessonId)
+              .where("l.student_id", "=", values.studentId),
+          );
+          const lesson = yield* Effect.fromOption(
+            row,
+            () => new NotFound({ message: "Lesson not found" }),
+          );
+          if (lesson.status !== "scheduled") {
+            return yield* new Conflict({
+              message: "Only scheduled lessons can be cancelled",
+              reason: "related_data",
+            });
+          }
+          const now = new Date(yield* Clock.currentTimeMillis);
+          if (lesson.scheduled_at.getTime() <= now.getTime()) {
+            return yield* new Conflict({
+              message: "Only future lessons can be cancelled",
+              reason: "related_data",
+            });
+          }
+          const deposit = yield* visitor.maybe(DepositAmountRow, (k) =>
+            k
+              .selectFrom("app_public.lesson_deposits")
+              .select("amount_cents")
+              .where("lesson_id", "=", values.lessonId)
+              .where("status", "=", "held"),
+          );
+          return yield* lessonPolicy.evaluate({
+            billingModel: lesson.billing_model,
+            scheduledAt: lesson.scheduled_at,
+            priceCents: lesson.price_cents,
+            heldDepositCents: Option.getOrNull(deposit)?.amount_cents ?? null,
+            now,
           });
-        }
-        const now = new Date(yield* Clock.currentTimeMillis);
-        if (lesson.scheduled_at.getTime() <= now.getTime()) {
-          return yield* new Conflict({
-            message: "Only future lessons can be cancelled",
-            reason: "related_data",
-          });
-        }
-        const deposit = yield* visitor.maybe(DepositAmountRow, (k) =>
-          k
-            .selectFrom("app_public.lesson_deposits")
-            .select("amount_cents")
-            .where("lesson_id", "=", values.lessonId)
-            .where("status", "=", "held"),
-        );
-        return yield* lessonPolicy.evaluate({
-          billingModel: lesson.billing_model,
-          scheduledAt: lesson.scheduled_at,
-          priceCents: lesson.price_cents,
-          heldDepositCents: Option.getOrNull(deposit)?.amount_cents ?? null,
-          now,
-        });
-      }),
+        },
+      ),
 
       cancelMyLesson: Effect.fn("Lessons.cancelMyLesson")(function* (values: {
         studentId: string;

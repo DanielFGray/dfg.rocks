@@ -15,7 +15,10 @@ const visitor = visitorDb<DB>();
 /** Practice logs and their ratings, and contact form submissions for staff. */
 export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", {
   make: Effect.sync(() => ({
-    practiceLogs: Effect.fn("Practice.practiceLogs")(function* (materialId?: string, studentId?: string) {
+    practiceLogs: Effect.fn("Practice.practiceLogs")(function* (
+      materialId?: string,
+      studentId?: string,
+    ) {
       return yield* visitor.all(PracticeLogColumns, (k) => {
         let q = k.selectFrom("app_public.practice_logs").selectAll().orderBy("logged_at", "desc");
         if (materialId) {
@@ -103,7 +106,10 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
           ]),
       );
     }),
-    practiceTakes: Effect.fn("Practice.practiceTakes")(function* (materialId: string, studentId?: string) {
+    practiceTakes: Effect.fn("Practice.practiceTakes")(function* (
+      materialId: string,
+      studentId?: string,
+    ) {
       return yield* visitor.all(PracticeTakeColumns, (k) => {
         let q = k
           .selectFrom("app_public.practice_takes")
@@ -117,7 +123,9 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
       });
     }),
     /** The takes on materials still assigned to their student, oldest first. For staff. */
-    assignedPracticeTakes: Effect.fn("Practice.assignedPracticeTakes")(function* (studentId?: string) {
+    assignedPracticeTakes: Effect.fn("Practice.assignedPracticeTakes")(function* (
+      studentId?: string,
+    ) {
       return yield* visitor.all(PracticeTakeColumns, (k) => {
         let q = k
           .selectFrom("app_public.practice_takes as pt")

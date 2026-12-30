@@ -14,15 +14,14 @@ const sentLines = (logs: ReadonlyArray<CapturedLog>) =>
   logs.filter((log) => log.message === "Sent HTTP response");
 
 /** Answers one shell request and returns its response status and the lines it logged. */
-const runShell = (
-  api: Effect.Effect<HttpServerResponse.HttpServerResponse>,
-  path: string,
-) =>
+const runShell = (api: Effect.Effect<HttpServerResponse.HttpServerResponse>, path: string) =>
   Effect.gen(function* () {
     const logs: Array<CapturedLog> = [];
     const capture = Logger.make<unknown, void>((options) => {
       logs.push({
-        message: Array.isArray(options.message) ? options.message.join(" ") : String(options.message),
+        message: Array.isArray(options.message)
+          ? options.message.join(" ")
+          : String(options.message),
         annotations: { ...options.fiber.getRef(CurrentLogAnnotations) },
       });
     });

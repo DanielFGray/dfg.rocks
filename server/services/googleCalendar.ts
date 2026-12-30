@@ -705,7 +705,9 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
     ).pipe(Effect.orElseSucceed(() => null));
   }
 
-  static getAuthCookieOptions = Effect.fn("GoogleCalendar.getAuthCookieOptions")(function* (rootUrl: string) {
+  static getAuthCookieOptions = Effect.fn("GoogleCalendar.getAuthCookieOptions")(function* (
+    rootUrl: string,
+  ) {
     const isProduction = (yield* Config.String("NODE_ENV").pipe(Effect.orDie)) === "production";
     const root = new URL(rootUrl);
     return {

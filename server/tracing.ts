@@ -47,8 +47,9 @@ export const TracingLayer = DevToolsLive.pipe(Layer.provideMerge(OtlpLive));
  * per request in the context `serveSite` builds (server/shell/site.ts).
  */
 export const RequestTelemetry = Layer.mergeAll(
-  Layer.succeed(HttpMiddleware.TracerHeaderFilter, (name, phase) =>
-    phase === "request" && uiHeaders.has(name),
+  Layer.succeed(
+    HttpMiddleware.TracerHeaderFilter,
+    (name, phase) => phase === "request" && uiHeaders.has(name),
   ),
   // Query values can contain credentials, including URLs inside redirect parameters.
   Layer.succeed(UrlParams.CurrentRedactedNames, [/.*/]),
