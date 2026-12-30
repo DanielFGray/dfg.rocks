@@ -1625,11 +1625,12 @@ describe("DFG Portal API", () => {
         (yield* reqEffect("POST", path, { cookie: adminCookie, body: scheduleBody })).status,
       ).toBe(409);
 
-      // The student has no family, so they pay for their own booking.
+      // The student has no family, so they pay for their own booking. The lesson stays scheduled,
+      // so its time is far past the now-relative slots that later tests book.
       const bookingResponse = yield* reqEffect("POST", "/api/my-lessons/book", {
         cookie: studentCookie,
         body: {
-          scheduled_at: "2027-01-12T22:30:00.000Z",
+          scheduled_at: "2090-01-10T22:30:00.000Z",
           duration_minutes: 60,
           location_type: "studio",
         },
@@ -1645,7 +1646,7 @@ describe("DFG Portal API", () => {
       const confirmed = yield* Effect.tryPromise(() =>
         testDb.query(
           `select id as lesson_id from app_public.lessons
-            where student_id = $1 and scheduled_at = '2027-01-12T22:30:00.000Z'`,
+            where student_id = $1 and scheduled_at = '2090-01-10T22:30:00.000Z'`,
           [studentId],
         ),
       );
