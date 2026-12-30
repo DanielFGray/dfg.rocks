@@ -363,6 +363,8 @@ test("an admin sets the studio price that a visitor is shown", async ({ page, te
   await page.goto("/settings");
   await page.getByTestId("studio-rate-online").fill("52");
   await page.getByTestId("save-studio-rates").click();
+  // The button is disabled while the save runs too, so wait for its label to return first.
+  await expect(page.getByTestId("save-studio-rates")).toHaveText("Save studio rates");
   await expect(page.getByTestId("save-studio-rates")).toBeDisabled();
 
   // Leave the settings page first, so nothing on it asks for admin data once signed out.
