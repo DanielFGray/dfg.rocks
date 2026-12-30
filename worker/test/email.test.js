@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { WorkerJobs } from "../worker.ts";
-import { jobRun, workerTestRuntime } from "./jobs.ts";
+import { jobRun, rejectionTestRuntime } from "./jobs.ts";
 
-const runtime = workerTestRuntime();
+const runtime = rejectionTestRuntime();
 afterAll(() => runtime.dispose());
 
 describe("send_email job decoding", () => {

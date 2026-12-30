@@ -3,9 +3,9 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { Glob } from "bun";
 import { basename } from "node:path";
 import { WorkerJobs } from "../worker.ts";
-import { workerTestRuntime, jobRun } from "./jobs.ts";
+import { rejectionTestRuntime, jobRun } from "./jobs.ts";
 
-const runtime = workerTestRuntime();
+const runtime = rejectionTestRuntime();
 afterAll(() => runtime.dispose());
 
 // Every queued job needs a typed job in the worker's job list.
