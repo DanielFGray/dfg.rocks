@@ -319,6 +319,14 @@ export const LocationType = S.Literals([
 
 export type LocationType = S.Schema.Type<typeof LocationType>;
 
+/** What a person reads for each place a lesson is held. */
+export const locationTypeLabels: Record<LocationType, string> = {
+  in_person_teacher_travels: "In-Person (Teacher Travels)",
+  in_person_student_travels: "In-Person (Student Travels)",
+  studio: "Studio",
+  online: "Online",
+};
+
 export const LessonStatus = S.Union([
   S.Literal("scheduled"),
   S.Literal("completed"),
