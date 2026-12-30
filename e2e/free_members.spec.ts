@@ -42,7 +42,9 @@ test.describe("free members list", () => {
     await expect(submission).toContainText("Fay Inquirer");
     await expect(submission).toContainText("FAY.FREE@example.com");
     // Another visitor's submission never matches.
-    await expect(page.getByTestId("free-member-submission").filter({ hasText: "Stray Inquirer" })).toHaveCount(0);
+    await expect(
+      page.getByTestId("free-member-submission").filter({ hasText: "Stray Inquirer" }),
+    ).toHaveCount(0);
   });
 
   test("a spam submission stays matched and carries the spam mark", async ({ page, testing }) => {
@@ -121,7 +123,13 @@ test.describe("free members list", () => {
     const card = page.getByTestId("free-member").filter({ hasText: "Nora Narrow" });
     await expect(card).toBeVisible();
 
-    for (const name of ["Admit as student", "Admit as parent", "Set rate", "Enroll", "Add to family"]) {
+    for (const name of [
+      "Admit as student",
+      "Admit as parent",
+      "Set rate",
+      "Enroll",
+      "Add to family",
+    ]) {
       const box = await card.getByRole("button", { name }).boundingBox();
       const cardBox = await card.boundingBox();
       expect(box, name).not.toBeNull();
@@ -154,7 +162,11 @@ test.describe("free members list", () => {
     await page.getByTestId("people-role-filter").click();
     await page.getByTestId("select-option-student").click();
     await expect(
-      page.getByTestId("people").getByText("Ada Admit").locator("xpath=ancestor::div[contains(@class,'rounded-xl')]").first(),
+      page
+        .getByTestId("people")
+        .getByText("Ada Admit")
+        .locator("xpath=ancestor::div[contains(@class,'rounded-xl')]")
+        .first(),
     ).toBeVisible();
   });
 
@@ -179,7 +191,11 @@ test.describe("free members list", () => {
     await page.getByTestId("people-role-filter").click();
     await page.getByTestId("select-option-parent").click();
     await expect(
-      page.getByTestId("people").getByText("Pia Parent").locator("xpath=ancestor::div[contains(@class,'rounded-xl')]").first(),
+      page
+        .getByTestId("people")
+        .getByText("Pia Parent")
+        .locator("xpath=ancestor::div[contains(@class,'rounded-xl')]")
+        .first(),
     ).toBeVisible();
   });
 
@@ -251,16 +267,36 @@ test.describe("free members list", () => {
   });
 });
 
-// The free-members page data's server function is refused on purpose here, which the browser
-// logs as a failed resource at the endpoint's own URL.
+// Each test here refuses the page data's server function, and the second also repeats a family add
+// that the API refuses. The browser logs each refusal as a failed resource at its own URL. The
+// query retries three times (after 1, 2 and 4 s) before it fails, so the alert has a longer limit.
 test.describe("free members page data failure", () => {
-  test.use({ expectRefusedApi: ["/_serverFn/"] });
+  test.use({ expectRefusedApi: ["/_serverFn/", "/family"] });
 
-  test("a failed load states the failure, and a failed refetch keeps the rows", async ({
+  const refusePageData = (page: import("@playwright/test").Page) =>
+    page.route("**/_serverFn/**", (route) =>
+      route.fulfill({ status: 403, contentType: "text/plain", body: "Page data refused" }),
+    );
+
+  test("a failed first load states the failure", async ({ page, testing }) => {
+    await testing.login();
+    await loginViaUi(page, "test_admin", "testpassword123");
+    await page.getByTestId("nav-people").click();
+    await expect(page.getByTestId("people")).toBeVisible();
+
+    await refusePageData(page);
+    await page.getByTestId("people-role-filter").click();
+    await page.getByTestId("select-option-free").click();
+
+    await expect(page.getByTestId("free-members-error")).toHaveText("Page data refused", {
+      timeout: 20_000,
+    });
+  });
+
+  test("a refused family add says why, and a failed refetch keeps the rows and the open form", async ({
     page,
     testing,
   }) => {
-    test.setTimeout(90_000);
     await testing.login();
     await testing.login({
       username: "test_fail_member",
@@ -268,26 +304,29 @@ test.describe("free members page data failure", () => {
       name: "Felix Fail",
       email: "felix.fail@example.com",
     });
+    await testing.seedFamily({ name: "Fail Family", slug: "fail-family" });
+    await testing.seedFamilyMembership({
+      username: "test_fail_member",
+      family_slug: "fail-family",
+    });
 
     await adminUi(page);
     const member = page.getByTestId("free-member").filter({ hasText: "Felix Fail" });
-    await expect(member).toBeVisible();
+    await member.getByRole("button", { name: "Add to family" }).click();
+    const dialog = page.getByRole("alertdialog", { name: "Add to family" });
+    await dialog.getByTestId("add-family-select").click();
+    await page.getByRole("option", { name: "Fail Family" }).click();
 
-    // The query's data goes stale after 30s (the router's default staleTime), so a remount then
-    // starts a real refetch. Refuse the page data's server function first: the refetch fails.
-    await page.waitForTimeout(31_000);
-    await page.route("**/_serverFn/**", (route) =>
-      route.fulfill({ status: 403, contentType: "application/json", body: "{}" }),
-    );
-    await page.getByTestId("people-role-filter").click();
-    await page.getByTestId("select-option-all").click();
-    await expect(page.getByTestId("free-member")).toHaveCount(0);
-    await page.getByTestId("people-role-filter").click();
-    await page.getByTestId("select-option-free").click();
+    // The add settles, refused or not, by refetching the list. That refetch is the one that fails.
+    await refusePageData(page);
+    await dialog.getByRole("button", { name: "Add" }).click();
+    await expect(dialog.getByRole("alert")).toHaveText("That account is already a member");
 
-    // The failure surfaces above the rows; the rows survive the failed refetch.
-    await expect(page.getByTestId("free-members-error")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("free-members-error")).toHaveText("Page data refused", {
+      timeout: 20_000,
+    });
     await expect(member).toBeVisible();
+    await expect(dialog.getByTestId("add-family-select")).toContainText("Fail Family");
   });
 });
 
