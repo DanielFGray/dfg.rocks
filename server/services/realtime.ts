@@ -38,7 +38,7 @@ const pendingInvalidations = Metric.gauge("realtime_pending_invalidations", {
   description: "Changed topics waiting to be sent, over all event streams",
 });
 const coalescedInvalidations = Metric.counter("realtime_invalidations_coalesced_total", {
-  description: "Changes merged into one already waiting on the same stream, so not sent again",
+  description: "Changes merged into another, so not looked up or sent separately",
   incremental: true,
 });
 const outboxEvents = Metric.gauge("realtime_outbox_read_events", {

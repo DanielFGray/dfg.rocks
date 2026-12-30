@@ -23,14 +23,7 @@ Signed-in pages refetch their data when a row they show changes. The database re
 
 A stream holds no queue of messages. It holds the set of topics that changed since its last message, so a slow client costs at most one entry for each topic, and its next message names each query key once. No change is lost. A burst of notifications during a read of the outbox causes one more read, and rows in one read with the same topic and subject cause one recipient lookup.
 
-Metrics:
-
-| Metric                                   | Meaning                                                  |
-| ---------------------------------------- | -------------------------------------------------------- |
-| `realtime_subscribers`                   | Open event streams                                       |
-| `realtime_pending_invalidations`         | Queue depth: topics waiting to be sent, over all streams |
-| `realtime_invalidations_coalesced_total` | Changes merged into another, so not sent separately      |
-| `realtime_outbox_read_events`            | Events the last outbox read found                        |
+The metrics beside the service (`server/services/realtime.ts`) show this at work. The pending gauge is the queue depth. There is no counter of dropped changes, because none is dropped: the coalesced counter counts the merged ones.
 
 ## Connecting
 
