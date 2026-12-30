@@ -188,7 +188,7 @@ const bookingRates = (studentId: string | null) =>
  * payer's bills (see BookingOption). A null student is a visitor who has not signed in: the studio
  * defaults, with home-visit mileage unknown.
  */
-export const bookingOptionsQuery = (k: Kysely<DB>, studentId: string | null) =>
+export const bookingOptionsQuery = (k: Kysely<PublicDB>, studentId: string | null) =>
   k
     .selectFrom(bookingRates(studentId))
     .select((eb) => [

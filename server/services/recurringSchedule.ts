@@ -37,7 +37,11 @@ type RecurringDB = Omit<DB, "app_public.recurring_schedules" | "app_public.month
   "app_public.monthly_payments": MonthlyPaymentsTable;
 };
 
+/** This file's visitor queries reach app_public only; the custom table types stay. */
+type RecurringPublicDB = PublicTables<RecurringDB>;
+
 import type { DB } from "../../generated/db.js";
+import type { PublicTables } from "../visitor.js";
 import { actAs } from "./lessonNotices.js";
 
 export interface SaveRecurringScheduleInput {
@@ -126,9 +130,7 @@ const owner = ownerDb<RecurringDB>();
  * security limits what it reads. The visitor reaches app_public only; the
  * custom table types stay.
  */
-const visitor = visitorDb<
-  Pick<RecurringDB, Extract<keyof RecurringDB, `app_public.${string}`>>
->();
+const visitor = visitorDb<RecurringPublicDB>();
 
 export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
   "dfg-rocks/recurringSchedule",
@@ -592,7 +594,7 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
  * and listing the month both use this rule, so the list never shows a student
  * whose payment the API would refuse.
  */
-function monthlyPrepaidStudents(db: Kysely<RecurringDB>, billingMonth: string) {
+function monthlyPrepaidStudents(db: Kysely<RecurringPublicDB>, billingMonth: string) {
   const nextMonth = new Date(`${billingMonth}T00:00:00.000Z`);
   nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
   const lastDay = new Date(nextMonth.getTime() - 86_400_000).toISOString().slice(0, 10);
