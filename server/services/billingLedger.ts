@@ -138,15 +138,12 @@ const payerBalance = (
       r.payment_id,
       (refundedByPayment.get(r.payment_id) ?? 0) + r.amount_cents,
     );
-  const allocationByBill = new Map<string, number>();
   const allocationByPayment = new Map<string, number>();
-  for (const a of allocations) {
-    allocationByBill.set(a.bill_id, (allocationByBill.get(a.bill_id) ?? 0) + a.amount_cents);
+  for (const a of allocations)
     allocationByPayment.set(
       a.payment_id,
       (allocationByPayment.get(a.payment_id) ?? 0) + a.amount_cents,
     );
-  }
   const adjustmentByBill = new Map<string, number>();
   for (const a of adjustments)
     adjustmentByBill.set(a.bill_id, (adjustmentByBill.get(a.bill_id) ?? 0) + a.amount_cents);
@@ -241,8 +238,8 @@ const payerBalance = (
 };
 
 /**
- * The ledger rows and balance of each of these payers, as the visitor sees them. The number of
- * statements does not depend on the number of payers.
+ * Loads the ledgers of these payers, as the visitor sees them, and returns the lookup of one
+ * payer's rows and balance. The number of statements does not depend on the number of payers.
  */
 const payerLedgers = Effect.fnUntraced(function* (payerIds: ReadonlyArray<string>) {
   const bills = payerIds.length
@@ -317,22 +314,20 @@ const payerLedgers = Effect.fnUntraced(function* (payerIds: ReadonlyArray<string
   const refundsByPayment = Map.groupBy(refunds, (r) => r.payment_id);
 
   const now = new Date();
-  return new Map(
-    payerIds.map((payerId) => {
-      const payerBills = billsByPayer.get(payerId) ?? [];
-      const payerPayments = paymentsByPayer.get(payerId) ?? [];
-      const ledger: PayerLedger = {
-        bills: payerBills,
-        adjustments: payerBills.flatMap((b) => adjustmentsByBill.get(b.id) ?? []),
-        creditApplications: payerBills.flatMap((b) => creditApplicationsByBill.get(b.id) ?? []),
-        payments: payerPayments,
-        allocations: payerPayments.flatMap((p) => allocationsByPayment.get(p.id) ?? []),
-        refunds: payerPayments.flatMap((p) => refundsByPayment.get(p.id) ?? []),
-        credits: creditsByPayer.get(payerId) ?? [],
-      };
-      return [payerId, { ...ledger, balance: payerBalance(ledger, now) }] as const;
-    }),
-  );
+  return (payerId: string) => {
+    const payerBills = billsByPayer.get(payerId) ?? [];
+    const payerPayments = paymentsByPayer.get(payerId) ?? [];
+    const ledger: PayerLedger = {
+      bills: payerBills,
+      adjustments: payerBills.flatMap((b) => adjustmentsByBill.get(b.id) ?? []),
+      creditApplications: payerBills.flatMap((b) => creditApplicationsByBill.get(b.id) ?? []),
+      payments: payerPayments,
+      allocations: payerPayments.flatMap((p) => allocationsByPayment.get(p.id) ?? []),
+      refunds: payerPayments.flatMap((p) => refundsByPayment.get(p.id) ?? []),
+      credits: creditsByPayer.get(payerId) ?? [],
+    };
+    return { ...ledger, balance: payerBalance(ledger, now) };
+  };
 });
 
 export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/billingLedger", {
@@ -1098,7 +1093,8 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
       }),
 
       getPayerBalance: Effect.fn("getPayerBalance")(function* (payerId: string) {
-        return (yield* payerLedgers([payerId])).get(payerId)!.balance;
+        const ledgerOf = yield* payerLedgers([payerId]);
+        return ledgerOf(payerId).balance;
       }),
 
       // Discount/Tax configuration operations
@@ -1369,10 +1365,10 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           else studentsByPayer.set(payer_id, [{ id, name }]);
         }
 
-        const ledgers = yield* payerLedgers(payers.map((payer) => payer.id));
+        const ledgerOf = yield* payerLedgers(payers.map((payer) => payer.id));
 
         return payers.map((payer) => {
-          const { bills, allocations, balance } = ledgers.get(payer.id)!;
+          const { bills, allocations, balance } = ledgerOf(payer.id);
           const issuedBills = bills.filter((b) => b.status === "issued" || b.status === "paid");
           return {
             payer_id: payer.id,
