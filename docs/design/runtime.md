@@ -18,7 +18,7 @@ export ADMIN_USERNAME ADMIN_PASSWORD
 bun scripts/seed-admin.ts
 ```
 
-`read` keeps the password out of the process list and the shell history. `ADMIN_NAME` is optional. A second run with the same username changes nothing. The run fails, and writes nothing, when another account already uses `ADMIN_EMAIL`.
+`read` keeps the password out of the process list and the shell history. `ADMIN_NAME` is optional. A second run with the same username changes nothing. The run fails, and writes nothing, when another account has already verified `ADMIN_EMAIL`.
 
 A staged copy starts as a copy of production, so it already has production's accounts.
 
