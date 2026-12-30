@@ -83,8 +83,14 @@ it.layer(services, { excludeTestServices: true })("the outbox reader", (test) =>
       const realtime = yield* Realtime;
       const slow = yield* realtime.subscribe([userId]);
       const witness = yield* realtime.subscribe([userId]);
+      const seen = new Set<string>();
+      // Reads as fast as it is sent to, and ends once both topics have been published.
       const published = yield* witness.pipe(
-        Stream.runHead,
+        Stream.takeUntil((keys) => {
+          for (const [name] of keys) seen.add(name);
+          return seen.has("messages") && seen.has("my-lessons");
+        }),
+        Stream.runDrain,
         Effect.timeout("10 seconds"),
         Effect.forkScoped,
       );
