@@ -291,14 +291,16 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
                 .where("id", "=", payment.value.id),
             );
         });
+        // The browser reads generation_error, so it gets fixed text. The error still fails the job,
+        // and the worker logs it in full.
         yield* owner.withTransaction(generate).pipe(
-          Effect.tapError((error) =>
+          Effect.tapError(() =>
             owner.exec((k) =>
               k
                 .updateTable("app_public.monthly_payments")
                 .set({
                   generation_status: "failed",
-                  generation_error: sql`left(${String(error)}, 4000)`,
+                  generation_error: "Lessons were not created",
                   generated_at: null,
                 })
                 .where("student_id", "=", job.studentId)
