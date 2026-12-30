@@ -85,4 +85,32 @@ test.describe("messages", () => {
     await (await stream.promise).continue();
     await expect(unread).toHaveText("2");
   });
+
+  test.describe("when the event stream is refused", () => {
+    // The browser logs each refusal. The fixture allows only a 4xx: an EventSource treats it as it
+    // does a proxy's 502 or 503, and does not retry.
+    test.use({ expectRefusedApi: ["/api/events"] });
+
+    test("the nav keeps counting after the event stream is answered with an error", async ({
+      page,
+      testing,
+    }) => {
+      await testing.login({ username: "test_admin", role: "admin" });
+      await testing.login({ username: "test_student_one", role: "student", name: "Student One" });
+      const message = { sender_username: "test_student_one", recipient_username: "test_admin" };
+      await testing.seedMessage({ ...message, body: "First" });
+      await testing.login({ username: "test_admin", role: "admin" });
+
+      let refused = 0;
+      await page.route("**/api/events", (route) =>
+        refused++ < 2 ? route.fulfill({ status: 404 }) : route.continue(),
+      );
+      await page.goto("/dashboard");
+      const unread = page.getByTestId("portal-nav").getByTestId("nav-messages-unread");
+      await expect(unread).toHaveText("1");
+
+      await testing.seedMessage({ ...message, body: "Second" });
+      await expect(unread).toHaveText("2");
+    });
+  });
 });
