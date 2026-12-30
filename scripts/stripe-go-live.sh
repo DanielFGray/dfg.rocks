@@ -265,7 +265,8 @@ stripe_api() {
 
 # live_webhook sets LIVE_WEBHOOK_SECRET for the one live endpoint at WEBHOOK_URL. It creates that
 # endpoint at the server's API version, which the Dashboard offers only for the latest version
-# (docs.stripe.com/webhooks/versioning). It never adds a second endpoint: Stripe returns a signing
+# (docs.stripe.com/webhooks/versioning). An endpoint made this way sends snapshot payloads (full
+# objects), which the webhook decodes. It never adds a second endpoint: Stripe returns a signing
 # secret through the API only on creation, so for an existing one the human copies it.
 WEBHOOK_URL="https://dfg.rocks/api/stripe/webhook"
 live_webhook() {
