@@ -12,22 +12,9 @@ export const PayersAdminApiGroupLive = HttpApiBuilder.group(Contract, "payersAdm
       "billingPayers",
       Effect.fnUntraced(function* () {
         const auth = yield* CurrentSession;
-        return yield* Effect.gen(function* () {
-          const summaries = yield* BillingLedger.use((billingLedgerService) =>
-            billingLedgerService.listPayers(),
-          );
-          const balances = yield* Effect.forEach(summaries, (summary) =>
-            BillingLedger.use((billingLedgerService) =>
-              billingLedgerService.getPayerBalance(summary.payer_id),
-            ),
-          );
-          return summaries.map((summary, index) => ({
-            ...summary,
-            outstanding_cents: balances[index]?.outstandingCents ?? summary.outstanding_cents,
-            overdue_cents: balances[index]?.overdueCents ?? summary.overdue_cents,
-            credit_balance_cents: balances[index]!.creditBalanceCents,
-          }));
-        }).pipe(withAuthContext(auth.session.id));
+        return yield* BillingLedger.use((billingLedgerService) =>
+          billingLedgerService.listPayers().pipe(withAuthContext(auth.session.id)),
+        );
       }),
     )
     .handle(

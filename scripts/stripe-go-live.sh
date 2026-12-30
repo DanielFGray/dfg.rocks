@@ -184,15 +184,34 @@ finish() {
 # Replace the example below. Set TOTAL_STAGES to match the stages you write.
 # ──────────────────────────────────────────────────────────────────────────
 
-# Stripe go-live for dfg.rocks (task ts-c53b8f). Two phases: test keys and a purchase on the staged
-# copy, then live keys just before the release. The staged copy and production read the same
-# OpenBao path (secret/data/dfg-rocks), so after stage 10 the staged copy runs on live keys too
-# (server-ansible task ts-7e43c4). Delete this script once go-live is done.
+# Stripe go-live for dfg.rocks (task ts-ac82ad). Two phases: test keys and two purchases on the
+# staged copy (a subscription, then a booking deposit), then live keys just before the release. The
+# staged copy and production read the same OpenBao path (secret/data/dfg-rocks), so after stage 12
+# the staged copy runs on live keys too (server-ansible task ts-7e43c4). Delete this script once
+# go-live is done.
+#
+#   bash scripts/stripe-go-live.sh        every stage: the test stages, then the live ones
+#   bash scripts/stripe-go-live.sh live   the live stages only (11 to 13)
+#
+# The test stages write test values over the stored Stripe secrets, so once a live value is stored,
+# run only the live stages.
+
+PHASE="${1:-}"
+if [[ -n "$PHASE" && "$PHASE" != live ]]; then
+  echo "usage: bash scripts/stripe-go-live.sh [live]" >&2
+  exit 2
+fi
 
 cd "$(git rev-parse --show-toplevel)"
 
-TOTAL_STAGES=11
-WEBHOOK_EVENTS="customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,checkout.session.completed,checkout.session.async_payment_succeeded,charge.refunded"
+# server/services/stripe.ts owns the Stripe API version the server sends and decodes.
+STRIPE_API_VERSION=$(bun -e 'console.log((await import("./server/services/stripe.ts")).stripeApiVersion)')
+
+TOTAL_STAGES=13
+# The events the endpoint subscribes to. server/services/stripeWebhook.ts owns which events the app
+# applies (its Schema literals); keep the two lists together when either changes. The one event the
+# app applies that is not listed, checkout.session.async_payment_failed, is ts-aa3d34's to add.
+WEBHOOK_EVENTS="customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,checkout.session.completed,checkout.session.expired,checkout.session.async_payment_succeeded,charge.refunded"
 STRIPE_KEYS=(stripe_secret_key stripe_webhook_secret)
 WRITTEN_KV=()
 
@@ -230,11 +249,73 @@ run_sync() {
   fi
 }
 
+# stripe_api PATH [curl args...] makes one live Stripe call and prints the answer. The key reaches
+# curl on stdin, so it never shows in a process list.
+stripe_api() {
+  local path="$1" body
+  shift
+  body=$(printf 'Authorization: Bearer %s\n' "$LIVE_SECRET_KEY" |
+    curl -sS -H @- -H "Stripe-Version: $STRIPE_API_VERSION" "$@" "https://api.stripe.com/v1/$path")
+  if ! jq -e 'type == "object" and (has("error") | not)' <<<"$body" >/dev/null 2>&1; then
+    warn "Stripe call $path failed: $(jq -r '.error.code // .error.type' <<<"$body" 2>/dev/null)" >&2
+    return 1
+  fi
+  printf '%s' "$body"
+}
+
+# live_webhook sets LIVE_WEBHOOK_SECRET for the one live endpoint at WEBHOOK_URL. It creates that
+# endpoint at the server's API version, which the Dashboard offers only for the latest version
+# (docs.stripe.com/webhooks/versioning). An endpoint made this way sends snapshot payloads (full
+# objects), which the webhook decodes. It never adds a second endpoint: Stripe returns a signing
+# secret through the API only on creation, so for an existing one the human copies it.
+WEBHOOK_URL="https://dfg.rocks/api/stripe/webhook"
+live_webhook() {
+  local event events form=() list found id answer
+  IFS=, read -ra events <<<"$WEBHOOK_EVENTS"
+  for event in "${events[@]}"; do form+=(--data-urlencode "enabled_events[]=$event"); done
+  list=$(stripe_api "webhook_endpoints?limit=100")
+  if ! jq -e '.has_more == false' <<<"$list" >/dev/null; then
+    warn "The account has more than 100 webhook endpoints; stop and tell the coordinator."
+    exit 1
+  fi
+  found=$(jq -c --arg url "$WEBHOOK_URL" '[.data[] | select(.url == $url)]' <<<"$list")
+  if [[ "$(jq length <<<"$found")" == 0 ]]; then
+    answer=$(stripe_api webhook_endpoints --data-urlencode "url=$WEBHOOK_URL" \
+      --data-urlencode "api_version=$STRIPE_API_VERSION" "${form[@]}")
+    LIVE_WEBHOOK_SECRET=$(jq -r '.secret // empty' <<<"$answer")
+    printf '  %s✓ created%s the live webhook endpoint at %s\n' "$GREEN" "$RESET" "$STRIPE_API_VERSION"
+    return
+  fi
+  if ! jq -e --arg v "$STRIPE_API_VERSION" 'length == 1 and .[0].api_version == $v' <<<"$found" >/dev/null; then
+    warn "Live webhook endpoints for $WEBHOOK_URL already exist and cannot be reused:"
+    jq -r '.[] | "    \(.id)  API version \(.api_version // "account default")"' <<<"$found"
+    warn "Exactly one is needed, at $STRIPE_API_VERSION, and a version cannot be edited. Delete"
+    warn "them in the Dashboard (Webhooks), then run the live stages again."
+    exit 1
+  fi
+  id=$(jq -r '.[0].id' <<<"$found")
+  say "The endpoint $id already exists at $STRIPE_API_VERSION; setting its event list."
+  stripe_api "webhook_endpoints/$id" --data-urlencode "disabled=false" "${form[@]}" >/dev/null
+  open_url "https://dashboard.stripe.com/webhooks"
+  step "Open the endpoint $id, click Reveal on its signing secret and copy it."
+  ask_secret LIVE_WEBHOOK_SECRET "Paste the live signing secret (hidden):"
+}
+
 banner "Stripe go-live for dfg.rocks"
 
+if [[ "$PHASE" == live ]]; then
+  _STAGE_INDEX=10
+else
+warn "The test stages write test values over the Stripe secrets in OpenBao, which production"
+warn "also reads."
+if ! confirm "Run the test stages? Answer n if a live value was ever stored"; then
+  say "To run only the live stages: bash scripts/stripe-go-live.sh live"
+  exit 1
+fi
+
 stage "Tools: ops login and the Stripe CLI"
-say "OpenBao takes secrets only with a fresh ops login, and the staged test purchase"
-say "needs the Stripe CLI to forward webhooks to the tailnet-only staged copy."
+say "OpenBao takes secrets only with a fresh ops login, and the staged test purchases"
+say "need the Stripe CLI to forward webhooks to the tailnet-only staged copy."
 step "If 'ops login' is more than 10 hours old, run it now in another terminal."
 if ! command -v stripe >/dev/null 2>&1; then
   warn "The Stripe CLI is not installed."
@@ -257,6 +338,8 @@ else
         {"_tag":"KvSecret","path":"secret/data/dfg-rocks","key":"stripe_secret_key","env":"STRIPE_SECRET_KEY"},
         {"_tag":"KvSecret","path":"secret/data/dfg-rocks","key":"stripe_webhook_secret","env":"STRIPE_WEBHOOK_SECRET"}
       ]' cartridge.json > "$tmp" && mv "$tmp" cartridge.json
+  # jq rewrites the file's layout; oxfmt puts it back in the repository's format.
+  bun x oxfmt cartridge.json
   printf '  %s✓ added%s %s to cartridge.json\n' "$GREEN" "$RESET" "${STRIPE_KEYS[*]}"
 fi
 warn "Do not push develop until stage 7: a deploy fails while a named secret is unset."
@@ -287,6 +370,16 @@ pause "Press Enter when Stripe Tax is set up"
 stage "Test mode: the webhook secret from the Stripe CLI"
 say "Stripe cannot reach the tailnet-only staged copy, so the Stripe CLI on this machine"
 say "receives the events and forwards them. Its signing secret is the webhook secret."
+say "stripe listen forwards events in your account's default API version, so that default"
+say "must be the version the server decodes: $STRIPE_API_VERSION."
+open_url "https://dashboard.stripe.com/test/workbench/overview"
+step "Read the default API version. Only read it: do not upgrade or change it. A change also"
+step "applies to every request and webhook on the account that names no version of its own."
+if ! confirm "Is the default API version $STRIPE_API_VERSION?"; then
+  warn "Stop here, and send the coordinator the version the dashboard shows. The test purchases"
+  warn "need a separate decision; do not change the account to get past this stage."
+  exit 1
+fi
 step "Find the staged copy's address in 'ops dash' (the dfg-rocks-server staged route)."
 ask STAGED_URL "Paste the staged URL (https://..., no trailing slash):"
 STAGED_URL="${STAGED_URL%/}"
@@ -307,11 +400,11 @@ step "Run: git push origin develop && git push cynic develop"
 step "Wait until 'ops dash' shows the staged copy healthy."
 pause "Press Enter when the staged copy is healthy"
 
-stage "Test purchase on the staged copy"
-step "In another terminal, keep this running for the whole stage:"
+stage "Test purchase: a subscription on the staged copy"
+step "In another terminal, keep this running for this stage and the deposit test after it:"
 note "    stripe listen --events $WEBHOOK_EVENTS --forward-to $STAGED_URL/api/stripe/webhook"
 open_url "$STAGED_URL/pricing"
-step "Check both plans show the amounts you set."
+step "Check both plans show the amounts shared/pricing.ts declares."
 step "Sign in as a test account that has no family, or is its family's billing contact."
 step "Subscribe to Monthly. Pay with card 4242 4242 4242 4242, any future date, any CVC."
 step "The success page must say you are subscribed (the listen terminal shows a 200)."
@@ -322,7 +415,50 @@ if ! confirm "Did every check pass?"; then
   exit 1
 fi
 
-stage "Live mode: activate, then Tax and Portal"
+stage "Test mode: Cash App Pay"
+say "A booking deposit's Checkout Session offers card and Cash App Pay, and Stripe refuses the"
+say "session while Cash App Pay is off on the account. Turn it on in test mode first."
+open_url "https://dashboard.stripe.com/settings/payment_methods"
+step "Make sure the dashboard is in test mode, find Cash App Pay and turn it on."
+step "If Stripe says the business category is not eligible, stop: every pay-per-lesson booking"
+step "would fail at Checkout, and the coordinator must know before go-live."
+pause "Press Enter when Cash App Pay is on in test mode"
+
+stage "Test purchase: a booking deposit, end to end"
+say "This proves the deposit Checkout against Stripe test mode: the booking form, a session"
+say "Stripe accepts with card and Cash App Pay and a 31-minute expiry, and the webhook event"
+say "that turns the paid hold into a lesson. The 'stripe listen' terminal from stage 8 must"
+say "still be running; restart it with that same command if you closed it."
+step "The booking page needs open times and prices: the teacher's Google Calendar connected"
+step "and working hours and default rates set (Settings → Admin). If none show, set those first."
+open_url "$STAGED_URL/book-lesson"
+step "Choose an open time and a length (30/45/60/90 minutes), say who the lesson is for with"
+step "the test account from stage 8, and confirm the booking."
+step "Stripe's checkout page opens: the item is 'Lesson deposit' for \$20.00, and both Card and"
+step "Cash App Pay are offered. The page opening at all proves Stripe accepted the session's"
+step "payment methods and its expiry 31 minutes ahead."
+step "Go back to the booking page once (browser Back, or open it again): the held slot shows"
+step "its end time, about 31 minutes from the booking, with Finish paying and Release."
+step "Click Finish paying and pay with card 4242 4242 4242 4242, any future date, any CVC."
+step "You land on My lessons; the listen terminal shows a 200 for checkout.session.completed;"
+step "the lesson is on My lessons (reload once if it has not appeared yet)."
+if ! confirm "Did every check pass?"; then
+  warn "Stop here. Keep the test keys, and send the failing step and the listen output to the coordinator."
+  exit 1
+fi
+
+fi
+
+# Until both live values are stored, every way out (a failure, Ctrl-C, a refusal) says how to resume.
+live_incomplete() {
+  printf '\n'
+  warn "Live setup is not complete: do not run ops promote. To finish it, run:"
+  warn "  bash scripts/stripe-go-live.sh live"
+  for s in ${SKIPPED[@]+"${SKIPPED[@]}"}; do note "  - $s"; done
+}
+trap live_incomplete EXIT
+
+stage "Live mode: activate, then Tax, Portal and Cash App Pay"
 open_url "https://dashboard.stripe.com/"
 step "Leave test mode. Follow the banner to activate payments: business details and bank account."
 pause "Press Enter when Stripe says the account can take live payments"
@@ -330,38 +466,54 @@ open_url "https://dashboard.stripe.com/settings/billing/portal"
 step "Repeat the portal settings from stage 5 in live mode, and save."
 open_url "https://dashboard.stripe.com/settings/tax"
 step "Repeat the Stripe Tax settings from stage 5 in live mode."
-pause "Press Enter when the live portal and Tax are set up"
+open_url "https://dashboard.stripe.com/settings/payment_methods"
+step "Repeat the Cash App Pay setting from stage 9 in live mode (live mode toggle on)."
+pause "Press Enter when the live portal, Tax and Cash App Pay are set up"
 
 stage "Live mode: webhook and keys into OpenBao"
-open_url "https://dashboard.stripe.com/webhooks/create"
-step "Endpoint URL: https://dfg.rocks/api/stripe/webhook"
-step "Events: ${WEBHOOK_EVENTS//,/, }"
-step "An endpoint made earlier needs the checkout.session.* and charge.refunded events added to it."
-step "Save, then reveal the signing secret (whsec_...)."
-ask_secret LIVE_WEBHOOK_SECRET "Paste the live signing secret (hidden):"
 open_url "https://dashboard.stripe.com/apikeys"
-step "Reveal the live secret key (sk_live_...) and copy it."
+step "Copy the live secret key (sk_live_...). Stripe may show it only once: keep it in your"
+step "password manager, because a re-run of this stage asks for it again."
 ask_secret LIVE_SECRET_KEY "Paste the live secret key (hidden):"
-say "Sync the plans to the live account with the live key."
-run_sync "$LIVE_SECRET_KEY"
-warn "From here the staged copy also runs on live keys: a purchase there charges a real card."
-if confirm "Store the two live values in OpenBao now?"; then
-  set_kv stripe_secret_key "$LIVE_SECRET_KEY"
-  set_kv stripe_webhook_secret "$LIVE_WEBHOOK_SECRET"
-else
-  SKIPPED+=("live Stripe values: re-run this wizard and store them at stage 10")
+if [[ "$LIVE_SECRET_KEY" != sk_live_* ]]; then
+  warn "Expected a secret key starting sk_live_."
+  exit 1
 fi
+say "Sync the plans to the live account with the live key."
+skipped_before=${#SKIPPED[@]}
+run_sync "$LIVE_SECRET_KEY"
+# A live key for an account without prices must not reach the store.
+(( ${#SKIPPED[@]} == skipped_before )) || exit 1
+say "Next: the live webhook endpoint at API version $STRIPE_API_VERSION, then both values into"
+say "OpenBao. The account's default API version stays as it is."
+warn "From then on the staged copy also runs on live keys: a purchase there charges a real card."
+confirm "Set up the endpoint and store the two live values now?" || exit 1
+live_webhook
+if [[ "$LIVE_WEBHOOK_SECRET" != whsec_* ]]; then
+  warn "Expected a signing secret starting whsec_."
+  exit 1
+fi
+set_kv stripe_secret_key "$LIVE_SECRET_KEY"
+set_kv stripe_webhook_secret "$LIVE_WEBHOOK_SECRET"
+(( ${#SKIPPED[@]} == skipped_before )) || exit 1
+trap - EXIT
 
 stage "Release and check production"
 step "From a clean checkout on main, run: ops promote"
 step "Run the push command it prints (a push of main to cynic releases)."
 step "If the promote committed a migration: on develop, run git merge --ff-only main"
 pause "Press Enter when 'ops dash' shows production healthy"
+open_url "https://dfg.rocks/api/subscriptions/plans"
+step "It must answer with both plans as JSON. This shows only that the stored key finds both"
+step "prices: a test key answers the same way."
 open_url "https://dfg.rocks/pricing"
-step "Check both plans show the live amounts."
-note "Optional: buy with a real card, check settings, then refund and cancel it in the dashboard."
+step "Sign in, choose a plan, and look at Stripe's checkout page: it must carry no test mode or"
+step "sandbox badge. That shows production uses a live key. Leave without paying."
+pause "Press Enter when the checkout page is live"
+note "Only a real purchase proves the live webhook secret. To do it: buy with a real card, check"
+note "that settings show the plan, then refund and cancel it in the dashboard."
 pause
 
 finish
 (( ${#WRITTEN_KV[@]} )) && note "stored ${#WRITTEN_KV[@]} OpenBao key(s): ${WRITTEN_KV[*]}"
-note "Mark the task done: tasks done ts-c53b8f"
+note "Mark the task done: tasks done ts-ac82ad"
