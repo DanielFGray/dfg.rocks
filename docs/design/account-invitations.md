@@ -23,6 +23,10 @@ The link's secret is the invited address's `app_private.user_email_secrets.verif
 
 Staff see unclaimed accounts under "Pending invites" on the People page.
 
+## The free-members list
+
+An account that signed itself up (Google, Apple or password) starts with no role. The People page's "Free members" filter lists those accounts (`app_public.list_free_members`, staff only): sign-up date, the newest linked login or 'password', the last session, and the contact-form submissions the member's verified email matches, computed by `lower(email)` and stored nowhere — the submission's address is free text, so the match is context for the admin, never a basis for access. Admin actions on a row: `app_public.admit_free_member` (admit as student or parent, through `app_private.admit_user`), setting a student rate or enrolling (each admits its student), and `app_public.add_family_member` (put the account into a family at once, through `app_private.join_family`; the operator chose the direct add over building an invitation an existing account could accept — the Join/Decline invitations below will design that). The submissions view links a matched submission to its account.
+
 ## Student profile
 
 Onboarding asks what the student wants to learn. `app_public.student_profiles` holds one row per account with the free-text `background`. `app_public.student_instruments` holds one row per instrument, using the contact form's values (`shared/contactOptions.ts`). An `other` row names the instrument in `other_instrument`. Each row has an experience range: `none`, `under_1_year`, `1_to_3_years`, `3_to_5_years`, `5_to_10_years` or `over_10_years`. The student and staff read and write both tables. Family members only read them, as they read a student's practice.

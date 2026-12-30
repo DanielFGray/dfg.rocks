@@ -73,7 +73,7 @@ begin
   where u.role is null
   order by u.created_at desc;
 end;
-$$ language plpgsql stable security definer set search_path to pg_catalog;
+$$ language plpgsql stable security definer set search_path to pg_catalog, pg_temp;
 
 grant execute on function app_public.list_free_members() to :DATABASE_VISITOR;
 

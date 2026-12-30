@@ -279,7 +279,9 @@ describe("access policy for signed-in accounts", () => {
     );
     expect(executable.rows.map((r) => r.fn)).toEqual([
       "app_public.accept_invitation_to_family(uuid,text)",
+      "app_public.add_family_member(uuid,uuid)",
       "app_public.add_my_child(text,jsonb)",
+      "app_public.admit_free_member(uuid,app_public.user_role)",
       "app_public.bill_completed_lesson(uuid)",
       "app_public.book_hold_with_credit(uuid)",
       "app_public.booked_times(timestamp with time zone,timestamp with time zone)",
@@ -310,6 +312,7 @@ describe("access policy for signed-in accounts", () => {
       "app_public.invite_account(text,citext,app_public.user_role,uuid,text)",
       "app_public.invite_to_family(uuid,citext,citext,text)",
       "app_public.is_acting_for_family_student(uuid)",
+      "app_public.list_free_members()",
       "app_public.logout()",
       "app_public.make_email_primary(uuid)",
       "app_public.next_bill_number()",
