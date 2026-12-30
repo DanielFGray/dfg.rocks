@@ -1791,6 +1791,8 @@ describe("DFG Portal API", () => {
             paymentIntent,
           ]),
         );
+        // A taken slot confirms into credit, with no lesson.
+        expect(confirmed.rows[0].lesson_id, `${scheduledAt.toISOString()} is taken`).not.toBeNull();
         return { student, cookie, paymentIntent, lessonId: confirmed.rows[0].lesson_id as string };
       });
 
