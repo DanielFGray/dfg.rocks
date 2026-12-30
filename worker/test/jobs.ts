@@ -1,6 +1,6 @@
 // @entrypoint: worker tests invoke graphile callbacks through their captured service context.
 import { NodeServices } from "@effect/platform-node";
-import { ConfigProvider, Effect, Layer, ManagedRuntime, Schema } from "effect";
+import { ConfigProvider, Effect, Layer, Logger, ManagedRuntime, Schema } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type { JobInfo } from "@danielfgray/stompbox/worker";
 import { WorkerJobs } from "../worker.js";
@@ -72,3 +72,10 @@ export const runWorkerJob = <K extends keyof WorkerJobs["Service"]>(
 
 /** Bun's asynchronous test boundary shares one scoped job context. */
 export const workerTestRuntime = () => ManagedRuntime.make(workerTestLayer);
+
+/**
+ * For tests that send payloads a job must reject. The runner logs each rejection as
+ * "The job failed", which reads as a fault in a run's output, so this context has no logger.
+ */
+export const rejectionTestRuntime = () =>
+  ManagedRuntime.make(workerTestLayer.pipe(Layer.provide(Logger.layer([]))));
