@@ -127,8 +127,7 @@ const owner = ownerDb<RecurringDB>();
 /**
  * This file's visitor queries, on the transaction `withAuthContext` provides:
  * every request method here runs inside one request's transaction, and row
- * security limits what it reads. The visitor reaches app_public only; the
- * custom table types stay.
+ * security limits what it reads.
  */
 const visitor = visitorDb<RecurringPublicDB>();
 
