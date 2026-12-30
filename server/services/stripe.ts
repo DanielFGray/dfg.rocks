@@ -270,7 +270,10 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
           .orderBy("purchased_at", "desc")
           .limit(1),
       );
-      return Option.map(row, (pass): LifetimePassView => ({ purchased_at: pass.purchased_at }));
+      return Option.map(
+        row,
+        (pass): LifetimePassView => ({ purchased_at: pass.purchased_at }),
+      );
     });
 
     const LifetimePassRow = S.Struct({ purchased_at: S.Date });
