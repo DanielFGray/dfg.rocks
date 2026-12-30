@@ -21,7 +21,6 @@ import { Testimonials } from "../../server/services/testimonials.js";
 import { TestimonialReminder } from "../../server/services/testimonialReminder.js";
 import { GoogleCalendar } from "../../server/services/googleCalendar.js";
 import { todayRange, weekRange } from "../../shared/dateRanges.js";
-import * as SharedSchemas from "../../shared/schemas.js";
 import { parseLessonLength } from "../../shared/schemas.js";
 import type {
   AssignedMaterial,
@@ -30,7 +29,6 @@ import type {
   Family,
   Lesson,
   LessonNote,
-  Material,
   ModuleWithMaterials,
   PersonSummary,
   User,
@@ -38,16 +36,16 @@ import type {
 import type { AvailableSlots } from "../../shared/api/lessons.js";
 import type { PendingInvitation } from "../../shared/api/invitations.js";
 import {
-  normalizeStudents,
+  serializeAssignedMaterial,
   serializeCourse,
   serializeCourseDetail,
   serializeFamily,
   serializeLesson,
   serializeLessonNote,
   serializeLibraryMaterial,
-  serializeMaterial,
   serializeMessage,
   serializeTestimonial,
+  serializeUser,
   serializeUserEmail,
 } from "../../shared/responseMappers.js";
 
@@ -142,8 +140,8 @@ export const getCourseDetailData = createServerFn({ method: "GET" })
                       kind: "loaded",
                       signedIn,
                       course: serializeCourseDetail(loadedCourse),
-                      enrolledStudents: normalizeStudents(enrolledStudents),
-                      allStudents: normalizeStudents(allStudents),
+                      enrolledStudents: enrolledStudents.map(serializeUser),
+                      allStudents: allStudents.map(serializeUser),
                     } satisfies CourseDetailPageData;
                   }),
               });
@@ -255,20 +253,7 @@ export const getAssignmentsPageData = createServerFn({ method: "GET" }).handler(
 
           return {
             kind: "staff" as const,
-            allMaterials: libraryResult.map((m) => ({
-              id: m.id,
-              title: m.title,
-              original_filename: m.original_filename,
-              mime_type: m.mime_type,
-              file_size: m.file_size,
-              visibility: m.visibility,
-              notation_tracks: S.decodeUnknownSync(
-                S.NullishOr(S.Array(SharedSchemas.MaterialNotationTrack)),
-              )(m.notation_tracks),
-            })),
-          } as {
-            kind: "staff";
-            allMaterials: Material[];
+            allMaterials: libraryResult.map(serializeLibraryMaterial),
           };
         }
 
@@ -276,10 +261,7 @@ export const getAssignmentsPageData = createServerFn({ method: "GET" }).handler(
 
         return {
           kind: "student" as const,
-          materials: assignments.map(serializeMaterial),
-        } as {
-          kind: "student";
-          materials: AssignedMaterial[];
+          materials: assignments.map(serializeAssignedMaterial),
         };
       }).pipe(withAuthContext(session.session.id));
     }),
@@ -295,7 +277,7 @@ export const getStudentAssignments = createServerFn({ method: "GET" }).handler((
       const assignments = yield* Materials.use((materials) =>
         materials.assignments().pipe(withAuthContext(session.session.id)),
       );
-      return assignments.map(serializeMaterial);
+      return assignments.map(serializeAssignedMaterial);
     }),
   ),
 );
@@ -368,10 +350,7 @@ export const getLessonsPageData = createServerFn({ method: "GET" }).handler(() =
 
       return {
         lessons: lessons.map(serializeLesson),
-        students: normalizeStudents(students),
-      } as {
-        lessons: ReturnType<typeof serializeLesson>[];
-        students: User[];
+        students: students.map(serializeUser),
       };
     }),
   ),
@@ -449,11 +428,11 @@ export const getDashboardPageData = createServerFn({ method: "GET" }).handler(()
             data.weekLessons.map(serializeLesson);
           return {
             kind: "admin" as const,
-            students: normalizeStudents(data.students),
+            students: data.students.map(serializeUser),
             messages: adminMessages,
             todayLessons: adminTodayLessons,
             weekLessons: adminWeekLessons,
-            courses: [...(yield* S.decodeEffect(S.Array(SharedSchemas.Course))(data.courses))],
+            courses: data.courses.map(serializeCourse),
             unreadSubmissions: data.submissions.filter((submission) => !submission.is_read),
             pendingTestimonials: data.testimonials
               .filter((testimonial) => !testimonial.is_approved)
@@ -486,8 +465,8 @@ export const getDashboardPageData = createServerFn({ method: "GET" }).handler(()
         ]);
         const studentMessages: ReturnType<typeof serializeMessage>[] =
           data.messages.map(serializeMessage);
-        const studentAssignments: ReturnType<typeof serializeMaterial>[] =
-          data.assignments.map(serializeMaterial);
+        const studentAssignments: AssignedMaterial[] =
+          data.assignments.map(serializeAssignedMaterial);
         const studentScheduledLessons: ReturnType<typeof serializeLesson>[] =
           data.scheduledLessons.map(serializeLesson);
         return {
@@ -495,7 +474,7 @@ export const getDashboardPageData = createServerFn({ method: "GET" }).handler(()
           messages: studentMessages,
           assignments: studentAssignments,
           scheduledLessons: studentScheduledLessons,
-          courses: [...(yield* S.decodeEffect(S.Array(SharedSchemas.Course))(data.courses))],
+          courses: data.courses.map(serializeCourse),
           testimonial: data.testimonial ? serializeTestimonial(data.testimonial) : null,
           canShowTestimonialPrompt,
         };
@@ -547,10 +526,7 @@ export const getSettingsPageData = createServerFn({ method: "GET" }).handler(() 
         return {
           emails: emails.map(serializeUserEmail),
           testimonial: null,
-          gcalStatus: {
-            connected: gcalStatus.connected,
-            calendar_id: typeof gcalStatus.calendar_id === "string" ? gcalStatus.calendar_id : null,
-          },
+          gcalStatus,
           workingHours,
           testimonialReminderIntervalDays: intervalDays,
           adminTestimonials: adminTestimonials.map(serializeTestimonial),

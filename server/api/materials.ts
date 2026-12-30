@@ -5,11 +5,11 @@ import { withAuthContext } from "../visitor.js";
 import { Contract } from "../../shared/httpApi.js";
 import { CurrentSession, type SignedIn } from "../../shared/api/guards.js";
 import {
-  AssignedMaterial,
   Material,
   type Material as MaterialResponse,
   StudentAssignments,
 } from "../../shared/schemas.js";
+import { serializeAssignedMaterial } from "../../shared/responseMappers.js";
 import { Materials } from "../services/materials.js";
 import { People } from "../services/people.js";
 import { Practice } from "../services/practice.js";
@@ -55,7 +55,7 @@ export const MaterialsApiGroupLive = HttpApiBuilder.group(Contract, "materials",
         const rows = yield* Materials.use((materialService) =>
           materialService.assignments(filterStudentId).pipe(withAuthContext(auth.session.id)),
         );
-        return yield* S.decodeUnknownEffect(S.Array(AssignedMaterial))(rows).pipe(Effect.orDie);
+        return rows.map(serializeAssignedMaterial);
       }),
     )
     .handle(
