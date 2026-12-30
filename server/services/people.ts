@@ -6,6 +6,8 @@ import type { DB } from "../../generated/db.js";
 import {
   AssignedMaterial,
   EnrolledCourse,
+  FamilyInviteRole,
+  type FreeMember,
   type User,
   UserRole,
   AccountRole,
@@ -164,6 +166,52 @@ export class People extends Context.Service<People>()("dfg-rocks/people", {
             .selectAll(),
       );
     }),
+    /**
+     * One row per free member: the account, what admitting it needs, and the contact submissions
+     * its verified email matches. The SQL function is security definer because the provider and
+     * the session sit behind the visitor role's reach, and it refuses a non-staff caller.
+     */
+    listFreeMembers: Effect.fn("People.listFreeMembers")(function* () {
+      const members = yield* visitor.all(FreeMemberColumns, (k) =>
+        k.selectFrom(sql<FreeMemberSqlRow>`app_public.list_free_members()`.as("fm")).selectAll("fm"),
+      );
+      return yield* Effect.forEach(
+        members,
+        Effect.fn("People.decodeFreeMember")(function* (member) {
+          const submissions = yield* S.decodeUnknownEffect(S.Array(MatchedSubmissionRow))(
+            member.submissions,
+          ).pipe(Effect.orDie);
+          return { ...member, submissions } satisfies FreeMember;
+        }),
+      );
+    }),
+    /**
+     * Admits a free member as a student or a parent through app_public.admit_free_member. The
+     * SQL function refuses a non-admin caller, refuses a teacher role, and keeps a role the
+     * account gained meanwhile, so the caller reads the row it returns.
+     */
+    admitPerson: Effect.fn("People.admitPerson")(function* (userId: string, role: FamilyInviteRole) {
+      return yield* visitor.one(
+        SetUserRoleColumns,
+        (k) =>
+          k
+            .selectFrom(
+              sql<
+                Pick<User, "id" | "role">
+              >`app_public.admit_free_member(${userId}::uuid, ${role}::app_public.user_role)`.as("u"),
+            )
+            .selectAll(),
+      );
+    }),
+    /** Puts an existing account into a family at once. The SQL function refuses a non-admin. */
+    addFamilyMember: Effect.fn("People.addFamilyMember")(function* (userId: string, familyId: string) {
+      return yield* visitor.exec((k) =>
+        k
+          .selectNoFrom(
+            sql`app_public.add_family_member(${userId}::uuid, ${familyId}::uuid)`.as("added"),
+          ),
+      );
+    }),
   }),
 }) {
   static readonly layer = Layer.effect(this, this.make);
@@ -199,4 +247,38 @@ const PersonFamilyColumns = S.Struct({
 const SetUserRoleColumns = S.Struct({
   id: S.String,
   role: AccountRole,
+});
+
+/** The row app_public.list_free_members returns, before its submissions json is decoded. */
+type FreeMemberSqlRow = {
+  id: string;
+  username: string;
+  name: string | null;
+  email: string | null;
+  created_at: Date;
+  provider: "google" | "apple" | "password" | null;
+  last_session_at: Date | null;
+  submissions: unknown;
+};
+
+const FreeMemberColumns = S.Struct({
+  id: S.String,
+  username: S.String,
+  name: S.NullOr(S.String),
+  email: S.NullOr(S.String),
+  created_at: S.Date,
+  provider: S.NullOr(S.Union([S.Literal("google"), S.Literal("apple"), S.Literal("password")])),
+  last_session_at: S.NullOr(S.Date),
+  submissions: S.Unknown,
+});
+
+const MatchedSubmissionRow = S.Struct({
+  id: S.String,
+  name: S.String,
+  email: S.String,
+  instrument: S.String,
+  format: S.String,
+  message: S.String,
+  is_read: S.Boolean,
+  created_at: S.DateFromString,
 });

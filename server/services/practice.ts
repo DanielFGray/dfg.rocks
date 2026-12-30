@@ -3,6 +3,7 @@ import { ContactMethod } from "../../shared/contactOptions.js";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
 import { NotFound } from "@danielfgray/stompbox/http";
 import * as S from "effect/Schema";
+import { sql } from "kysely";
 import type { DB } from "../../generated/db.js";
 
 /**
@@ -176,10 +177,34 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
     ) {
       return yield* visitor.all(ContactSubmissionColumns, (k) =>
         k
-          .selectFrom("app_public.contact_submissions")
-          .selectAll()
-          .where("spam_reason", spam ? "is not" : "is", null)
-          .orderBy("created_at", "desc")
+          .selectFrom("app_public.contact_submissions as cs")
+          .leftJoin("app_public.user_emails as ue", (join) =>
+            join
+              .on(sql`lower(ue.email)`, "=", sql`lower(cs.email)`)
+              .on("ue.is_verified", "=", true),
+          )
+          .leftJoin("app_public.users as u", "u.id", "ue.user_id")
+          .select([
+            "cs.id",
+            "cs.name",
+            "cs.email",
+            "cs.phone",
+            "cs.contact_methods",
+            "cs.instrument",
+            "cs.format",
+            "cs.message",
+            "cs.ip_address",
+            "cs.location_city",
+            "cs.location_country",
+            "cs.location_region",
+            "cs.is_read",
+            "cs.spam_reason",
+            "cs.created_at",
+            "u.id as account_id",
+            "u.username as account_username",
+          ])
+          .where("cs.spam_reason", spam ? "is not" : "is", null)
+          .orderBy("cs.created_at", "desc")
           .limit(limit)
           .offset(offset),
       );
@@ -267,6 +292,8 @@ const ContactSubmissionColumns = S.Struct({
   is_read: S.Boolean,
   spam_reason: S.NullOr(S.String),
   created_at: S.Date,
+  account_id: S.NullOr(S.String),
+  account_username: S.NullOr(S.String),
 });
 
 const ContactSubmissionIdColumns = S.Struct({
