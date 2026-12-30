@@ -14,7 +14,7 @@ export const SetUserRoleResponse = S.Struct({
   role: AccountRole,
 });
 
-/** Admitting gives a free member (null role) its first role: a student or a parent. */
+/** Admits a free member as a student or a parent. */
 export const AdmitPersonPayload = S.Struct({
   role: FamilyInviteRole,
 });

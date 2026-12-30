@@ -3,7 +3,6 @@ import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "../../lib/api.js";
-import { getErrorMessage } from "../../lib/errors.js";
 import { signInProviderLabels, type Family, type FreeMember } from "../../../shared/schemas.js";
 import { Button } from "../ui/Button.js";
 import { Card } from "../ui/Card.js";
@@ -101,7 +100,6 @@ function FreeMemberRow({
     onSettled: onChanged,
     onSuccess: () => setFamilyOpen(false),
   });
-
   return (
     <Card data-testid="free-member" className="p-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -194,21 +192,13 @@ function FreeMemberRow({
         </div>
       ) : null}
 
-      {admit.error ? (
-        <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">
-          {getErrorMessage(admit.error)}
-        </p>
-      ) : null}
-
       <ConfirmDialog
         open={admitRole !== null}
         title={admitRole ? `Admit as ${admitRole}?` : ""}
         message={`This gives ${member.name ?? member.username} the ${admitRole ?? ""} role, with everything that role may read and do.`}
         confirmLabel="Admit"
         confirmDisabled={admit.isPending}
-        onConfirm={() => {
-          if (admitRole) admit.mutate(admitRole);
-        }}
+        onConfirm={() => (admitRole ? admit.mutateAsync(admitRole).then(() => undefined) : undefined)}
         onCancel={() => setAdmitRole(null)}
       />
 
@@ -237,8 +227,8 @@ function FreeMemberRow({
         title="Add to family"
         message={`This puts ${member.name ?? member.username} into the family at once, with the family's usual rules. It does not change the account's role.`}
         confirmLabel="Add"
-        confirmDisabled={addToFamily.isPending || familyId === ""}
-        onConfirm={() => addToFamily.mutate()}
+        confirmDisabled={familyId === ""}
+        onConfirm={() => addToFamily.mutateAsync().then(() => undefined)}
         onCancel={() => setFamilyOpen(false)}
       >
         <Select
@@ -253,11 +243,6 @@ function FreeMemberRow({
           ]}
           data-testid="add-family-select"
         />
-        {addToFamily.error ? (
-          <p role="alert" className="text-sm text-red-600 dark:text-red-400">
-            {getErrorMessage(addToFamily.error)}
-          </p>
-        ) : null}
       </ConfirmDialog>
     </Card>
   );

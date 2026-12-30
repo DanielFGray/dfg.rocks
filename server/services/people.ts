@@ -8,6 +8,7 @@ import {
   EnrolledCourse,
   FamilyInviteRole,
   type FreeMember,
+  SignInProvider,
   type User,
   UserRole,
   AccountRole,
@@ -250,16 +251,7 @@ const SetUserRoleColumns = S.Struct({
 });
 
 /** The row app_public.list_free_members returns, before its submissions json is decoded. */
-type FreeMemberSqlRow = {
-  id: string;
-  username: string;
-  name: string | null;
-  email: string | null;
-  created_at: Date;
-  provider: "google" | "apple" | "password" | null;
-  last_session_at: Date | null;
-  submissions: unknown;
-};
+type FreeMemberSqlRow = S.Schema.Type<typeof FreeMemberColumns> & { submissions: unknown };
 
 const FreeMemberColumns = S.Struct({
   id: S.String,
@@ -267,7 +259,7 @@ const FreeMemberColumns = S.Struct({
   name: S.NullOr(S.String),
   email: S.NullOr(S.String),
   created_at: S.Date,
-  provider: S.NullOr(S.Union([S.Literal("google"), S.Literal("apple"), S.Literal("password")])),
+  provider: S.NullOr(SignInProvider),
   last_session_at: S.NullOr(S.Date),
   submissions: S.Unknown,
 });

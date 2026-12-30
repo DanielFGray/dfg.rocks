@@ -238,13 +238,13 @@ function FreeMembers({
   canAdminister: boolean;
 }) {
   const queryClient = useQueryClient();
-  const {
-    data: { members },
-  } = useSuspenseQuery(freeMembersQuery);
+  const { data } = useQuery(freeMembersQuery);
+
+  if (!data) return <p className="text-muted">Loading...</p>;
 
   return (
     <FreeMembersList
-      members={members}
+      members={data.members}
       families={families}
       courses={courses}
       canAdminister={canAdminister}
