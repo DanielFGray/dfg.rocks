@@ -108,19 +108,13 @@ describe("the submission's matched account", () => {
   const rowsFor = async (email: string) =>
     (await listSubmissions()).filter((row) => row.email.toLowerCase() === email.toLowerCase());
 
-  it("names the account whose verified address the submission matches", async () => {
+  it("lists a submission once, against the account whose verified address it matches", async () => {
+    // Another account holds the same address unverified. A join that matched it too would list
+    // this submission twice.
     const rows = await rowsFor(holderVerified);
     expect(rows).toHaveLength(1);
     expect(rows[0]!.account_id).toBe(holder);
     expect(rows[0]!.account_username).toBe(`matchholder_${runId}`);
-  });
-
-  it("lists the submission once, though an unverified copy of the address exists", async () => {
-    // The multiplicity of the result itself: a join that matches both the verified address and
-    // its unverified copy lists this submission twice.
-    const rows = await rowsFor(holderVerified);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]!.account_id).toBe(holder);
   });
 
   it("never matches an address nobody verified", async () => {
