@@ -1,6 +1,6 @@
 # Notices
 
-A notice tells a user that something happened in the portal: a new message, and later a lesson change. Each user picks, per kind of notice, which channels it reaches them by.
+A notice tells a user that something happened in the portal: a new message, or a lesson booked, moved or cancelled. Each user picks, per kind of notice, which channels it reaches them by.
 
 ## Settings
 
@@ -25,6 +25,26 @@ A message is read by the member it is addressed to, the effective reader: a chil
 2. `messages__notify` (`server/services/messageNotices.ts`) queues `messages__email_unread` for each user told about the message. The job runs 10 minutes later, with the job key `messages__email_unread:<user>` in `preserve_run_at` mode. A later message in the burst replaces the queued job but keeps its run time, so the email goes 10 minutes after the first message.
 3. When it runs, `messages__email_unread` checks the user's setting, then emails every unread message told to them that is newer than `app_private.user_secrets.messages_emailed_until`, to their primary address, which the schema requires to be verified. It sends nothing when there is none. That time starts when the account does (for accounts older than message email, when the migration ran), so the first email does not list every message left unread before. The email shows the newest 20 messages, each body cut at 1,000 characters, and counts the rest.
 4. The email job and the new `messages_emailed_until` commit in one transaction. The time is compared and set in SQL: a JavaScript Date drops the timestamp's microseconds, so the last emailed message would compare as newer.
+
+## Lesson notices
+
+A booked, moved or cancelled lesson tells the student, their parents (`app_private.message_notified_users`, as for a message) and all staff (roles `admin` and `teacher`), by email and push at once, each by their own `lesson_change` settings.
+
+- Statement-level triggers on `app_public.lessons` queue `lessons__notify_change`, one job per student per statement, so a month of generated lessons makes one notice. Every way a lesson is written goes through them. The job carries what changed, because the row may change again or be gone before it runs.
+- Booked is a new scheduled lesson. Moved is a scheduled lesson whose start (to the minute, since Google Calendar drops the fraction), length or place changed. Cancelled is a scheduled lesson set to cancelled, or deleted. Only lessons still ahead count. Completion and no-show are not notices. A deleted account sends nothing for the lessons that go with it.
+- `lessons__notify_change` (`server/services/lessonNotices.ts`) queues each told user's `lessons__push` and email in one transaction, so a retry sends nothing twice. Staff links open `/lessons`, others `/my-lessons`.
+
+### The person who made the change
+
+They get no notice. The trigger takes the session's user. Code that writes lessons for someone without their session names them in the transaction setting `my.actor` (`actAs`):
+
+| Writer                                                           | `my.actor`                                                                              |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| Deposit paid through Stripe (`app_private.confirm_booking_hold`) | the payer who booked                                                                    |
+| Monthly lesson generation asked for by staff                     | that staff member                                                                       |
+| Google Calendar poll                                             | `staff`: Google does not say who edited, but only staff can, so no staff member is told |
+
+A lesson the monthly billing job generates on its own has no actor, so everyone is told. A new writer of lessons that runs without a session sets `my.actor` when a person is behind it.
 
 ## Unsubscribe without sign-in
 
@@ -58,7 +78,7 @@ A notice pushes at once unless the user has a focused tab. The service worker ca
 
 ### Message push
 
-`messages__notify` queues one `messages__push` job per user told about the message (the same users as the email). The job builds the notice: the sender's name (with "to <child>" for a parent), up to 140 characters of the text, the tag `message-<id>` and the path `/messages`, and calls `Push.send`. `Push.send` checks the setting and focus, then posts to each live subscription of the user, holding no transaction. A failed post is logged, not raised, so a retry never pushes the user's other browsers twice. Lesson changes will call the same `Push.send`.
+`messages__notify` queues one `messages__push` job per user told about the message (the same users as the email). The job builds the notice: the sender's name (with "to <child>" for a parent), up to 140 characters of the text, the tag `message-<id>` and the path `/messages`, and calls `Push.send`. `Push.send` checks the setting and focus, then posts to each live subscription of the user, holding no transaction. A failed post is logged, not raised, so a retry never pushes the user's other browsers twice. Lesson notices call the same `Push.send`.
 
 ### Not yet proven
 

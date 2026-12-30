@@ -392,6 +392,21 @@ it.layer(services)("lesson calendar queue", (test) => {
         status: "scheduled",
       });
       expect(rows.get(second.id)).toMatchObject({ status: "cancelled" });
+      // Google does not say who edited, so the lesson-change notice leaves all staff out.
+      const notices = yield* owner.all(
+        Schema.Struct({ actor: Schema.NullOr(Schema.String) }),
+        (k) =>
+          k
+            .selectFrom(
+              sql<{
+                actor: string | null;
+              }>`(select j.payload ->> 'actor' as actor from graphile_worker._private_jobs j join graphile_worker._private_tasks t on t.id = j.task_id where t.identifier = 'lessons__notify_change' and j.payload ->> 'student_id' = ${fixture.studentId} and j.payload ->> 'change' = 'cancelled')`.as(
+                "notices",
+              ),
+            )
+            .select("actor"),
+      );
+      expect(notices).toEqual([{ actor: "staff" }]);
       expect(yield* Ref.get(saved)).toEqual(["t-new"]);
       expect(yield* pollSuccessors()).toHaveLength(1);
     }).pipe(Effect.scoped),

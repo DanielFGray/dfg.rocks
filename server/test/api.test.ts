@@ -1522,6 +1522,8 @@ describe("DFG Portal API", () => {
       expect(jobs.rows[0].payload).toEqual({
         studentId: first.student_id,
         billingMonth: "2026-08-01",
+        // The admin who recorded the payment, who gets no lesson-change notice.
+        actorId: expect.any(String),
       });
 
       yield* runWorkerJob("lessons__generate_prepaid_period", {

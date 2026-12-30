@@ -126,6 +126,10 @@ begin
     on conflict (student_id, location_type) do nothing;
   end if;
 
+  -- The payer made this booking, though the webhook that writes it has no session of theirs, so
+  -- the lesson-change notice leaves them out.
+  perform set_config('my.actor', v_hold.booked_by::text, true);
+
   insert into app_public.lessons
     (student_id, scheduled_at, duration_minutes, location_type, status, mileage_cents)
   values (
