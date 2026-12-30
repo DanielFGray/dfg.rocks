@@ -83,7 +83,9 @@ it.layer(services)("lesson calendar queue", (test) => {
             locationType: "online",
             gcalEventId: null,
           }),
-          update: service.updateLesson(fixture.lesson.id, { scheduledAt: fixture.nextTime }),
+          update: service.updateLesson(fixture.lesson.id, {
+            scheduledAt: fixture.nextTime,
+          }),
           delete: service.deleteLesson(fixture.lesson.id),
           cancel: service
             .cancelLesson(fixture.lesson.id, { reason: null, deposit: null })
@@ -153,7 +155,10 @@ it.layer(services)("lesson calendar queue", (test) => {
       Effect.gen(function* () {
         const fixture = yield* makeFixture;
         const expected = [
-          { lessonId: fixture.lesson.id, gcalEventId: fixture.lesson.gcal_event_id },
+          {
+            lessonId: fixture.lesson.id,
+            gcalEventId: fixture.lesson.gcal_event_id,
+          },
         ];
         yield* owner.exec((k) =>
           k
@@ -189,44 +194,56 @@ it.layer(services)("lesson calendar queue", (test) => {
     }).pipe(Effect.scoped),
   );
 
-  test.effect("a reschedule waiting for the booking lock holds no lock on its lesson", () =>
-    Effect.gen(function* () {
-      const fixture = yield* makeFixture;
-      const service = yield* Lessons;
-      // Another booker, as a staff edit does: it takes the booking lock, then writes the lesson.
-      const other = yield* Effect.acquireRelease(
-        Effect.promise(async () => {
-          const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
-          await client.connect();
-          return client;
-        }),
-        (client) => Effect.promise(() => client.end()),
-      );
-      yield* Effect.promise(async () => {
-        await other.query("begin");
-        await other.query("select app_public.booking_slot_is_free($1, 60)", [fixture.nextTime]);
-      });
-      const reschedule = yield* service
-        .rescheduleMyLesson({
-          studentId: fixture.studentId,
-          lessonId: fixture.lesson.id,
-          scheduledAt: fixture.nextTime,
-        })
-        .pipe(withAuthContext(fixture.sessionId), Effect.flip, Effect.forkChild);
-      yield* Effect.promise(async () => {
-        await waitUntilItBlocksAnother(other);
-        await other.query("set local lock_timeout = '500ms'");
-        await other.query("update app_public.lessons set duration_minutes = 90 where id = $1", [
-          fixture.lesson.id,
-        ]);
-        await other.query("commit");
-      });
-      // The reschedule checked the slot for 60 minutes, so it must not move the 90-minute lesson.
-      expect(yield* Fiber.join(reschedule)).toMatchObject({
-        message: "Lesson changed while it was being rescheduled",
-      });
-    }).pipe(Effect.scoped),
-  );
+  for (const method of ["reschedule", "staff edit"] as const) {
+    test.effect(`a ${method} waiting for the booking lock holds no lock on its lesson`, () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeFixture;
+        const service = yield* Lessons;
+        // Another booker, as a staff edit does: it takes the booking lock, then writes the lesson.
+        const other = yield* Effect.acquireRelease(
+          Effect.promise(async () => {
+            const client = new pg.Client({
+              connectionString: process.env.DATABASE_URL,
+            });
+            await client.connect();
+            return client;
+          }),
+          (client) => Effect.promise(() => client.end()),
+        );
+        yield* Effect.promise(async () => {
+          await other.query("begin");
+          await other.query("select app_public.booking_slot_is_free($1, 60)", [fixture.nextTime]);
+        });
+        const moves = {
+          reschedule: service.rescheduleMyLesson({
+            studentId: fixture.studentId,
+            lessonId: fixture.lesson.id,
+            scheduledAt: fixture.nextTime,
+          }),
+          "staff edit": service.updateLesson(fixture.lesson.id, {
+            scheduledAt: fixture.nextTime,
+          }),
+        };
+        const move = yield* moves[method].pipe(
+          withAuthContext(fixture.sessionId),
+          Effect.flip,
+          Effect.forkChild,
+        );
+        yield* Effect.promise(async () => {
+          await waitUntilItBlocksAnother(other);
+          await other.query("set local lock_timeout = '500ms'");
+          await other.query("update app_public.lessons set duration_minutes = 90 where id = $1", [
+            fixture.lesson.id,
+          ]);
+          await other.query("commit");
+        });
+        // The slot was checked for 60 minutes, so the 90-minute lesson must not move.
+        expect(yield* Fiber.join(move)).toMatchObject({
+          reason: "related_data",
+        });
+      }).pipe(Effect.scoped),
+    );
+  }
 
   test.effect("a caller rollback removes the calendar job and the lesson change", () =>
     Effect.gen(function* () {
@@ -296,11 +313,20 @@ it.layer(services)("lesson calendar queue", (test) => {
               ? [
                   {
                     method: "create",
-                    event: { id: "df9123e4567e89b12d3a456426614174000", ...details },
+                    event: {
+                      id: "df9123e4567e89b12d3a456426614174000",
+                      ...details,
+                    },
                   },
                 ]
               : scenario === "update"
-                ? [{ method: "update", id: fixture.lesson.gcal_event_id, event: details }]
+                ? [
+                    {
+                      method: "update",
+                      id: fixture.lesson.gcal_event_id,
+                      event: details,
+                    },
+                  ]
                 : [{ method: "delete", id: fixture.lesson.gcal_event_id }],
         );
         const row = yield* owner.all(
@@ -351,7 +377,10 @@ it.layer(services)("lesson calendar queue", (test) => {
     Effect.gen(function* () {
       const fixture = yield* makeFixture;
       const second = yield* owner.one(
-        Schema.Struct({ id: Schema.String, gcal_event_id: Schema.NullOr(Schema.String) }),
+        Schema.Struct({
+          id: Schema.String,
+          gcal_event_id: Schema.NullOr(Schema.String),
+        }),
         (k) =>
           k
             .insertInto("app_public.lessons")
@@ -450,9 +479,10 @@ it.layer(services)("lesson calendar queue", (test) => {
         yield* owner.exec((k) =>
           k.deleteFrom("app_public.lessons").where("id", "=", fixture.lesson.id),
         );
-        yield* runCalendarJob({ lessonId: fixture.lesson.id, gcalEventId: null }).pipe(
-          Effect.provideService(GoogleCalendar, recorded.calendar),
-        );
+        yield* runCalendarJob({
+          lessonId: fixture.lesson.id,
+          gcalEventId: null,
+        }).pipe(Effect.provideService(GoogleCalendar, recorded.calendar));
         expect(yield* recorded.calls).toEqual([
           { method: "delete", id: "df9123e4567e89b12d3a456426614174000" },
         ]);
@@ -471,7 +501,10 @@ it.layer(services)("lesson calendar queue", (test) => {
 });
 
 type CalendarCall =
-  | { method: "create"; event: Parameters<GoogleCalendar["Service"]["createEvent"]>[0] }
+  | {
+      method: "create";
+      event: Parameters<GoogleCalendar["Service"]["createEvent"]>[0];
+    }
   | {
       method: "update";
       id: string;
@@ -574,7 +607,10 @@ const makeFixture = Effect.gen(function* () {
   );
   const time = new Date(Date.now() + 365 * 86400000);
   const lesson = yield* owner.one(
-    Schema.Struct({ id: Schema.String, gcal_event_id: Schema.NullOr(Schema.String) }),
+    Schema.Struct({
+      id: Schema.String,
+      gcal_event_id: Schema.NullOr(Schema.String),
+    }),
     (k) =>
       k
         .insertInto("app_public.lessons")
@@ -628,7 +664,11 @@ const runCalendarJob = (input: unknown) =>
 /** Builds the poll with a stub calendar and a database the test controls. */
 const runPoll = (
   changes: {
-    events: ReadonlyArray<{ id: string; status?: string; start?: { dateTime?: string } }>;
+    events: ReadonlyArray<{
+      id: string;
+      status?: string;
+      start?: { dateTime?: string };
+    }>;
     nextSyncToken: string;
   },
   saved: Ref.Ref<ReadonlyArray<string>>,
