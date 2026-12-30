@@ -17,6 +17,8 @@ test.describe("free member", () => {
     const home = page.getByTestId("free-dashboard");
     await expect(home).toBeVisible();
     await expect(home.getByRole("link", { name: "Book a lesson" })).toBeVisible();
+    // One action is one keyboard stop: a link with no button inside it.
+    await expect(home.getByRole("button", { name: "Message the teacher" })).toHaveCount(0);
     await expect(home.getByRole("link", { name: "Contact info" })).toHaveAttribute(
       "href",
       "/#contact",

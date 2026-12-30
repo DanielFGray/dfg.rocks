@@ -86,9 +86,10 @@ function DashboardPage() {
       {user && !user.is_verified ? <EmailVerificationBanner /> : null}
       {search.booked === 1 && (
         <p data-testid="deposit-received" className="mb-6 text-sm text-muted">
-          Thanks, your deposit is paid. The lesson shows here once Stripe confirms the payment,
-          usually within a minute. If the payment took so long that someone else booked the time,
-          the deposit becomes credit toward your next bill instead.
+          Thanks, your deposit is paid. Once Stripe confirms the payment, usually within a minute,
+          the lesson is listed in My Lessons. If you booked for a child and do not see it there,
+          choose that child in the menu. If the payment took so long that someone else booked the
+          time, the deposit becomes credit toward your next bill instead.
         </p>
       )}
       {data.kind === "free" ? (

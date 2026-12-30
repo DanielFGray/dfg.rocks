@@ -1,8 +1,11 @@
-import { Link } from "@tanstack/react-router";
+import { createLink, Link } from "@tanstack/react-router";
 import type { Course } from "../../../shared/schemas.js";
 import { getDefaultBookingDate } from "../../routes/book-lesson.js";
-import { Button } from "../ui/Button.js";
+import { LinkButton } from "../ui/Button.js";
 import { Card } from "../ui/Card.js";
+
+/** A LinkButton that moves between portal pages without a page load. */
+const RouterLinkButton = createLink(LinkButton);
 
 /** A free member's home: the courses they may read, and the ways to reach the teacher. */
 export function FreeDashboard({ courses }: { courses: readonly Course[] }) {
@@ -36,9 +39,9 @@ export function FreeDashboard({ courses }: { courses: readonly Course[] }) {
             Ask a question, or book a private lesson when you are ready.
           </p>
           <div className="flex flex-wrap items-center gap-4">
-            <Link to="/messages" className="no-underline">
-              <Button variant="primary">Message the teacher</Button>
-            </Link>
+            <RouterLinkButton to="/messages" variant="primary" className="no-underline">
+              Message the teacher
+            </RouterLinkButton>
             <Link
               to="/book-lesson"
               search={{ date: getDefaultBookingDate() }}

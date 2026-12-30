@@ -3,6 +3,7 @@ import {
   Button as AriaButton,
   Link as AriaLink,
   type ButtonProps as AriaButtonProps,
+  type LinkProps as AriaLinkProps,
 } from "react-aria-components";
 import { tv, type VariantProps } from "tailwind-variants";
 
@@ -81,33 +82,33 @@ export const Button = ({
   </AriaButton>
 );
 
-type LinkButtonProps = VariantProps<typeof button> & {
-  children: ReactNode;
-  href: string;
-  /** `_blank` opens the link in a new tab, for a page outside the portal. */
-  target?: "_blank";
-  autoFocus?: boolean;
-  className?: string;
-  "data-testid"?: string;
-};
+type LinkButtonProps = VariantProps<typeof button> &
+  Omit<AriaLinkProps, "children" | "className" | "href" | "style" | "target"> & {
+    children: ReactNode;
+    href?: string;
+    /** `_blank` opens the link in a new tab, for a page outside the portal. */
+    target?: "_blank";
+    className?: string;
+    "data-testid"?: string;
+  };
 
 /** A link that looks like a Button, for an action that opens another page or app. */
 export const LinkButton = ({
   children,
   href,
   target,
-  autoFocus,
   variant,
   size,
   tone,
   className,
   "data-testid": pwid,
+  ...rest
 }: LinkButtonProps) => (
   <AriaLink
+    {...rest}
     href={href}
     target={target}
     rel={target ? "noreferrer" : undefined}
-    autoFocus={autoFocus}
     data-testid={pwid}
     className={button({ variant, size, tone, className })}
   >

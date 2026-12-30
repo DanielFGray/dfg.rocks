@@ -31,7 +31,14 @@ type RealtimeMessage = {
 
 const CHANNEL_QUERY_KEYS: Record<string, QueryKey[]> = {
   "rt:messages": [["messages"], ["dashboard"]],
-  "rt:lessons": [["my-lessons"], ["available-slots"], ["admin-lessons"], ["dashboard"]],
+  // A free member's first paid lesson admits them, so the account is read again too.
+  "rt:lessons": [
+    ["auth", "user"],
+    ["my-lessons"],
+    ["available-slots"],
+    ["admin-lessons"],
+    ["dashboard"],
+  ],
   "rt:courses": [["courses"], ["admin", "courses"], ["dashboard"]],
   "rt:modules": [["courses"], ["admin", "courses"]],
   "rt:materials": [["library"], ["courses"], ["assignments"], ["admin", "courses"]],

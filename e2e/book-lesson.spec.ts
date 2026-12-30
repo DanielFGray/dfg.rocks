@@ -258,10 +258,12 @@ test.describe("Book a lesson without an account", () => {
     await expect(page.getByTestId("deposit-received")).toBeVisible();
     await testing.payBookingDeposit("test_visitor");
 
-    // The confirmed payment made them a student, who sees onboarding once.
-    await page.goto("/my-lessons");
+    // The confirmed payment made them a student. The open page learns it without a reload, and
+    // the way into the program leads through onboarding, once.
+    await expect(page.getByTestId("nav-my-lessons")).toBeVisible();
+    await page.getByRole("link", { name: "All Lessons" }).click();
     await finishOnboarding(page);
-    await page.goto("/my-lessons");
+    await page.getByTestId("nav-my-lessons").click();
     await expect(page.getByTestId("my-lesson-card")).toHaveCount(1);
 
     // The studio's price is now the student's own, so a later change of the default leaves it.
