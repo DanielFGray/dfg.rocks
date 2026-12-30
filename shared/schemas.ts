@@ -138,7 +138,7 @@ export const AssignedMaterial = S.Struct({
   visibility: ContentVisibility,
   notation_tracks: S.NullishOr(S.Array(MaterialNotationTrack)),
   assigned_track_index: S.NullishOr(S.Finite),
-  listened_seconds: S.optional(S.Finite),
+  listened_seconds: S.Finite,
 });
 
 export type AssignedMaterial = S.Schema.Type<typeof AssignedMaterial>;

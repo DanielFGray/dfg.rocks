@@ -202,7 +202,7 @@ function StaffStudentCard({
                         {material.original_filename}
                         {assignedTrackLabel ? ` · ${assignedTrackLabel}` : ""}
                         {category === "notation"
-                          ? ` · Playback ${formatDuration(material.listened_seconds ?? 0)}`
+                          ? ` · Playback ${formatDuration(material.listened_seconds)}`
                           : ""}
                       </span>
                     </div>

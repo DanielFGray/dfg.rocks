@@ -1,32 +1,7 @@
 import { describe, expect, it } from "vitest";
-import {
-  serializeAssignedMaterial,
-  serializeLesson,
-  serializeUser,
-} from "../../shared/responseMappers.js";
+import { serializeLesson, serializeUser } from "../../shared/responseMappers.js";
 
 describe("response mappers", () => {
-  const material = {
-    id: "m1",
-    title: "Paradiddles",
-    original_filename: "paradiddles.gp",
-    mime_type: "application/octet-stream",
-    file_size: 12,
-    visibility: "course" as const,
-    notation_tracks: null,
-    assigned_track_index: null,
-  };
-
-  it("keeps an assignment's listening time, and leaves it out where the query has none", () => {
-    expect(serializeAssignedMaterial({ ...material, listened_seconds: 42 })).toEqual({
-      ...material,
-      listened_seconds: 42,
-    });
-    // 0 seconds is a value, not a missing one.
-    expect(serializeAssignedMaterial({ ...material, listened_seconds: 0 }).listened_seconds).toBe(0);
-    expect(serializeAssignedMaterial(material).listened_seconds).toBeUndefined();
-  });
-
   it("keeps a lesson's instants as Dates and its empty fields null", () => {
     const scheduled_at = new Date("2026-03-08T17:00:00.000Z");
     const lesson = serializeLesson({

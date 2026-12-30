@@ -7,7 +7,7 @@ import { CurrentSession, type SignedIn } from "../../shared/api/guards.js";
 import {
   Material,
   type Material as MaterialResponse,
-  StudentAssignments,
+  type StudentAssignments,
 } from "../../shared/schemas.js";
 import { serializeAssignedMaterial } from "../../shared/responseMappers.js";
 import { Materials } from "../services/materials.js";
@@ -68,7 +68,7 @@ export const MaterialsApiGroupLive = HttpApiBuilder.group(Contract, "materials",
         const practice = yield* Practice;
         const [students, assigned, takes] = yield* Effect.all([
           people.listPeople("student", query.student_id),
-          materials.assignedToStudents(query.student_id),
+          materials.assignments(query.student_id),
           practice.assignedPracticeTakes(query.student_id),
         ]).pipe(withAuthContext(auth.session.id));
         const takesByAssignment = Map.groupBy(
@@ -76,15 +76,13 @@ export const MaterialsApiGroupLive = HttpApiBuilder.group(Contract, "materials",
           (take) => `${take.student_id} ${take.material_id}`,
         );
         const byStudent = Map.groupBy(assigned, (row) => row.student_id);
-        return yield* S.decodeUnknownEffect(S.toType(S.Array(StudentAssignments)))(
-          students.map((student) => ({
-            ...student,
-            materials: (byStudent.get(student.id) ?? []).map((material) => ({
-              ...material,
-              takes: takesByAssignment.get(`${student.id} ${material.id}`) ?? [],
-            })),
+        return students.map((student) => ({
+          ...student,
+          materials: (byStudent.get(student.id) ?? []).map((material) => ({
+            ...serializeAssignedMaterial(material),
+            takes: takesByAssignment.get(`${student.id} ${material.id}`) ?? [],
           })),
-        ).pipe(Effect.orDie);
+        })) satisfies StudentAssignments[];
       }),
     )
     .handle(

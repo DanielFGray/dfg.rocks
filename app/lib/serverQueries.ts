@@ -29,6 +29,7 @@ import type {
   Family,
   Lesson,
   LessonNote,
+  Material,
   ModuleWithMaterials,
   PersonSummary,
   User,
@@ -231,6 +232,10 @@ export const getPeoplePageData = createServerFn({ method: "GET" }).handler(() =>
   ),
 );
 
+export type AssignmentsPageData =
+  | { kind: "staff"; allMaterials: readonly Material[] }
+  | { kind: "student"; materials: readonly AssignedMaterial[] };
+
 export const getAssignmentsPageData = createServerFn({ method: "GET" }).handler(() =>
   runServerEffect(
     Effect.gen(function* () {
@@ -252,34 +257,26 @@ export const getAssignmentsPageData = createServerFn({ method: "GET" }).handler(
           });
 
           return {
-            kind: "staff" as const,
+            kind: "staff",
             allMaterials: libraryResult.map(serializeLibraryMaterial),
-          };
+          } satisfies AssignmentsPageData;
         }
 
         const assignments = yield* materialService.assignments(filterStudentId);
 
         return {
-          kind: "student" as const,
+          kind: "student",
           materials: assignments.map(serializeAssignedMaterial),
-        };
+        } satisfies AssignmentsPageData;
       }).pipe(withAuthContext(session.session.id));
     }),
   ),
 );
 
-export const getStudentAssignments = createServerFn({ method: "GET" }).handler(() =>
-  runServerEffect(
-    Effect.gen(function* () {
-      const session = yield* Sessions.use((sessions) =>
-        sessions.requireSession(getCookie("session")),
-      );
-      const assignments = yield* Materials.use((materials) =>
-        materials.assignments().pipe(withAuthContext(session.session.id)),
-      );
-      return assignments.map(serializeAssignedMaterial);
-    }),
-  ),
+// GET /api/assignments answers for the child a parent acts for, so a sibling's track and
+// listening time on the same material never stand in for theirs.
+export const getStudentAssignments = createServerFn({ method: "GET" }).handler(
+  (): Promise<readonly AssignedMaterial[]> => callApi((api) => api.materials.assignments()),
 );
 
 export const getSubmissionsPageData = createServerFn({ method: "GET" }).handler(() =>

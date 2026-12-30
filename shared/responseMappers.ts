@@ -61,7 +61,7 @@ export function serializeAssignedMaterial(material: {
   visibility: ContentVisibility;
   notation_tracks: unknown;
   assigned_track_index: number | null;
-  listened_seconds?: number;
+  listened_seconds: number;
 }): AssignedMaterial {
   return S.decodeSync(Schemas.AssignedMaterial)({
     ...material,
