@@ -192,6 +192,9 @@ finish() {
 
 cd "$(git rev-parse --show-toplevel)"
 
+# server/services/stripe.ts owns the Stripe API version the server sends and decodes.
+STRIPE_API_VERSION=$(bun -e 'console.log((await import("./server/services/stripe.ts")).stripeApiVersion)')
+
 TOTAL_STAGES=13
 # The events the endpoint subscribes to. server/services/stripeWebhook.ts owns which events the app
 # applies (its Schema literals); keep the two lists together when either changes. The one event the
@@ -293,13 +296,16 @@ pause "Press Enter when Stripe Tax is set up"
 stage "Test mode: the webhook secret from the Stripe CLI"
 say "Stripe cannot reach the tailnet-only staged copy, so the Stripe CLI on this machine"
 say "receives the events and forwards them. Its signing secret is the webhook secret."
-open_url "https://dashboard.stripe.com/settings"
-step "Find API version. It must be 2026-10-28.endive: stripe listen forwards events at your"
-step "account's default version, and the server decodes that shape (stripeApiVersion in"
-step "server/services/stripe.ts). If it differs, set the default to 2026-10-28.endive — that"
-step "changes only how future events are shaped. If the version is not offered, stop and tell"
-step "the coordinator."
-pause "Press Enter when the account's API version is 2026-10-28.endive"
+say "stripe listen forwards events in your account's default API version, so that default"
+say "must be the version the server decodes: $STRIPE_API_VERSION."
+open_url "https://dashboard.stripe.com/test/workbench/overview"
+step "Read the default API version. Only read it: do not upgrade or change it. A change also"
+step "applies to every request and webhook on the account that names no version of its own."
+if ! confirm "Is the default API version $STRIPE_API_VERSION?"; then
+  warn "Stop here, and send the coordinator the version the dashboard shows. The test purchases"
+  warn "need a separate decision; do not change the account to get past this stage."
+  exit 1
+fi
 step "Find the staged copy's address in 'ops dash' (the dfg-rocks-server staged route)."
 ask STAGED_URL "Paste the staged URL (https://..., no trailing slash):"
 STAGED_URL="${STAGED_URL%/}"
@@ -380,22 +386,36 @@ step "Repeat the Cash App Pay setting from stage 9 in live mode (live mode toggl
 pause "Press Enter when the live portal, Tax and Cash App Pay are set up"
 
 stage "Live mode: webhook and keys into OpenBao"
-say "The destination is made in live mode at your account's default API version, which stage 6"
-say "set to 2026-10-28.endive — the shape the server decodes (docs/design/runtime.md)."
+say "The destination carries its own API version, the one the server decodes. The account"
+say "default stays as it is."
 open_url "https://dashboard.stripe.com/webhooks"
 step "Click 'Create an event destination', then choose 'Your account'."
 step "Payload format: Snapshot — the webhook decodes full event objects, not thin events."
-step "API version: your account's default (2026-10-28.endive)."
+step "API version: $STRIPE_API_VERSION. If the list does not offer it, do not pick another:"
+step "press Ctrl-C and tell the coordinator."
 step "Event types: ${WEBHOOK_EVENTS//,/, }"
 step "Continue, choose 'Webhook endpoint' as the destination type, Continue again, then set"
 step "Endpoint URL: https://dfg.rocks/api/stripe/webhook (a description is optional)."
 step "A signing secret beginning with whsec_ appears: click Reveal secret and copy it."
-step "An endpoint made earlier needs the same payload format, API version and event list:"
-step "check them on the endpoint's page and add what is missing."
+step "For an endpoint made earlier, check its page: add any missing event. Its payload format"
+step "and API version cannot be edited, so if either differs, delete it and create a new one."
 ask_secret LIVE_WEBHOOK_SECRET "Paste the live signing secret (hidden):"
 open_url "https://dashboard.stripe.com/apikeys"
-step "Reveal the live secret key (sk_live_...) and copy it."
+step "Copy the live secret key (sk_live_...). Stripe may show it only once: keep it in your"
+step "password manager, because a re-run of this stage asks for it again."
 ask_secret LIVE_SECRET_KEY "Paste the live secret key (hidden):"
+# The release must not go ahead on a kept test key, so every live step here has to succeed.
+stop_before_release() {
+  warn "Live setup is not complete, so do not run ops promote. Re-run this wizard and finish"
+  warn "stage 12."
+  for s in ${SKIPPED[@]+"${SKIPPED[@]}"}; do note "  - $s"; done
+  exit 1
+}
+if [[ "$LIVE_SECRET_KEY" != sk_live_* || "$LIVE_WEBHOOK_SECRET" != whsec_* ]]; then
+  warn "Expected a secret key starting sk_live_ and a signing secret starting whsec_."
+  stop_before_release
+fi
+skipped_before=${#SKIPPED[@]}
 say "Sync the plans to the live account with the live key."
 run_sync "$LIVE_SECRET_KEY"
 warn "From here the staged copy also runs on live keys: a purchase there charges a real card."
@@ -403,8 +423,9 @@ if confirm "Store the two live values in OpenBao now?"; then
   set_kv stripe_secret_key "$LIVE_SECRET_KEY"
   set_kv stripe_webhook_secret "$LIVE_WEBHOOK_SECRET"
 else
-  SKIPPED+=("live Stripe values: re-run this wizard and store them at stage 12")
+  SKIPPED+=("the two live values in OpenBao")
 fi
+(( ${#SKIPPED[@]} == skipped_before )) || stop_before_release
 
 stage "Release and check production"
 step "From a clean checkout on main, run: ops promote"
@@ -412,11 +433,14 @@ step "Run the push command it prints (a push of main to cynic releases)."
 step "If the promote committed a migration: on develop, run git merge --ff-only main"
 pause "Press Enter when 'ops dash' shows production healthy"
 open_url "https://dfg.rocks/api/subscriptions/plans"
-step "It must answer with both plans as JSON. It answers 503 'Subscription prices are not set"
-step "up' until the live sync from stage 12 has run with the live key."
+step "It must answer with both plans as JSON. This shows only that the stored key finds both"
+step "prices: a test key answers the same way."
 open_url "https://dfg.rocks/pricing"
-step "Check both plans show the live amounts."
-note "Optional: buy with a real card, check settings, then refund and cancel it in the dashboard."
+step "Sign in, choose a plan, and look at Stripe's checkout page: it must carry no test mode or"
+step "sandbox badge. That shows production uses a live key. Leave without paying."
+pause "Press Enter when the checkout page is live"
+note "Only a real purchase proves the live webhook secret. To do it: buy with a real card, check"
+note "that settings show the plan, then refund and cancel it in the dashboard."
 pause
 
 finish
