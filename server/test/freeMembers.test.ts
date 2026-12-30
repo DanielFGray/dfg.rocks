@@ -64,7 +64,10 @@ describe("free members list and admission", () => {
   }
 
   const list = (sessionId: string) =>
-    db.asVisitor<Record<string, unknown>>(sessionId, `select * from app_public.list_free_members()`);
+    db.asVisitor<Record<string, unknown>>(
+      sessionId,
+      `select * from app_public.list_free_members()`,
+    );
 
   it("lists only free members, with sign-up date, provider and last session", async () => {
     const id = await freeMember();
@@ -103,7 +106,6 @@ describe("free members list and admission", () => {
       id: string;
       name: string;
       email: string;
-      is_read: boolean;
     }>;
     expect(submissions).toHaveLength(1);
     expect(submissions[0]!.name).toBe("Mixed Case");
@@ -120,9 +122,7 @@ describe("free members list and admission", () => {
     );
     await submit("Unverified", email);
     // While the address is unverified, the submission does not match.
-    expect(
-      (await list(adminSession)).find((row) => row.id === id)!.submissions,
-    ).toEqual([]);
+    expect((await list(adminSession)).find((row) => row.id === id)!.submissions).toEqual([]);
     // Once it is verified again, the same submission matches.
     await db.owner.query(
       `update app_public.user_emails set is_verified = true, is_primary = true where user_id = $1`,
@@ -167,15 +167,15 @@ describe("free members list and admission", () => {
       db.asVisitor(strangerSession, `select app_public.admit_free_member($1, 'student')`, [id]),
     ).rejects.toMatchObject({ code: "DNIED" });
     await expect(
-      db.asVisitor(
-        adminSession,
-        `select app_public.admit_free_member($1, 'teacher')`,
-        [id],
-      ),
+      db.asVisitor(adminSession, `select app_public.admit_free_member($1, 'teacher')`, [id]),
     ).rejects.toMatchObject({ code: "DNIED" });
     expect(
-      (await db.owner.query<{ role: string | null }>(`select role from app_public.users where id = $1`, [id]))
-        .rows[0]!.role,
+      (
+        await db.owner.query<{ role: string | null }>(
+          `select role from app_public.users where id = $1`,
+          [id],
+        )
+      ).rows[0]!.role,
     ).toBeNull();
   });
 
@@ -199,12 +199,12 @@ describe("free members list and admission", () => {
     );
     const id = await freeMember();
 
-    await db.asVisitor(
-      adminSession,
-      `select app_public.add_family_member($1, $2)`,
-      [id, familyId],
-    );
-    const memberships = await db.owner.query<{ user_id: string; is_owner: boolean; is_billing_contact: boolean }>(
+    await db.asVisitor(adminSession, `select app_public.add_family_member($1, $2)`, [id, familyId]);
+    const memberships = await db.owner.query<{
+      user_id: string;
+      is_owner: boolean;
+      is_billing_contact: boolean;
+    }>(
       `select user_id, is_owner, is_billing_contact from app_public.family_memberships where family_id = $1`,
       [familyId],
     );
@@ -232,19 +232,13 @@ describe("free members list and admission", () => {
       db.asVisitor(adminSession, `select app_public.add_family_member($1, $2)`, [id, familyId]),
     ).rejects.toMatchObject({ code: "ISMBR" });
     await expect(
-      db.asVisitor(
-        adminSession,
-        `select app_public.add_family_member(gen_random_uuid(), $1)`,
-        [familyId],
-      ),
+      db.asVisitor(adminSession, `select app_public.add_family_member(gen_random_uuid(), $1)`, [
+        familyId,
+      ]),
     ).rejects.toMatchObject({ code: "NTFND" });
     const staffSession = await db.sessionFor(await db.createUser("teacher"));
     await expect(
-      db.asVisitor(
-        staffSession,
-        `select app_public.add_family_member($1, $2)`,
-        [id, familyId],
-      ),
+      db.asVisitor(staffSession, `select app_public.add_family_member($1, $2)`, [id, familyId]),
     ).rejects.toMatchObject({ code: "DNIED" });
   });
 });

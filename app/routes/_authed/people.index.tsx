@@ -91,7 +91,6 @@ function PeoplePage() {
   });
 
   const openForm = () => setFormOpen(true);
-  const refresh = refreshAccounts;
 
   return (
     <main data-testid="people" className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 md:px-8">
@@ -126,7 +125,7 @@ function PeoplePage() {
         </p>
       ) : null}
 
-      <PendingInvitations invitations={pendingInvitations} onResent={refresh} />
+      <PendingInvitations invitations={pendingInvitations} onResent={refreshAccounts} />
 
       <div className="mb-6 flex flex-col gap-3 md:flex-row">
         <div className="flex-1">
@@ -199,7 +198,7 @@ function PeoplePage() {
         families={families}
         onInvited={(person) => {
           setInvited(person.name ?? person.username);
-          refresh();
+          refreshAccounts();
         }}
       />
       <QrInviteModal
@@ -259,7 +258,6 @@ function FreeMembers({
         members={data.members}
         families={families}
         courses={courses ?? []}
-        canAdminister
         searchQuery={searchQuery}
         onChanged={() => {
           void invalidateAccountQueries(queryClient);

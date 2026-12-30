@@ -1,5 +1,4 @@
 import { Effect } from "effect";
-import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useForm } from "@tanstack/react-form";
 import { api } from "../../lib/api.js";
@@ -27,18 +26,19 @@ export function EnrollCourseModal({
   onClose: () => void;
   onEnrolled: () => void;
 }) {
-  const [courseId, setCourseId] = useState("");
   const available = courses.filter((c) => !enrolledCourseIds.has(c.id));
 
   const enroll = useMutation({
     mutationFn: (course_id: string) =>
-      Effect.runPromise(api.coursesAdmin.enrollStudent({ params: { id: studentId }, payload: { course_id } })),
+      Effect.runPromise(
+        api.coursesAdmin.enrollStudent({ params: { id: studentId }, payload: { course_id } }),
+      ),
     onSettled: onEnrolled,
     onSuccess: onClose,
   });
 
   const form = useForm({
-    defaultValues: { courseId },
+    defaultValues: { courseId: "" },
     onSubmit: async ({ value }) => {
       enroll.mutate(value.courseId);
     },
@@ -66,10 +66,7 @@ export function EnrollCourseModal({
               }))}
               required
               value={field.state.value}
-              onChange={(value) => {
-                field.handleChange(value);
-                setCourseId(value);
-              }}
+              onChange={field.handleChange}
               error={fieldError(field.state.meta.errors)}
             />
           )}

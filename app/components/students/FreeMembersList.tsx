@@ -22,14 +22,12 @@ export function FreeMembersList({
   members,
   families,
   courses,
-  canAdminister,
   searchQuery,
   onChanged,
 }: {
   members: readonly FreeMember[];
   families: readonly Family[];
   courses: ReadonlyArray<{ id: string; title: string; instrument: string }>;
-  canAdminister: boolean;
   searchQuery: string;
   onChanged: () => void;
 }) {
@@ -48,7 +46,6 @@ export function FreeMembersList({
             member={member}
             families={families}
             courses={courses}
-            canAdminister={canAdminister}
             onChanged={onChanged}
           />
         ))
@@ -61,13 +58,11 @@ function FreeMemberRow({
   member,
   families,
   courses,
-  canAdminister,
   onChanged,
 }: {
   member: FreeMember;
   families: readonly Family[];
   courses: ReadonlyArray<{ id: string; title: string; instrument: string }>;
-  canAdminister: boolean;
   onChanged: () => void;
 }) {
   const [admitRole, setAdmitRole] = useState<"student" | "parent" | null>(null);
@@ -78,7 +73,9 @@ function FreeMemberRow({
 
   const admit = useMutation({
     mutationFn: (role: "student" | "parent") =>
-      Effect.runPromise(api.peopleAdmin.admitPerson({ params: { id: member.id }, payload: { role } })),
+      Effect.runPromise(
+        api.peopleAdmin.admitPerson({ params: { id: member.id }, payload: { role } }),
+      ),
     onSettled: onChanged,
     onSuccess: () => setAdmitRole(null),
   });
@@ -92,7 +89,10 @@ function FreeMemberRow({
         }),
       ),
     onSettled: onChanged,
-    onSuccess: () => setFamilyOpen(false),
+    onSuccess: () => {
+      setFamilyOpen(false);
+      setFamilyId("");
+    },
   });
   return (
     <Card data-testid="free-member" className="p-5">
@@ -111,7 +111,9 @@ function FreeMemberRow({
           </div>
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted">
             <span data-testid="free-member-provider">
-              {member.provider ? `Signs in with ${signInProviderLabels[member.provider]}` : "No linked sign-in"}
+              {member.provider
+                ? `Signs in with ${signInProviderLabels[member.provider]}`
+                : "No linked sign-in"}
             </span>
             <span>Signed up {formatDate(member.created_at)}</span>
             <span>
@@ -121,37 +123,35 @@ function FreeMemberRow({
             </span>
           </div>
         </div>
-        {canAdminister ? (
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              variant="outline"
-              size="xs"
-              data-testid="admit-student"
-              onClick={() => setAdmitRole("student")}
-              disabled={admit.isPending}
-            >
-              Admit as student
-            </Button>
-            <Button
-              variant="outline"
-              size="xs"
-              data-testid="admit-parent"
-              onClick={() => setAdmitRole("parent")}
-              disabled={admit.isPending}
-            >
-              Admit as parent
-            </Button>
-            <Button variant="outline" size="xs" onClick={() => setRateOpen(true)}>
-              Set rate
-            </Button>
-            <Button variant="outline" size="xs" onClick={() => setEnrollOpen(true)}>
-              Enroll
-            </Button>
-            <Button variant="outline" size="xs" onClick={() => setFamilyOpen(true)}>
-              Add to family
-            </Button>
-          </div>
-        ) : null}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button
+            variant="outline"
+            size="xs"
+            data-testid="admit-student"
+            onClick={() => setAdmitRole("student")}
+            disabled={admit.isPending}
+          >
+            Admit as student
+          </Button>
+          <Button
+            variant="outline"
+            size="xs"
+            data-testid="admit-parent"
+            onClick={() => setAdmitRole("parent")}
+            disabled={admit.isPending}
+          >
+            Admit as parent
+          </Button>
+          <Button variant="outline" size="xs" onClick={() => setRateOpen(true)}>
+            Set rate
+          </Button>
+          <Button variant="outline" size="xs" onClick={() => setEnrollOpen(true)}>
+            Enroll
+          </Button>
+          <Button variant="outline" size="xs" onClick={() => setFamilyOpen(true)}>
+            Add to family
+          </Button>
+        </div>
       </div>
 
       {member.submissions.length > 0 ? (
@@ -174,15 +174,13 @@ function FreeMemberRow({
                   </span>
                 ) : null}
                 <span className="text-xs">{formatDate(submission.created_at)}</span>
-                {canAdminister ? (
-                  <Link
-                    to="/submissions"
-                    search={{ id: submission.id }}
-                    className="text-xs text-accent no-underline hover:underline"
-                  >
-                    Open in inbox
-                  </Link>
-                ) : null}
+                <Link
+                  to="/submissions"
+                  search={{ id: submission.id }}
+                  className="text-xs text-accent no-underline hover:underline"
+                >
+                  Open in inbox
+                </Link>
               </div>
               {submission.message ? (
                 <p className="whitespace-pre-line text-muted">
@@ -202,7 +200,9 @@ function FreeMemberRow({
         message={`This gives ${member.name ?? member.username} the ${admitRole ?? ""} role, with everything that role may read and do.`}
         confirmLabel="Admit"
         confirmDisabled={admit.isPending}
-        onConfirm={() => (admitRole ? admit.mutateAsync(admitRole).then(() => undefined) : undefined)}
+        onConfirm={() =>
+          admitRole ? admit.mutateAsync(admitRole).then(() => undefined) : undefined
+        }
         onCancel={() => setAdmitRole(null)}
       />
 

@@ -21,8 +21,8 @@ export const loadFreeMembersPage = (token: string | undefined) =>
         reason: "access_denied",
       });
     }
-    const members = yield* People.use((people) =>
-      people.listFreeMembers(),
-    ).pipe(withAuthContext(session.session.id));
+    const members = yield* People.use((people) => people.listFreeMembers()).pipe(
+      withAuthContext(session.session.id),
+    );
     return { members } satisfies { readonly members: readonly FreeMember[] };
   });
