@@ -26,6 +26,7 @@ const AllocationRow = Schema.Struct({
   amount_cents: Schema.Finite,
 });
 import { BillingLedger } from "../services/billingLedger.js";
+import { BUSINESS_TIME_ZONE } from "../../shared/dateRanges.js";
 import * as Tracer from "effect/Tracer";
 import * as Statement from "effect/sql/Statement";
 import { withAuthContext } from "../visitor.js";
@@ -231,6 +232,10 @@ describe("Billing ledger foundation", () => {
           return { statements, summaries };
         });
 
+        const today = new Intl.DateTimeFormat("en-CA", { timeZone: BUSINESS_TIME_ZONE }).format(
+          new Date(),
+        );
+
         yield* Effect.gen(function* () {
           const overdueBill = yield* issue(refunded, 10000, "2020-01-31");
           const payment = yield* svc.recordPayment({
@@ -241,7 +246,8 @@ describe("Billing ledger foundation", () => {
           });
           yield* svc.processRefund({ paymentId: payment.id, amountCents: 1000, reason: "Refund" });
 
-          const openBill = yield* issue(credited, 3000, "2099-01-31");
+          // Due today in the business zone: still payable, so not overdue.
+          const openBill = yield* issue(credited, 3000, today);
           yield* svc.createAdjustment({ billId: openBill, amountCents: -200, reason: "Discount" });
           const credit = yield* svc.issueCredit({
             payerId: credited,
@@ -270,6 +276,11 @@ describe("Billing ledger foundation", () => {
           overdue_cents: 0,
           credit_balance_cents: 400,
         });
+
+        const detailOf = (id: string) =>
+          svc.getPayerBillingDetail(id).pipe(withAuthContext(adminSessionId));
+        expect((yield* detailOf(refunded)).balance.overdue_cents).toBe(10000);
+        expect((yield* detailOf(credited)).balance.overdue_cents).toBe(0);
 
         yield* issue(third, 1000, "2099-01-31").pipe(withAuthContext(adminSessionId));
         const three = yield* list;

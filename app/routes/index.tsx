@@ -228,6 +228,12 @@ function Hero() {
           </a>
         ))}
       </div>
+      <p className="mt-6 text-muted">
+        <Link to="/login" search={{ redirect: undefined }} className="font-semibold text-accent">
+          {hero.signIn.label}
+        </Link>
+        . {hero.signIn.note}
+      </p>
     </section>
   );
 }

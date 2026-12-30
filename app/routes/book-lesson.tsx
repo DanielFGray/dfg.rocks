@@ -267,7 +267,7 @@ function Booking() {
           },
         }),
       ),
-    onSuccess: (booking) => {
+    onSuccess: async (booking) => {
       if (booking._tag === "PayDeposit") {
         // Stripe's hosted page collects the deposit; the lesson appears once Stripe confirms it.
         window.location.assign(booking.checkout_url);
@@ -276,8 +276,9 @@ function Booking() {
       void queryClient.invalidateQueries({ queryKey: ["available-slots"] });
       void queryClient.invalidateQueries({ queryKey: ["my-lessons"] });
       void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
-      // Credit that pays the deposit books at once, which admits a free member.
-      void queryClient.invalidateQueries({ queryKey: ["auth", "user"] });
+      // Credit that pays the deposit books at once, which admits a free member. My Lessons lets them
+      // in by the cached account, so that is read again first.
+      await queryClient.invalidateQueries({ queryKey: ["auth", "user"] });
       void navigate({ to: "/my-lessons" });
     },
   });

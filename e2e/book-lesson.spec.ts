@@ -258,10 +258,12 @@ test.describe("Book a lesson without an account", () => {
     await expect(page.getByTestId("deposit-received")).toBeVisible();
     await testing.payBookingDeposit("test_visitor");
 
-    // The confirmed payment made them a student, who sees onboarding once.
-    await page.goto("/my-lessons");
+    // The confirmed payment made them a student. The open page learns it without a reload, and
+    // the way into the program leads through onboarding, once.
+    await expect(page.getByTestId("nav-my-lessons")).toBeVisible();
+    await page.getByRole("link", { name: "All Lessons" }).click();
     await finishOnboarding(page);
-    await page.goto("/my-lessons");
+    await page.getByTestId("nav-my-lessons").click();
     await expect(page.getByTestId("my-lesson-card")).toHaveCount(1);
 
     // The studio's price is now the student's own, so a later change of the default leaves it.
@@ -363,6 +365,8 @@ test("an admin sets the studio price that a visitor is shown", async ({ page, te
   await page.goto("/settings");
   await page.getByTestId("studio-rate-online").fill("52");
   await page.getByTestId("save-studio-rates").click();
+  // The button is disabled while the save runs too, so wait for its label to return first.
+  await expect(page.getByTestId("save-studio-rates")).toHaveText("Save studio rates");
   await expect(page.getByTestId("save-studio-rates")).toBeDisabled();
 
   // Leave the settings page first, so nothing on it asks for admin data once signed out.

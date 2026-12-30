@@ -32,11 +32,12 @@ const navItems: Array<{
   { to: "/messages", id: "nav-messages", label: "Messages" },
   { to: "/courses", id: "nav-courses", label: "Courses" },
   { to: "/library", id: "nav-library", label: "Library", needs: "administer" },
-  { to: "/assignments", id: "nav-assignments", label: "Assignments" },
+  { to: "/assignments", id: "nav-assignments", label: "Assignments", needs: "useProgram" },
   {
     to: "/my-lessons",
     id: "nav-my-lessons",
     label: "My Lessons",
+    needs: "useProgram",
     unless: "administer",
   },
   { to: "/people", id: "nav-people", label: "People", needs: "viewPeople" },

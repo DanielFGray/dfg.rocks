@@ -8,6 +8,7 @@ import { BillingLedger } from "../services/billingLedger.js";
 import { MyBills } from "../services/myBills.js";
 import { withAuthContext } from "../visitor.js";
 import { Pdf } from "../services/pdf.js";
+import { BUSINESS_TIME_ZONE } from "../../shared/dateRanges.js";
 
 const myBillsTestLayer = Layer.mergeAll(
   databaseLayer,
@@ -28,6 +29,7 @@ let parentSessionId: string;
 let otherParentSessionId: string;
 let studentSessionId: string;
 let otherFamilyId: string;
+let parentId: string;
 let studentId: string;
 let adminId: string;
 let seededBillId: string;
@@ -135,7 +137,7 @@ describe("PDF Service", () => {
 
     adminId = await makeUser("fb_admin", "FB Admin", "fbadmin@test.com", "admin");
     const teacherId = await makeUser("fb_teacher", "FB Teacher", "fbteacher@test.com", "teacher");
-    const parentId = await makeUser("fb_parent", "FB Parent", "fbparent@test.com", "parent");
+    parentId = await makeUser("fb_parent", "FB Parent", "fbparent@test.com", "parent");
     const otherParentId = await makeUser(
       "fb_other_parent",
       "FB Other Parent",
@@ -291,6 +293,40 @@ describe("PDF Service", () => {
             (c) => c.reason === "Referral bonus",
           ),
         ).toBe(true);
+      }),
+    );
+
+    effectIt.effect("a bill due today is not on the overdue list", () =>
+      Effect.gen(function* () {
+        const ledger = yield* BillingLedger;
+        const svc = yield* MyBills;
+        const today = new Intl.DateTimeFormat("en-CA", { timeZone: BUSINESS_TIME_ZONE }).format(
+          new Date(),
+        );
+        const dueToday = yield* Effect.gen(function* () {
+          const bill = yield* ledger.createBill({
+            payerId: parentId,
+            billingPeriodStart: today,
+            billingPeriodEnd: today,
+            dueDate: today,
+            lineItems: [
+              {
+                studentId,
+                lineType: "lesson",
+                description: "Due today",
+                quantity: 1,
+                unitPriceCents: 1000,
+                amountCents: 1000,
+              },
+            ],
+          });
+          yield* ledger.issueBill(bill.id);
+          return bill.id;
+        }).pipe(withAuthContext(adminSessionId));
+
+        const overview = yield* svc.overview().pipe(withAuthContext(parentSessionId));
+        expect(overview.open_bills.map((bill) => bill.id)).toContain(dueToday);
+        expect(overview.overdue_bills.map((bill) => bill.id)).not.toContain(dueToday);
       }),
     );
 

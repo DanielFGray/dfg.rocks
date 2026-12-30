@@ -138,7 +138,7 @@ function BillDetailPage() {
 
       <div className="mb-6 flex flex-wrap gap-x-6 gap-y-1 text-sm text-muted">
         <span>
-          Period: {dateLabel(bill.billing_period_start)} \u2013 {dateLabel(bill.billing_period_end)}
+          Period: {dateLabel(bill.billing_period_start)} – {dateLabel(bill.billing_period_end)}
         </span>
         {bill.due_date && <span>Due: {dateLabel(bill.due_date)}</span>}
         {bill.issued_at && <span>Issued: {dateTimeLabel(bill.issued_at)}</span>}

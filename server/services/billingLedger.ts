@@ -1,6 +1,7 @@
 import { Clock, Effect, Option, Context, Layer, Schema } from "effect";
 import { sql } from "kysely";
 import type { PublicDB } from "../visitor.js";
+import { isPastDue } from "../../shared/dateRanges.js";
 import type { DB } from "../../generated/db.js";
 import { allocatePayment } from "./billingCalculation.js";
 import { isFirstOfMonth } from "./recurringSchedule.js";
@@ -197,7 +198,7 @@ const payerBalance = (
       (b) =>
         (b.status === "issued" || b.status === "paid") &&
         b.due_date &&
-        new Date(b.due_date) < now,
+        isPastDue(b.due_date, now),
     )
     .reduce(
       (sum, b) =>
@@ -1443,7 +1444,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
 
         const now = new Date();
         const overdueBills = issuedBills.filter(
-          (b) => b.status === "issued" && b.due_date && new Date(b.due_date) < now,
+          (b) => b.status === "issued" && b.due_date && isPastDue(b.due_date, now),
         );
         const overdueCents = overdueBills.reduce((s, b) => s + b.total_cents, 0);
 

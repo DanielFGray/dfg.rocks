@@ -393,6 +393,11 @@ export const getDashboardPageData = createServerFn({ method: "GET" }).handler(()
         const effective = resolveEffectiveStudent(session);
         const filterStudentId = effective.isActing ? effective.studentId : undefined;
 
+        if (!userCan(session.user, "useProgram")) {
+          const courses = yield* Courses.use((courseService) => courseService.courses());
+          return { kind: "free" as const, courses: courses.map(serializeCourse) };
+        }
+
         if (userCan(session.user, "administer")) {
           const today = todayRange();
           const week = weekRange();
