@@ -60,7 +60,10 @@ it("closes within the platform's kill timeout, ending event streams and database
   await expectNoNewBackends(before);
 }, 60_000);
 
-/** Signs in through the testing API and reads the stream's first message. */
+/**
+ * Signs in through the testing API and reads the stream's first message, which the server sends
+ * once it has subscribed: the stream is then open, and stays open until the server ends it.
+ */
 async function openEventStream() {
   const origin = `http://127.0.0.1:${port}`;
   const login = await fetch(`${origin}/api/testing/login?username=shutdown_stream&role=student`, {
@@ -70,7 +73,9 @@ async function openEventStream() {
   if (!cookie) throw new Error(`Testing login answered ${login.status} with no session`);
   const response = await fetch(`${origin}/api/events`, { headers: { cookie } });
   const reader = response.body!.getReader();
-  await reader.read();
+  const first = await reader.read();
+  expect(response.status).toBe(200);
+  expect(new TextDecoder().decode(first.value)).toStartWith('data: {"event":"subscribed"');
   return {
     readToEnd: async () => {
       while (!(await reader.read()).done);

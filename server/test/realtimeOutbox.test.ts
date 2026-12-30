@@ -105,15 +105,15 @@ it.layer(services, { excludeTestServices: true })("the outbox reader", (test) =>
       );
       yield* Fiber.join(published);
 
-      const [first, second] = yield* Effect.all([
-        slow.pipe(Stream.runHead),
-        slow.pipe(Stream.runHead, Effect.timeoutOption("500 millis")),
-      ]);
+      const merged = yield* slow.pipe(Stream.runHead);
+      // A change of another topic: a second message for the burst would come before it.
+      yield* writeEvent(session.owner, userId, "rt:practice_logs");
+      const next = yield* slow.pipe(Stream.runHead, Effect.timeout("10 seconds"));
 
-      expect(Option.map(first, (keys) => keys.map(([name]) => name).sort())).toEqual(
+      expect(Option.map(merged, (keys) => keys.map(([name]) => name).sort())).toEqual(
         Option.some(["admin-lessons", "available-slots", "dashboard", "messages", "my-lessons"]),
       );
-      expect(Option.isNone(second)).toBe(true);
+      expect(next).toEqual(Option.some([["practice-logs"]]));
     }),
   );
 });
@@ -150,11 +150,11 @@ describe("writers to realtime tables", () => {
 });
 
 /** Writes one event for `subject`; its own transaction unless `client` has one open. */
-const writeEvent = (client: Client, subject: string) =>
+const writeEvent = (client: Client, subject: string, topic = "rt:messages") =>
   Effect.promise(() =>
     client.query(
-      `insert into app_private.realtime_events (topic, event, subject) values ('rt:messages', 'insert', $1)`,
-      [subject],
+      `insert into app_private.realtime_events (topic, event, subject) values ($2, 'insert', $1)`,
+      [subject, topic],
     ),
   );
 

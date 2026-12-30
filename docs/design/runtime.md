@@ -15,6 +15,8 @@ On SIGTERM or SIGINT, `runMain` closes the layer graph, so each finalizer runs o
 
 Nomad kills a process that has not exited 5 seconds after the signal (its default `kill_timeout`, which the cartridge cannot change), and a killed process runs no finalizer. A response that stays open until the server ends it must therefore end in `Site.endStreams`. A job still running at the kill stays locked for 4 hours and then runs again.
 
+In development the next request after an edit builds the application again (`server/shell/liveApp.ts`). Stopping turns that off first, so an edit that no request has picked up is not imported or built, and the application that is serving stays open until its requests finish.
+
 The server reads each setting with Effect `Config` where it uses it. Worker tasks read `process.env`, and the graphile-worker CLI takes `DATABASE_URL` from the environment.
 
 The database layer builds stompbox's `Visitor` once: its first query proves the API pool answers and checks the role contract, so a database whose roles are wrong stops the server. The owner pool connects on first use. In production the server also waits for Valkey (a PING) before it starts the worker or opens its port (`server/dependencies.ts`); Valkey retries for about 78 s, then startup fails with `DependencyUnavailable` naming it. The worker runner starts while its layer builds (`worker/worker.ts`), and a runner that cannot start stops the server. After boot, a Valkey outage does not stop the server: each rate-limit rule applies its `whenStoreDown` policy, and `/healthz` reports a worker that stopped.

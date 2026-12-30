@@ -47,7 +47,7 @@ const get = (path: string, visitor: string) =>
 it.effect("after a rebuild, answers each request from its own path and headers", () =>
   Effect.gen(function* () {
     const loaded = yield* Ref.make(appModule());
-    const app = yield* liveApp(Ref.get(loaded));
+    const { app } = yield* liveApp(Ref.get(loaded));
     const answer = (request: HttpServerRequest.HttpServerRequest) =>
       app.pipe(
         Effect.flatten,
@@ -60,5 +60,35 @@ it.effect("after a rebuild, answers each request from its own path and headers",
     yield* Ref.set(loaded, appModule());
     expect(yield* answer(get("/greet/first", "one"))).toBe("first one");
     expect(yield* answer(get("/greet/second", "two"))).toBe("second two");
+  }),
+);
+
+// Ctrl-C after an edit that no request has asked for yet. The edit may not even load.
+it.effect("once stopped, keeps the serving application open and leaves a pending edit alone", () =>
+  Effect.gen(function* () {
+    const log = yield* Ref.make<ReadonlyArray<string>>([]);
+    const record = (entry: string) => Ref.update(log, (entries) => [...entries, entry]);
+    const generation = (name: string) => ({
+      App: {
+        make: Effect.acquireRelease(Effect.as(record(`build ${name}`), name), () =>
+          record(`release ${name}`),
+        ),
+      },
+    });
+    const imported = yield* Ref.make(Effect.succeed(generation("serving")));
+
+    yield* Effect.gen(function* () {
+      const { app, stop } = yield* liveApp(Effect.flatten(Ref.get(imported)));
+      yield* Ref.set(imported, Effect.succeed(generation("edited")));
+      expect(yield* stop).toBe("serving");
+
+      // A request in flight asks for the application while the server drains.
+      expect(yield* app).toBe("serving");
+      yield* Ref.set(imported, Effect.die("the edit does not load"));
+      expect(yield* app).toBe("serving");
+      yield* record("drained");
+    }).pipe(Effect.scoped);
+
+    expect(yield* Ref.get(log)).toEqual(["build serving", "drained", "release serving"]);
   }),
 );

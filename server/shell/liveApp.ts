@@ -1,4 +1,4 @@
-import { Context, Effect } from "effect";
+import { Context, Effect, Ref } from "effect";
 import { Scope } from "effect/Scope";
 import * as ScopedRef from "effect/ScopedRef";
 import * as Semaphore from "effect/Semaphore";
@@ -9,9 +9,14 @@ interface AppModule<A, E> {
 }
 
 /**
- * Builds the application, and gives an Effect of the one to answer a request with. When
- * `importApp` gives a new module, that Effect builds the application again from it and releases
- * the old one.
+ * Builds the application and keeps it up to date with its source.
+ *
+ * - `app` gives the application to answer a request with. When `importApp` gives a new module, it
+ *   builds the application again from that module and releases the old one.
+ * - `stop` gives the application that is serving, and from then on `app` gives that one too, with
+ *   no import and no build: an edit that no request has picked up yet is left alone, and what the
+ *   requests in flight use stays open until the scope closes. A rebuild that has started finishes
+ *   first.
  */
 export const liveApp = Effect.fnUntraced(function* <A, E>(
   importApp: Effect.Effect<AppModule<A, E>>,
@@ -29,20 +34,30 @@ export const liveApp = Effect.fnUntraced(function* <A, E>(
     );
 
   const current = yield* ScopedRef.fromAcquire(Effect.flatMap(importApp, build));
-  const rebuild = yield* Semaphore.make(1);
-  return Effect.flatMap(importApp, (module) =>
-    rebuild.withPermit(
-      Effect.gen(function* () {
-        const live = yield* ScopedRef.get(current);
-        if (live.module === module) return live.app;
-        yield* Effect.logInfo("Server code changed; building the application again");
-        // A failed build keeps the old application, and the request answers 500.
-        yield* ScopedRef.set(current, build(module)).pipe(
-          Effect.tapCause((cause) => Effect.logError("The application did not build", cause)),
-          Effect.orDie,
-        );
-        return (yield* ScopedRef.get(current)).app;
-      }),
-    ),
+  const stopped = yield* Ref.make(false);
+  // One at a time, import included: an import that finished late could otherwise bring back the
+  // module from before an edit.
+  const turn = yield* Semaphore.make(1);
+
+  const app = Effect.gen(function* () {
+    const live = yield* ScopedRef.get(current);
+    if (yield* Ref.get(stopped)) return live.app;
+    const module = yield* importApp;
+    if (live.module === module) return live.app;
+    yield* Effect.logInfo("Server code changed; building the application again");
+    // A failed build keeps the old application, and the request answers 500.
+    yield* ScopedRef.set(current, build(module)).pipe(
+      Effect.tapCause((cause) => Effect.logError("The application did not build", cause)),
+      Effect.orDie,
+    );
+    return (yield* ScopedRef.get(current)).app;
+  }).pipe(turn.withPermit);
+
+  const stop = Ref.set(stopped, true).pipe(
+    Effect.andThen(ScopedRef.get(current)),
+    Effect.map((live) => live.app),
+    turn.withPermit,
   );
+
+  return { app, stop };
 });
