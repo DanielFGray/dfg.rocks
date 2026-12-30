@@ -115,7 +115,7 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
       );
       return Option.getOrNull(row);
     });
-    const validateSessionToken = Effect.fnUntraced(function* (token?: string) {
+    const validateSessionToken = Effect.fn("Sessions.validateSessionToken")(function* (token?: string) {
       const parsed = parseSessionToken(token);
       if (!parsed) {
         return null;
@@ -157,7 +157,7 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
         },
       } satisfies Exclude<SessionResult, null>;
     });
-    const requireSession = Effect.fnUntraced(function* (token: string | undefined) {
+    const requireSession = Effect.fn("Sessions.requireSession")(function* (token: string | undefined) {
       const session = yield* validateSessionToken(token);
       if (!session) {
         return yield* new Unauthorized({ message: "Unauthorized" });
@@ -165,7 +165,7 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
       return session;
     });
 
-    const requireAdminSession = Effect.fnUntraced(function* (token: string | undefined) {
+    const requireAdminSession = Effect.fn("Sessions.requireAdminSession")(function* (token: string | undefined) {
       const session = yield* requireSession(token);
       if (session.user.role !== "admin") {
         return yield* new Forbidden({ message: "Forbidden", reason: "access_denied" });
@@ -174,7 +174,7 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
     });
 
     /** Admin or teacher, the roles the Staff API guard admits. */
-    const requireStaffSession = Effect.fnUntraced(function* (token: string | undefined) {
+    const requireStaffSession = Effect.fn("Sessions.requireStaffSession")(function* (token: string | undefined) {
       const session = yield* requireSession(token);
       if (session.user.role !== "admin" && session.user.role !== "teacher") {
         return yield* new Forbidden({ message: "Forbidden", reason: "access_denied" });
@@ -183,7 +183,7 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
     });
 
     return {
-      createSession: Effect.fnUntraced(function* (userId: string) {
+      createSession: Effect.fn("Sessions.createSession")(function* (userId: string) {
         const row = yield* owner.maybe(
           UserIdColumns,
           (k) =>
@@ -208,7 +208,7 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
 
         return { token: `${cookieId}.${secret}`, expiresAt };
       }),
-      issueTokenForSession: Effect.fnUntraced(function* (sessionId: string) {
+      issueTokenForSession: Effect.fn("Sessions.issueTokenForSession")(function* (sessionId: string) {
         const { cookieId, secret, secretHash, expiresAt } = buildToken();
 
         const row = yield* owner.maybe(
@@ -237,7 +237,7 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
       requireAdminSession,
       requireStaffSession,
 
-      updateActiveStudent: Effect.fnUntraced(function* (
+      updateActiveStudent: Effect.fn("Sessions.updateActiveStudent")(function* (
         sessionId: string,
         studentId: string | null,
       ) {
@@ -249,13 +249,13 @@ export class Sessions extends Context.Service<Sessions>()("dfg-rocks/sessions", 
         );
       }),
 
-      deleteSession: Effect.fnUntraced(function* (cookieId: string) {
+      deleteSession: Effect.fn("Sessions.deleteSession")(function* (cookieId: string) {
         yield* owner.exec((k) =>
           k.deleteFrom("app_private.sessions").where("cookie_id", "=", cookieId),
         );
       }),
 
-      deleteAllUserSessions: Effect.fnUntraced(function* (userId: string) {
+      deleteAllUserSessions: Effect.fn("Sessions.deleteAllUserSessions")(function* (userId: string) {
         yield* owner.exec((k) =>
           k.deleteFrom("app_private.sessions").where("user_id", "=", userId),
         );

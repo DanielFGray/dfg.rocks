@@ -9,7 +9,7 @@ const visitor = visitorDb<DB>();
 /** Learner-only work: the rates a learner is billed at. Accounts in general live in People. */
 export class Students extends Context.Service<Students>()("dfg-rocks/students", {
   make: Effect.succeed({
-    saveStudentRate: Effect.fn("saveStudentRate")(function* (values: {
+    saveStudentRate: Effect.fn("Students.saveStudentRate")(function* (values: {
       studentId: string;
       rateCents: number;
       lessonDurationMinutes: number;
@@ -50,7 +50,7 @@ export class Students extends Context.Service<Students>()("dfg-rocks/students", 
             ]),
       );
     }),
-    listStudentRates: Effect.fn("listStudentRates")(function* (
+    listStudentRates: Effect.fn("Students.listStudentRates")(function* (
       studentId: string,
       locationType?: LocationType,
     ) {

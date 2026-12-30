@@ -20,7 +20,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
     const users = yield* Users;
 
     return {
-      createChild: Effect.fnUntraced(function* (
+      createChild: Effect.fn("Families.createChild")(function* (
         name: string,
         instruments: readonly StudentInstrument[] = [],
       ) {
@@ -41,7 +41,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         };
       }),
 
-      family: Effect.fn("family")(function* (userId: string) {
+      family: Effect.fn("Families.family")(function* (userId: string) {
         const membership = yield* visitor
           .maybe(MembershipRow, (k) =>
             k
@@ -97,7 +97,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         };
       }),
 
-      removeFamilyMember: Effect.fn("removeFamilyMember")(function* (
+      removeFamilyMember: Effect.fn("Families.removeFamilyMember")(function* (
         userId: string,
         targetUserId: string,
       ) {
@@ -127,7 +127,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         );
       }),
 
-      inviteFamilyMember: Effect.fn("inviteFamilyMember")(function* (
+      inviteFamilyMember: Effect.fn("Families.inviteFamilyMember")(function* (
         userId: string,
         email: string,
       ) {
@@ -159,7 +159,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         );
       }),
 
-      setChildEmail: Effect.fn("setChildEmail")(function* (
+      setChildEmail: Effect.fn("Families.setChildEmail")(function* (
         sessionId: string,
         parentId: string,
         childId: string,
@@ -180,7 +180,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         return { success: true as const };
       }),
 
-      requestChildPasswordSet: Effect.fn("requestChildPasswordSet")(function* (
+      requestChildPasswordSet: Effect.fn("Families.requestChildPasswordSet")(function* (
         sessionId: string,
         parentId: string,
         childId: string,
@@ -200,7 +200,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         return { token: rows[0]?.token ?? "" };
       }),
 
-      setChildPassword: Effect.fn("setChildPassword")(function* (
+      setChildPassword: Effect.fn("Families.setChildPassword")(function* (
         sessionId: string,
         childId: string,
         token: string,
@@ -221,7 +221,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         return { success: true as const };
       }),
 
-      createFamily: Effect.fn("createFamily")(function* (values: { slug: string; name: string }) {
+      createFamily: Effect.fn("Families.createFamily")(function* (values: { slug: string; name: string }) {
         return yield* visitor.all(CreateFamilyRow, (k) =>
           k
             .selectFrom((eb) =>
@@ -239,7 +239,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         );
       }),
 
-      listFamilies: Effect.fn("listFamilies")(function* () {
+      listFamilies: Effect.fn("Families.listFamilies")(function* () {
         return yield* visitor.all(FamilyRow, (k) =>
           k
             .selectFrom("app_public.families")
@@ -248,7 +248,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         );
       }),
 
-      createQrInviteFamily: Effect.fn("createQrInviteFamily")(function* (values: {
+      createQrInviteFamily: Effect.fn("Families.createQrInviteFamily")(function* (values: {
         name: string;
         slug: string;
       }) {
@@ -261,7 +261,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         return row;
       }),
 
-      createQrInvite: Effect.fn("createQrInvite")(function* (
+      createQrInvite: Effect.fn("Families.createQrInvite")(function* (
         familyId: string,
         invitedRole?: string,
       ) {
@@ -283,7 +283,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         );
       }),
 
-      listFamilyInvitations: Effect.fn("listFamilyInvitations")(function* (familyId: string) {
+      listFamilyInvitations: Effect.fn("Families.listFamilyInvitations")(function* (familyId: string) {
         return yield* visitor.all(FamilyInvitationRow, (k) =>
           k
             .selectFrom("app_public.family_invitations as fi")
@@ -296,7 +296,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         );
       }),
 
-      invitation: Effect.fn("invitation")(function* (invitationId: string, code: string) {
+      invitation: Effect.fn("Families.invitation")(function* (invitationId: string, code: string) {
         const invitation = yield* owner
           .maybe(InvitationDetailRow, (k) =>
             k
@@ -338,7 +338,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         };
       }),
 
-      acceptInvitation: Effect.fn("acceptInvitation")(function* (values: {
+      acceptInvitation: Effect.fn("Families.acceptInvitation")(function* (values: {
         invitationId: string;
         code?: string;
         username: string;

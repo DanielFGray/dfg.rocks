@@ -587,7 +587,7 @@ export class StripeWebhook extends Context.Service<StripeWebhook>()("dfg-rocks/s
        * event's effect: a redelivered id matches the existing row and changes nothing. A replayed id
        * is answered before any Stripe call, so a replay costs no request.
        */
-      receive: Effect.fn("receive")(function* (body: Uint8Array, signature: string | undefined) {
+      receive: Effect.fn("StripeWebhook.receive")(function* (body: Uint8Array, signature: string | undefined) {
         const secret = yield* Config.Redacted("STRIPE_WEBHOOK_SECRET").pipe(
           Effect.mapError(notConfigured),
         );

@@ -52,7 +52,7 @@ export class DrivingRoutes extends Context.Service<DrivingRoutes>()("dfg-rocks/d
       new BadGateway({ message: `OpenRouteService ${what} failed` });
 
     /** The coordinates of the best match for an address; none when OpenRouteService finds no place. */
-    const geocode = Effect.fn("OpenRouteService.geocode")(
+    const geocode = Effect.fn("DrivingRoutes.geocode")(
       function* (address: string) {
         const response = yield* authorized(
           HttpClientRequest.get(`${openRouteServiceApi}/geocode/search`, {
@@ -70,7 +70,7 @@ export class DrivingRoutes extends Context.Service<DrivingRoutes>()("dfg-rocks/d
     );
 
     /** Driving miles one way between two places; none when there is no road route. */
-    const drivingMiles = Effect.fn("OpenRouteService.drivingMiles")(
+    const drivingMiles = Effect.fn("DrivingRoutes.drivingMiles")(
       function* (from: Coordinates, to: Coordinates) {
         const response = yield* authorized(
           HttpClientRequest.post(`${openRouteServiceApi}/v2/directions/driving-car`).pipe(

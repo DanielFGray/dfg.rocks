@@ -329,7 +329,7 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
 
     return {
       /** Subscribes within the scope. The subscription holds every later message, for every user. */
-      subscribe: PubSub.subscribe(hub),
+      subscribe: PubSub.subscribe(hub).pipe(Effect.withSpan("Realtime.subscribe")),
     };
   }),
 }) {

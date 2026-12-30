@@ -132,7 +132,7 @@ export class MyBills extends Context.Service<MyBills>()("dfg-rocks/myBills", {
         )
         .pipe(Effect.map((row) => row.cents));
 
-    const billDetail = Effect.fn("billDetail")(function* (billId: string) {
+    const billDetail = Effect.fn("MyBills.billDetail")(function* (billId: string) {
       const bill = yield* visitor.maybe(BillRow, (k) =>
         k.selectFrom("app_public.bills").selectAll().where("id", "=", billId),
       );
@@ -175,7 +175,7 @@ export class MyBills extends Context.Service<MyBills>()("dfg-rocks/myBills", {
     });
 
     return {
-      overview: Effect.fn("overview")(function* () {
+      overview: Effect.fn("MyBills.overview")(function* () {
         const bills = yield* visitor.all(BillRow, (k) =>
           k.selectFrom("app_public.bills").selectAll().orderBy("created_at", "desc"),
         );
@@ -230,7 +230,7 @@ export class MyBills extends Context.Service<MyBills>()("dfg-rocks/myBills", {
         };
       }),
 
-      bills: Effect.fn("bills")(function* () {
+      bills: Effect.fn("MyBills.bills")(function* () {
         return yield* visitor.all(BillRow, (k) =>
           k.selectFrom("app_public.bills").selectAll().orderBy("created_at", "desc"),
         );
@@ -242,7 +242,7 @@ export class MyBills extends Context.Service<MyBills>()("dfg-rocks/myBills", {
        * The bill a payer is about to pay online, when `amountCents` is an amount they may pay: the
        * bill is issued and the amount is from half its open balance up to all of it.
        */
-      payableBill: Effect.fn("payableBill")(function* (billId: string, amountCents: number) {
+      payableBill: Effect.fn("MyBills.payableBill")(function* (billId: string, amountCents: number) {
         const detail = yield* billDetail(billId);
         if (detail.status !== "issued" || !isPayableAmount(detail.outstandingCents, amountCents)) {
           return yield* new Denied({
@@ -256,13 +256,13 @@ export class MyBills extends Context.Service<MyBills>()("dfg-rocks/myBills", {
         };
       }),
 
-      payments: Effect.fn("payments")(function* () {
+      payments: Effect.fn("MyBills.payments")(function* () {
         return yield* visitor.all(PaymentRow, (k) =>
           k.selectFrom("app_public.payments").selectAll().orderBy("received_at", "desc"),
         );
       }),
 
-      paymentDetail: Effect.fn("paymentDetail")(function* (paymentId: string) {
+      paymentDetail: Effect.fn("MyBills.paymentDetail")(function* (paymentId: string) {
         const payment = yield* visitor.maybe(PaymentRow, (k) =>
           k.selectFrom("app_public.payments").selectAll().where("id", "=", paymentId),
         );
@@ -291,13 +291,13 @@ export class MyBills extends Context.Service<MyBills>()("dfg-rocks/myBills", {
         };
       }),
 
-      credits: Effect.fn("credits")(function* () {
+      credits: Effect.fn("MyBills.credits")(function* () {
         return yield* visitor.all(CreditRow, (k) =>
           k.selectFrom("app_public.credits").selectAll().orderBy("created_at", "desc"),
         );
       }),
 
-      billPdf: Effect.fn("billPdf")(function* (billId: string) {
+      billPdf: Effect.fn("MyBills.billPdf")(function* (billId: string) {
         const bill = yield* visitor.maybe(BillRow, (k) =>
           k.selectFrom("app_public.bills").selectAll().where("id", "=", billId),
         );
@@ -354,7 +354,7 @@ export class MyBills extends Context.Service<MyBills>()("dfg-rocks/myBills", {
         return buffer;
       }),
 
-      paymentReceipt: Effect.fn("paymentReceipt")(function* (paymentId: string) {
+      paymentReceipt: Effect.fn("MyBills.paymentReceipt")(function* (paymentId: string) {
         const payment = yield* visitor.maybe(PaymentRow, (k) =>
           k.selectFrom("app_public.payments").selectAll().where("id", "=", paymentId),
         );

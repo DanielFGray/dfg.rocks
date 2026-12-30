@@ -240,7 +240,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
      * The Stripe customer behind the user's own subscriptions, the newest first. Runs in the caller's
      * visitor transaction, so RLS shows the caller only its own rows.
      */
-    const customerOf = Effect.fn("customerOf")(function* (userId: string) {
+    const customerOf = Effect.fn("Stripe.customerOf")(function* (userId: string) {
       const row = yield* visitor.maybe(CustomerRow, (k) =>
         k
           .selectFrom("app_public.subscriptions")
@@ -260,7 +260,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
      * The reader's unrevoked lifetime pass, or none. Runs in the caller's visitor transaction, so
      * row security shows the caller only its own pass.
      */
-    const lifetimePassOf = Effect.fn("lifetimePassOf")(function* (userId: string) {
+    const lifetimePassOf = Effect.fn("Stripe.lifetimePassOf")(function* (userId: string) {
       const row = yield* visitor.maybe(LifetimePassRow, (k) =>
         k
           .selectFrom("app_public.lifetime_passes")
@@ -281,7 +281,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
     // The reader's payer relation and checkout eligibility, one row from SQL
     // (app_public.payer_relation and checkout_eligibility). A missing row or a value the schema does
     // not name is a broken invariant, so the request dies instead of answering a guess.
-    const relationAndEligibility = Effect.fn("relationAndEligibility")(function* () {
+    const relationAndEligibility = Effect.fn("Stripe.relationAndEligibility")(function* () {
       const row = yield* visitor.one(RelationRow, (k) =>
         k.selectNoFrom(() => [
           sql<string>`app_public.payer_relation()`.as("payer"),
@@ -305,7 +305,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
      * sorts first, so a reader whose newest row is canceled still sees a live one. The live flag is
      * computed in SQL. Runs in the caller's visitor transaction.
      */
-    const subscriptionView = Effect.fn("subscriptionView")(function* (
+    const subscriptionView = Effect.fn("Stripe.subscriptionView")(function* (
       userId: string,
       which: "own" | "covering",
     ) {
@@ -347,7 +347,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
 
     // The sold prices, from the cache while it is fresh. Refused with 503 while a sold plan has no
     // Stripe price, and with 502 when Stripe cannot answer.
-    const resolvedPrices = Effect.fn("resolvedPrices")(function* () {
+    const resolvedPrices = Effect.fn("Stripe.resolvedPrices")(function* () {
       const now = yield* Clock.currentTimeMillis;
       const cached = yield* Ref.get(priceCache);
       if (Option.isSome(cached) && cached.value.expiresAt > now) {
@@ -361,7 +361,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
 
     return {
       /** The sold plans' prices, as Stripe states them, for the pricing page. */
-      planPrices: Effect.fn("planPrices")(function* () {
+      planPrices: Effect.fn("Stripe.planPrices")(function* () {
         const prices = yield* resolvedPrices();
         return prices.map(({ plan, amount, currency, interval }): PlanPrice => ({
           plan,
@@ -377,7 +377,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
        * subscription of a family's billing contact). Every fact comes from SQL functions read under
        * the caller's row security, so the rules live in the database. Runs in the visitor transaction.
        */
-      billingStatus: Effect.fn("billingStatus")(function* (userId: string) {
+      billingStatus: Effect.fn("Stripe.billingStatus")(function* (userId: string) {
         const { payer, checkout } = yield* relationAndEligibility();
         const own = yield* subscriptionView(userId, "own");
         const covering = yield* subscriptionView(userId, "covering");
@@ -398,7 +398,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
        * anyone signed in without an unrevoked pass may buy one, so the pass is refused with 409 only
        * for a buyer who already holds one. Runs in the caller's visitor transaction.
        */
-      checkoutCustomer: Effect.fn("checkoutCustomer")(function* (
+      checkoutCustomer: Effect.fn("Stripe.checkoutCustomer")(function* (
         userId: string,
         plan: SubscriptionPlan,
       ) {
@@ -449,7 +449,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
        * a subscription for the monthly plan, a one-time payment for the lifetime pass. Call it
        * outside the visitor transaction: it makes an HTTP request.
        */
-      createCheckoutSession: Effect.fn("createCheckoutSession")(function* (
+      createCheckoutSession: Effect.fn("Stripe.createCheckoutSession")(function* (
         userId: string,
         plan: SubscriptionPlan,
         customer: Option.Option<string>,
@@ -503,7 +503,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
        * and expires with the hold. Only methods that settle at once are offered (card, Cash App
        * Pay), so a payment is known before the hold ends. Call it outside the visitor transaction.
        */
-      createDepositCheckout: Effect.fn("createDepositCheckout")(function* (values: {
+      createDepositCheckout: Effect.fn("Stripe.createDepositCheckout")(function* (values: {
         holdId: string;
         payerId: string;
         amountCents: number;
@@ -539,7 +539,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
        * Card, Cash App Pay and US bank account are offered; a bank payment settles days later, and
        * the webhook hears of it then. Call it outside the visitor transaction.
        */
-      createBillCheckout: Effect.fn("createBillCheckout")(function* (values: {
+      createBillCheckout: Effect.fn("Stripe.createBillCheckout")(function* (values: {
         billId: string;
         billNumber: number;
         payerId: string;
@@ -574,7 +574,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
        * idempotency key is the deposit's id, so a retry after a lost answer asks for the same refund
        * and never a second one. Call it outside the visitor transaction.
        */
-      refundDeposit: Effect.fn("refundDeposit")(function* (values: {
+      refundDeposit: Effect.fn("Stripe.refundDeposit")(function* (values: {
         depositId: string;
         paymentIntentId: string;
         amountCents: number;
@@ -599,7 +599,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
        * still manages a subscription they bought before, so the lookup is by the caller, not by
        * the payer. Refuses with 404 when the caller has none.
        */
-      ownCustomer: Effect.fn("ownCustomer")(function* (userId: string) {
+      ownCustomer: Effect.fn("Stripe.ownCustomer")(function* (userId: string) {
         const customer = yield* customerOf(userId);
         return yield* Effect.fromOption(customer).pipe(
           Effect.mapError(() => new NotFound({ message: "You have no subscription to manage" })),
@@ -611,7 +611,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
        * event is a snapshot from when it was sent, so the webhook reads the latest copy. Any other
        * failure is an error, so the caller can refuse the delivery and let Stripe retry it.
        */
-      retrieveSubscription: Effect.fn("retrieveSubscription")(function* (id: string) {
+      retrieveSubscription: Effect.fn("Stripe.retrieveSubscription")(function* (id: string) {
         const key = yield* secretKey;
         const response = yield* HttpClientRequest.get(
           `${stripeApi}/subscriptions/${encodeURIComponent(id)}`,
@@ -652,7 +652,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
        * buyer keeps what they paid for. The webhook calls it outside any database transaction: a
        * failed call fails the delivery, so Stripe retries the event and the call.
        */
-      cancelSubscriptionAtPeriodEnd: Effect.fn("cancelSubscriptionAtPeriodEnd")(function* (
+      cancelSubscriptionAtPeriodEnd: Effect.fn("Stripe.cancelSubscriptionAtPeriodEnd")(function* (
         id: string,
       ) {
         const key = yield* secretKey;
@@ -668,7 +668,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
        * Expires an open Checkout Session, so it can no longer be paid. Fails when Stripe refuses,
        * as it does for a session already paid. Call it outside the visitor transaction.
        */
-      expireCheckout: Effect.fn("expireCheckout")(function* (sessionId: string) {
+      expireCheckout: Effect.fn("Stripe.expireCheckout")(function* (sessionId: string) {
         const key = yield* secretKey;
         yield* postForm(
           key,
@@ -679,7 +679,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
       }),
 
       /** A Customer Portal session for a customer, and the page to send the browser to. */
-      createPortalSession: Effect.fn("createPortalSession")(function* (customer: string) {
+      createPortalSession: Effect.fn("Stripe.createPortalSession")(function* (customer: string) {
         const key = yield* secretKey;
         const root = yield* rootUrl;
         return yield* postForHostedPage(key, "/billing_portal/sessions", [

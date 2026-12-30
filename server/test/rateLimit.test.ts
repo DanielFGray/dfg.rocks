@@ -1,6 +1,6 @@
 import { RateLimitError } from "../../shared/api/errors.js";
 import { it, expect, describe } from "@effect/vitest";
-import { Effect, Exit, Fiber, Layer } from "effect";
+import { Cause, Effect, Exit, Fiber, Layer, Option } from "effect";
 import {
   RateLimiterError,
   RateLimiterStore,
@@ -11,6 +11,16 @@ import { checkRateLimit, clientIdentifierFromHeaders, RateLimit } from "../rateL
 import { RateLimiterMemory, rateLimiterWithStore, storeTimeout } from "../services/rateLimiter.js";
 
 const headers = { "x-real-ip": "203.0.113.7" };
+
+/** The refusal is a RateLimitError. Exit equality includes span annotations, so compare the error. */
+const expectRateLimitError = (exit: Exit.Exit<unknown, unknown>) => {
+  expect(Exit.isFailure(exit)).toBe(true);
+  if (Exit.isFailure(exit)) {
+    const error = Cause.findErrorOption(exit.cause);
+    expect(Option.isSome(error)).toBe(true);
+    if (Option.isSome(error)) expect(error.value).toEqual(RateLimitError.new());
+  }
+};
 
 describe("rateLimit", () => {
   it("identifies the client only by the proxy-set X-Real-Ip", () => {
@@ -39,7 +49,7 @@ describe("rateLimit", () => {
         }
 
         const exceeded = yield* Effect.exit(checkRateLimit("login", headers));
-        expect(exceeded).toStrictEqual(Exit.fail(RateLimitError.new()));
+        expectRateLimitError(exceeded);
         yield* checkRateLimit("login", { "x-real-ip": "198.51.100.8" });
         yield* checkRateLimit("reset-password", headers);
 
@@ -56,7 +66,7 @@ describe("rateLimit", () => {
         }
 
         const exceeded = yield* Effect.exit(checkRateLimit("magic-link", {}));
-        expect(exceeded).toStrictEqual(Exit.fail(RateLimitError.new()));
+        expectRateLimitError(exceeded);
       }),
     );
 
@@ -68,7 +78,7 @@ describe("rateLimit", () => {
         }
 
         const exceeded = yield* Effect.exit(checkRateLimit("feedback", headers));
-        expect(exceeded).toStrictEqual(Exit.fail(RateLimitError.new()));
+        expectRateLimitError(exceeded);
       }),
     );
 
@@ -79,7 +89,7 @@ describe("rateLimit", () => {
         }
 
         const exceeded = yield* Effect.exit(checkRateLimit("resend-verification", headers));
-        expect(exceeded).toStrictEqual(Exit.fail(RateLimitError.new()));
+        expectRateLimitError(exceeded);
 
         yield* TestClock.adjust("1 hour");
 
@@ -94,12 +104,8 @@ describe("rateLimit", () => {
           yield* checkRateLimit("verify-email", headers);
         }
 
-        expect(yield* Effect.exit(checkRateLimit("verify-magic-link", headers))).toStrictEqual(
-          Exit.fail(RateLimitError.new()),
-        );
-        expect(yield* Effect.exit(checkRateLimit("verify-email", headers))).toStrictEqual(
-          Exit.fail(RateLimitError.new()),
-        );
+        expectRateLimitError(yield* Effect.exit(checkRateLimit("verify-magic-link", headers)));
+        expectRateLimitError(yield* Effect.exit(checkRateLimit("verify-email", headers)));
       }),
     );
   });
@@ -124,14 +130,14 @@ describe("rateLimit", () => {
           const fiber = yield* Effect.forkChild(checkRateLimit("forgot-password", headers));
           yield* TestClock.adjust(storeTimeout);
 
-          expect(yield* Fiber.await(fiber)).toStrictEqual(Exit.fail(RateLimitError.new()));
+          expectRateLimitError(yield* Fiber.await(fiber));
 
           const resendFiber = yield* Effect.forkChild(
             checkRateLimit("resend-verification", headers),
           );
           yield* TestClock.adjust(storeTimeout);
 
-          expect(yield* Fiber.await(resendFiber)).toStrictEqual(Exit.fail(RateLimitError.new()));
+          expectRateLimitError(yield* Fiber.await(resendFiber));
         }),
       );
 

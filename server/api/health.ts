@@ -33,7 +33,7 @@ export const HealthApiGroupLive = HttpApiBuilder.group(Contract, "health", (hand
           return yield* new HealthUnavailableError({ commit, failed });
         }
         return { status: "ok" as const, commit };
-      }),
+      }, Effect.withTracerEnabled(false)),
     ),
   ),
 );

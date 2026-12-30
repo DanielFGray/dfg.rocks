@@ -304,7 +304,7 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
         );
       }),
 
-      listSchedules: Effect.fn("listRecurringSchedulesForStudent")(function* (studentId: string) {
+      listSchedules: Effect.fn("RecurringSchedule.listSchedules")(function* (studentId: string) {
         return yield* visitor.all(
           ScheduleRow,
           (k) =>
@@ -318,7 +318,7 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
         );
       }),
 
-      saveSchedule: Effect.fn("saveRecurringScheduleForStudent")(function* (values: {
+      saveSchedule: Effect.fn("RecurringSchedule.saveSchedule")(function* (values: {
         studentId: string;
         id?: string;
         schedule: Omit<SaveRecurringScheduleInput, "id">;
@@ -402,7 +402,7 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
         );
       }),
 
-      listPayments: Effect.fn("listMonthlyPaymentsForStudent")(function* (studentId: string) {
+      listPayments: Effect.fn("RecurringSchedule.listPayments")(function* (studentId: string) {
         return yield* visitor.all(
           PaymentRow,
           (k) =>
@@ -414,7 +414,7 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
         );
       }),
 
-      listMonth: Effect.fn("listMonthlyPaymentStatus")(function* (billingMonth: string) {
+      listMonth: Effect.fn("RecurringSchedule.listMonth")(function* (billingMonth: string) {
         if (!isFirstOfMonth(billingMonth)) {
           return yield* new Denied({
             message: "month must be the first day of a month (YYYY-MM-01)",
@@ -473,7 +473,7 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
         }));
       }),
 
-      recordPayment: Effect.fn("recordMonthlyPayment")(function* (
+      recordPayment: Effect.fn("RecurringSchedule.recordPayment")(function* (
         input: RecordMonthlyPaymentInput,
       ) {
         if (!isFirstOfMonth(input.billingMonth)) {

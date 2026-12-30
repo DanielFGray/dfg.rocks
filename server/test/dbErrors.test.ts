@@ -188,16 +188,16 @@ const refusalRows = [
 
 /** The custom-code table of `toHttpError`, the standard codes it answers, and an unmapped code. */
 const databaseRows = [
-  { code: "LOCKD", status: 423, tag: "Locked" },
-  { code: "WEAKP", status: 400, tag: "Denied" },
-  { code: "OWNER", status: 400, tag: "Denied" },
-  { code: "DNIED", status: 400, tag: "Denied" },
-  { code: "NTFND", status: 404, tag: "NotFound" },
-  { code: "BLCNT", status: 409, tag: "Conflict" },
-  { code: "EMTKN", status: 409, tag: "Conflict" },
-  { code: "23505", status: 409, tag: "Conflict" },
-  { code: "42501", status: 403, tag: "Forbidden" },
-  { code: "ZZ001", status: 500, tag: "InternalError" },
+  { code: "LOCKD", status: 423, tag: "Locked", allowSqlMessage: true },
+  { code: "WEAKP", status: 400, tag: "Denied", allowSqlMessage: true },
+  { code: "OWNER", status: 400, tag: "Denied", allowSqlMessage: true },
+  { code: "DNIED", status: 400, tag: "Denied", allowSqlMessage: true },
+  { code: "NTFND", status: 404, tag: "NotFound", allowSqlMessage: true },
+  { code: "BLCNT", status: 409, tag: "Conflict", allowSqlMessage: true },
+  { code: "EMTKN", status: 409, tag: "Conflict", allowSqlMessage: true },
+  { code: "23505", status: 409, tag: "Conflict", allowSqlMessage: false },
+  { code: "42501", status: 403, tag: "Forbidden", allowSqlMessage: false },
+  { code: "ZZ001", status: 500, tag: "InternalError", allowSqlMessage: false },
 ] as const;
 
 const ProbeApi = HttpApi.make("probe")
@@ -293,6 +293,9 @@ describe("FailureBoundary wire answers", () => {
         const { status, body } = yield* answer(`/database/${row.code}`);
         expect(status).toBe(row.status);
         expect(JSON.parse(body)).toMatchObject({ _tag: row.tag });
+        // Only a listed custom code passes the SQL's own message; Postgres text never reaches the client.
+        if (row.allowSqlMessage) expect(JSON.parse(body).message).toBe("the SQL's message");
+        else expect(body).not.toContain("the SQL's message");
       }),
     );
   }

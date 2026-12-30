@@ -26,7 +26,7 @@ const visitor = visitorDb<DB>();
 export class People extends Context.Service<People>()("dfg-rocks/people", {
   make: Effect.succeed({
     /** Every account, or only the accounts in `role`; `personId` narrows to that account. */
-    listPeople: Effect.fn("listPeople")(function* (role?: UserRole, personId?: string) {
+    listPeople: Effect.fn("People.listPeople")(function* (role?: UserRole, personId?: string) {
       return yield* visitor.all(ProfileRow, (k) => {
         let query = k
           .selectFrom("app_public.users")
@@ -49,7 +49,7 @@ export class People extends Context.Service<People>()("dfg-rocks/people", {
      * One account with its learner fields. The learner lists are empty for a non-student, so the
      * page hides those sections.
      */
-    getPerson: Effect.fn("getPerson")(function* (personId: string) {
+    getPerson: Effect.fn("People.getPerson")(function* (personId: string) {
       const row = yield* visitor.maybe(
         PersonDetailRow,
         (k) =>
@@ -133,7 +133,7 @@ export class People extends Context.Service<People>()("dfg-rocks/people", {
       };
     }),
     /** The families a person belongs to, with the person's flags in each. */
-    personFamilies: Effect.fn("personFamilies")(function* (personId: string) {
+    personFamilies: Effect.fn("People.personFamilies")(function* (personId: string) {
       return yield* visitor.all(
         PersonFamilyColumns,
         (k) =>
@@ -151,7 +151,7 @@ export class People extends Context.Service<People>()("dfg-rocks/people", {
      * does not check the last admin. The family billing rule runs at commit, so its BLCNT refusal
      * comes from the same transaction.
      */
-    setUserRole: Effect.fn("setUserRole")(function* (userId: string, role: UserRole) {
+    setUserRole: Effect.fn("People.setUserRole")(function* (userId: string, role: UserRole) {
       return yield* visitor.one(
         SetUserRoleColumns,
         (k) =>
