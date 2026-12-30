@@ -2634,6 +2634,61 @@ describe("DFG Portal API", () => {
     }),
   );
 
+  // The free-members list's two actions, over HTTP: what the admin's browser is told, and that a
+  // teacher, who can read the People page, can do neither.
+  it.effect("an admin admits a free member and adds them to a family through the API", () =>
+    Effect.gen(function* () {
+      const createAccount = (username: string, role: string | null) =>
+        Effect.tryPromise(async () => {
+          const r = await testDb.query<{ id: string }>(
+            `select * from app_private.really_create_user($1::citext, $2, null, true, $3::citext, $4)`,
+            [username, "Free Test", `${username}@test.com`, `${username}123`],
+          );
+          await testDb.query(`update app_public.users set role = $1 where id = $2`, [
+            role,
+            r.rows[0].id,
+          ]);
+          return r.rows[0].id;
+        });
+      const memberId = yield* createAccount("free_api_member", null);
+      yield* createAccount("free_api_teacher", "teacher");
+      const teacherLogin = yield* reqEffect("POST", "/api/login", {
+        body: { id: "free_api_teacher", password: "free_api_teacher123" },
+      });
+      const teacherCookie = getCookie(teacherLogin)!;
+      const family = yield* Effect.tryPromise(() =>
+        testDb.query<{ id: string }>(
+          `insert into app_public.families (slug, name) values ('free-api-family', 'Free API Family') returning id`,
+        ),
+      );
+      const addToFamily = (cookie: string) =>
+        reqEffect("PATCH", `/api/admin/people/${memberId}/family`, {
+          cookie,
+          body: { family_id: family.rows[0].id },
+        });
+      const admit = (cookie: string) =>
+        reqEffect("PATCH", `/api/admin/people/${memberId}/admit`, {
+          cookie,
+          body: { role: "parent" },
+        });
+
+      expect((yield* addToFamily(teacherCookie)).status).toBe(403);
+      expect((yield* admit(teacherCookie)).status).toBe(403);
+
+      expect((yield* addToFamily(adminCookie)).status).toBe(200);
+      const repeat = yield* addToFamily(adminCookie);
+      expect(repeat.status).toBe(409);
+      expect(yield* resJson(repeat)).toMatchObject({
+        _tag: "Conflict",
+        message: "That account is already a member",
+      });
+
+      const admitted = yield* admit(adminCookie);
+      expect(admitted.status).toBe(200);
+      expect(yield* resJson(admitted)).toEqual({ id: memberId, role: "parent" });
+    }),
+  );
+
   // The person endpoint serves each account's families and lessons to staff. A teacher reads it,
   // and a student is refused by the Staff guard.
   it.effect("the person endpoint serves families and lessons to staff and refuses a student", () =>

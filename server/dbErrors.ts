@@ -22,6 +22,8 @@ export const toHttpError = DatabaseAnswers.make({
     BLCNT: (message) => new Conflict({ message, reason: "related_data" }),
     /** Another account already uses the email address. */
     EMTKN: (message) => new Conflict({ message, reason: "already_exists" }),
+    /** The account is already in the family it was added or invited to. */
+    ISMBR: (message) => new Conflict({ message, reason: "already_exists" }),
   },
   constraints: {},
 });

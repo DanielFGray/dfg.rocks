@@ -111,8 +111,8 @@ comment on function app_public.admit_free_member(uuid, app_public.user_role) is
   E'Admits a free member as a student or a parent through app_private.admit_user, so a role gained meanwhile is kept and the role rules for null roles still apply. Returns the account''s current row, which the caller reads to see an admission that raced it.';
 
 -- The list's "Add to family" action: the admin puts an existing account into a family at once,
--- through the same join step a staff-created account takes. The operator chose the direct add
--- over building a consumable invitation, which the Join/Decline invitations task will design.
+-- through the same join step a staff-created account takes. It asks the member nothing, because
+-- no invitation exists that an existing account can accept: accept-invite creates a new account.
 create or replace function app_public.add_family_member(
   p_user_id uuid,
   p_family_id uuid
