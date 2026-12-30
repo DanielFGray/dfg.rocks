@@ -2,10 +2,7 @@ import { Effect } from "effect";
 import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useForm } from "@tanstack/react-form";
 import { api } from "../../lib/api.js";
-import { requiredValidator } from "../../lib/validators.js";
-import { fieldError } from "../../lib/form.js";
 import type { AssignedMaterial, PersonFamily, AccountRole, UserRole } from "../../../shared/schemas.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
 import { requireCapability } from "../../lib/requireCapability.js";
@@ -25,6 +22,7 @@ import { ConfirmDialog } from "../../components/ui/ConfirmDialog.js";
 import { EmptyState } from "../../components/ui/EmptyState.js";
 import { HomeAddressCard } from "../../components/students/HomeAddressCard.js";
 import { StudentRecurringBilling } from "../../components/students/StudentRecurringBilling.js";
+import { EnrollCourseModal } from "../../components/students/EnrollCourseModal.js";
 
 const ROLE_OPTIONS: { value: UserRole; label: string }[] = [
   { value: "student", label: "Student" },
@@ -103,17 +101,6 @@ function PersonPage() {
   // Learner sections (courses, materials, recurring billing) apply to students only.
   const isLearner = person.role === "student";
 
-  const enrollMutation = useMutation({
-    mutationFn: (courseId: string) =>
-      Effect.runPromise(
-        api.coursesAdmin.enrollStudent({
-          params: { id },
-          payload: { course_id: courseId },
-        }),
-      ),
-    onSettled: () => invalidatePerson(),
-  });
-
   const unenrollMutation = useMutation({
     mutationFn: (courseId: string) =>
       Effect.runPromise(
@@ -155,10 +142,6 @@ function PersonPage() {
   });
 
   const openEnroll = () => setEnrollModalOpen(true);
-  const closeEnroll = () => {
-    setEnrollModalOpen(false);
-    enrollForm.reset();
-  };
 
   const openUnenroll = (c: { id: string; title: string }) => () => setUnenrollTarget(c);
   const cancelUnenroll = () => setUnenrollTarget(null);
@@ -189,14 +172,6 @@ function PersonPage() {
     setUnassignTarget(null);
   };
 
-  const courseOptions = [
-    { value: "", label: "Select a course..." },
-    ...availableCourses.map((c) => ({
-      value: c.id,
-      label: `${c.title} (${c.instrument})`,
-    })),
-  ];
-
   const materialOptions = [
     { value: "", label: "Select a material..." },
     ...availableMaterials.map((m) => ({
@@ -206,17 +181,6 @@ function PersonPage() {
   ];
   const selectedAssignMaterial =
     availableMaterials.find((material) => material.id === assignMaterialId) ?? null;
-
-  const enrollForm = useForm({
-    defaultValues: {
-      courseId: "",
-    },
-    onSubmit: async ({ value }) => {
-      enrollMutation.mutate(value.courseId, {
-        onSuccess: () => closeEnroll(),
-      });
-    },
-  });
 
   const displayName = person.name ?? person.username;
 
@@ -405,39 +369,15 @@ function PersonPage() {
 
       {isLearner && canAdminister ? <StudentRecurringBilling studentId={id} /> : null}
 
-      <Modal open={enrollModalOpen} onClose={closeEnroll} title="Enroll in Course">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void enrollForm.handleSubmit();
-          }}
-          data-testid="enroll-form"
-          className="flex flex-col gap-4"
-        >
-          <enrollForm.Field name="courseId" validators={requiredValidator}>
-            {(field) => (
-              <ComboBox
-                id="enroll-course"
-                name="course_id"
-                label="Course"
-                options={courseOptions.filter((o) => o.value !== "")}
-                required
-                value={field.state.value}
-                onChange={field.handleChange}
-                error={fieldError(field.state.meta.errors)}
-              />
-            )}
-          </enrollForm.Field>
-          <div className="mt-2 flex justify-end gap-3">
-            <Button variant="ghost" onClick={closeEnroll}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={enrollMutation.isPending}>
-              {enrollMutation.isPending ? "Enrolling..." : "Enroll"}
-            </Button>
-          </div>
-        </form>
-      </Modal>
+      {enrollModalOpen ? (
+        <EnrollCourseModal
+          studentId={id}
+          courses={allCourses}
+          enrolledCourseIds={enrolledIds}
+          onClose={() => setEnrollModalOpen(false)}
+          onEnrolled={invalidatePerson}
+        />
+      ) : null}
 
       <Modal open={assignModalOpen} onClose={closeAssign} title="Assign Material">
         <form

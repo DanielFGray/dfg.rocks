@@ -68,6 +68,7 @@ describe("toHttpError", () => {
         { code: "NTFND", tag: "NotFound", status: 404, reason: undefined },
         { code: "BLCNT", tag: "Conflict", status: 409, reason: "related_data" },
         { code: "EMTKN", tag: "Conflict", status: 409, reason: "already_exists" },
+        { code: "ISMBR", tag: "Conflict", status: 409, reason: "already_exists" },
       ];
       for (const expected of cases) {
         const error = yield* Effect.flip(
@@ -195,6 +196,7 @@ const databaseRows = [
   { code: "NTFND", status: 404, tag: "NotFound", allowSqlMessage: true },
   { code: "BLCNT", status: 409, tag: "Conflict", allowSqlMessage: true },
   { code: "EMTKN", status: 409, tag: "Conflict", allowSqlMessage: true },
+  { code: "ISMBR", status: 409, tag: "Conflict", allowSqlMessage: true },
   { code: "23505", status: 409, tag: "Conflict", allowSqlMessage: false },
   { code: "42501", status: 403, tag: "Forbidden", allowSqlMessage: false },
   { code: "ZZ001", status: 500, tag: "InternalError", allowSqlMessage: false },

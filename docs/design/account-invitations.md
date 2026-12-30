@@ -23,6 +23,12 @@ The link's secret is the invited address's `app_private.user_email_secrets.verif
 
 Staff see unclaimed accounts under "Pending invites" on the People page.
 
+## The free-members list
+
+An account that signed itself up (Google, Apple or password) starts with no role. The People page's "Free members" filter lists those accounts (`app_public.list_free_members`, staff only): sign-up date, the newest linked login or 'password', the newest session row still held (logout deletes it, so null means no session is held now, not that the member never signed in), and the contact-form submissions the member's verified email matches, computed by `lower(email)` and stored nowhere — the submission's address is free text, so the match is context for the admin, never a basis for access. A submission marked spam stays matched and carries its `spam_reason`, the way the inbox labels it. Admin actions on a row: `app_public.admit_free_member` (admit as student or parent, through `app_private.admit_user`), setting a student rate or enrolling (each admits its student), and `app_public.add_family_member` (put the account into a family at once, through `app_private.join_family`, without asking the member, because no invitation exists that an existing account can accept; adding an account to a family it is already in is refused as a conflict). The submissions view links a matched submission to its account.
+
+The list's page data is gated by the capability policy to "administer", because the matched submissions are submissions data: only an admin receives the free-member rows, and a teacher who opens the People page reads the plain account list instead.
+
 ## Student profile
 
 Onboarding asks what the student wants to learn. `app_public.student_profiles` holds one row per account with the free-text `background`. `app_public.student_instruments` holds one row per instrument, using the contact form's values (`shared/contactOptions.ts`). An `other` row names the instrument in `other_instrument`. Each row has an experience range: `none`, `under_1_year`, `1_to_3_years`, `3_to_5_years`, `5_to_10_years` or `over_10_years`. The student and staff read and write both tables. Family members only read them, as they read a student's practice.

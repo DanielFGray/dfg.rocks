@@ -189,6 +189,13 @@ export const Submission = S.Struct({
   location_region: S.NullishOr(S.String),
   location_city: S.NullishOr(S.String),
   spam_reason: S.NullishOr(S.String),
+  /**
+   * The account the submission's address matches, computed by the query against verified
+   * addresses only. The address is free text a visitor typed, so the match is for staff to read,
+   * never a basis for access.
+   */
+  account_id: S.NullOr(S.String),
+  account_username: S.NullOr(S.String),
 });
 
 export type Submission = S.Schema.Type<typeof Submission>;
@@ -431,6 +438,47 @@ export const PersonSummary = S.Struct({
 });
 
 export type PersonSummary = S.Schema.Type<typeof PersonSummary>;
+
+// The newest linked OAuth login, or a password when the account holds
+// one and no linked login.
+export const SignInProvider = S.Literals(["google", "apple", "password"]);
+
+export type SignInProvider = S.Schema.Type<typeof SignInProvider>;
+
+export const signInProviderLabels: Record<SignInProvider, string> = {
+  google: "Google",
+  apple: "Apple",
+  password: "Password",
+};
+
+// One contact submission whose address matches a free member's verified address, as the
+// free-members list shows it.
+export const MatchedSubmission = S.Struct({
+  id: S.String,
+  name: S.String,
+  email: S.String,
+  instrument: S.String,
+  message: S.String,
+  spam_reason: S.NullOr(S.String),
+  created_at: S.DateFromString,
+});
+
+export type MatchedSubmission = S.Schema.Type<typeof MatchedSubmission>;
+
+// A free member as the admin's free-members list shows it: the account, its matched contact
+// submissions, and what admitting it needs.
+export const FreeMember = S.Struct({
+  id: S.String,
+  username: S.String,
+  name: S.NullOr(S.String),
+  email: S.NullOr(S.String),
+  created_at: S.DateFromString,
+  provider: S.NullOr(SignInProvider),
+  last_session_at: S.NullOr(S.DateFromString),
+  submissions: S.Array(MatchedSubmission),
+});
+
+export type FreeMember = S.Schema.Type<typeof FreeMember>;
 
 // The person page: any account, with its families and recent lessons. The learner fields are
 // empty for a non-student.

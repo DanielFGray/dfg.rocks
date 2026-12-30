@@ -42,14 +42,35 @@ export const PeopleStaffApiGroupLive = HttpApiBuilder.group(Contract, "peopleSta
 );
 
 export const PeopleAdminApiGroupLive = HttpApiBuilder.group(Contract, "peopleAdmin", (handlers) =>
-  handlers.handle(
-    "setUserRole",
-    Effect.fnUntraced(function* ({ params, payload }) {
-      const auth = yield* CurrentSession;
-      const user = yield* People.use((people) =>
-        people.setUserRole(params.id, payload.role).pipe(withAuthContext(auth.session.id)),
-      );
-      return { id: user.id, role: user.role };
-    }),
-  ),
+  handlers
+    .handle(
+      "setUserRole",
+      Effect.fnUntraced(function* ({ params, payload }) {
+        const auth = yield* CurrentSession;
+        const user = yield* People.use((people) =>
+          people.setUserRole(params.id, payload.role).pipe(withAuthContext(auth.session.id)),
+        );
+        return { id: user.id, role: user.role };
+      }),
+    )
+    .handle(
+      "admitPerson",
+      Effect.fnUntraced(function* ({ params, payload }) {
+        const auth = yield* CurrentSession;
+        const user = yield* People.use((people) =>
+          people.admitPerson(params.id, payload.role).pipe(withAuthContext(auth.session.id)),
+        );
+        return { id: user.id, role: user.role };
+      }),
+    )
+    .handle(
+      "addFamilyMember",
+      Effect.fnUntraced(function* ({ params, payload }) {
+        const auth = yield* CurrentSession;
+        yield* People.use((people) =>
+          people.addFamilyMember(params.id, payload.family_id).pipe(withAuthContext(auth.session.id)),
+        );
+        return { success: true as const };
+      }),
+    ),
 );

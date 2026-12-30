@@ -3,9 +3,14 @@ import { Effect } from "effect";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { requireCapability } from "../../lib/requireCapability.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
-import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api.js";
+import { getErrorMessage } from "../../lib/errors.js";
+import { personMatchesSearch } from "../../lib/personSearch.js";
+import type { Family } from "../../../shared/schemas.js";
 import {
+  adminCoursesQuery,
+  freeMembersQuery,
   invalidateAccountQueries,
   invalidateFamilyQueries,
   peoplePageQuery,
@@ -19,6 +24,7 @@ import { QrInviteModal } from "../../components/students/QrInviteModal.js";
 import { InviteAccountModal } from "../../components/students/InviteAccountModal.js";
 import { PendingInvitations } from "../../components/students/PendingInvitations.js";
 import { CreateFamilyModal } from "../../components/students/CreateFamilyModal.js";
+import { FreeMembersList } from "../../components/students/FreeMembersList.js";
 
 /* ---------------------------------------------------------------------------
  * Route
@@ -56,17 +62,23 @@ function PeoplePage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
 
+  const refreshAccounts = () => {
+    void invalidateAccountQueries(queryClient);
+  };
+
+  // The free view fetches its own rows and does not read this list, so the filter runs only for
+  // the lists that render.
+  const freeViewShown = roleFilter === "free" && canAdminister;
   const filteredPeople = useMemo(
     () =>
-      people.filter(
-        (p) =>
-          (roleFilter === "all" || (p.role ?? "free") === roleFilter) &&
-          (!searchQuery ||
-            (p.name ?? "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-            p.username.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            (p.email ?? "").toLowerCase().includes(searchQuery.toLowerCase())),
-      ),
-    [people, searchQuery, roleFilter],
+      freeViewShown
+        ? []
+        : people.filter(
+            (p) =>
+              (roleFilter === "all" || (p.role ?? "free") === roleFilter) &&
+              personMatchesSearch(p, searchQuery),
+          ),
+    [people, searchQuery, roleFilter, freeViewShown],
   );
 
   const createFamilyMutation = useMutation({
@@ -79,9 +91,6 @@ function PeoplePage() {
   });
 
   const openForm = () => setFormOpen(true);
-  const refresh = () => {
-    void invalidateAccountQueries(queryClient);
-  };
 
   return (
     <main data-testid="people" className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 md:px-8">
@@ -116,7 +125,7 @@ function PeoplePage() {
         </p>
       ) : null}
 
-      <PendingInvitations invitations={pendingInvitations} onResent={refresh} />
+      <PendingInvitations invitations={pendingInvitations} onResent={refreshAccounts} />
 
       <div className="mb-6 flex flex-col gap-3 md:flex-row">
         <div className="flex-1">
@@ -135,11 +144,14 @@ function PeoplePage() {
             value={roleFilter}
             onChange={setRoleFilter}
             options={ROLE_FILTER_OPTIONS}
+            data-testid="people-role-filter"
           />
         </div>
       </div>
 
-      {filteredPeople.length === 0 ? (
+      {freeViewShown ? (
+        <FreeMembers searchQuery={searchQuery} families={families} />
+      ) : filteredPeople.length === 0 ? (
         <EmptyState
           message={
             searchQuery || roleFilter !== "all" ? "No people match your search." : "No people yet."
@@ -186,10 +198,9 @@ function PeoplePage() {
         families={families}
         onInvited={(person) => {
           setInvited(person.name ?? person.username);
-          refresh();
+          refreshAccounts();
         }}
       />
-
       <QrInviteModal
         open={qrOpen}
         onClose={() => setQrOpen(false)}
@@ -205,5 +216,53 @@ function PeoplePage() {
         onSubmit={(value) => createFamilyMutation.mutate(value)}
       />
     </main>
+  );
+}
+
+/** The free-members view, fetched only while the role filter asks for it and only admins read it. */
+function FreeMembers({
+  searchQuery,
+  families,
+}: {
+  searchQuery: string;
+  families: readonly Family[];
+}) {
+  const queryClient = useQueryClient();
+  // Only admins reach this view, so the enroll action's course list loads with it.
+  const { data: courses } = useQuery(adminCoursesQuery);
+  const { data, isPending, isError, error } = useQuery(freeMembersQuery);
+
+  // A failed refetch keeps the rows and any open form on screen; the failure is surfaced above
+  // them. A failed first load has no rows to keep.
+  if (isPending) return <p className="text-muted">Loading...</p>;
+  if (!data) {
+    return (
+      <p role="alert" data-testid="free-members-error" className="text-red-600 dark:text-red-400">
+        {getErrorMessage(error, "Free members could not be loaded.")}
+      </p>
+    );
+  }
+
+  return (
+    <div>
+      {isError ? (
+        <p
+          role="alert"
+          data-testid="free-members-error"
+          className="mb-4 text-red-600 dark:text-red-400"
+        >
+          {getErrorMessage(error, "Free members could not be loaded.")}
+        </p>
+      ) : null}
+      <FreeMembersList
+        members={data.members}
+        families={families}
+        courses={courses ?? []}
+        searchQuery={searchQuery}
+        onChanged={() => {
+          void invalidateAccountQueries(queryClient);
+        }}
+      />
+    </div>
   );
 }

@@ -344,7 +344,8 @@ export function StudentRecurringBilling({ studentId }: { studentId: string }) {
   );
 }
 
-function RateModal({
+/** Add-rate or edit-rate form. Reused by the free-members list to set a rate from the list. */
+export function RateModal({
   open,
   ...form
 }: {

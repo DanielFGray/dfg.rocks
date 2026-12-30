@@ -2,7 +2,7 @@ import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 import { Admin, Csrf, Session, Staff } from "./guards.js";
 import { Schema as S } from "effect";
-import { AccountRole, PersonDetail, PersonSummary, UserRole } from "../schemas.js";
+import { AccountRole, FamilyInviteRole, PersonDetail, PersonSummary, SuccessResponse, UserRole } from "../schemas.js";
 import { params } from "./fields.js";
 
 export const SetUserRolePayload = S.Struct({
@@ -12,6 +12,16 @@ export const SetUserRolePayload = S.Struct({
 export const SetUserRoleResponse = S.Struct({
   id: S.String,
   role: AccountRole,
+});
+
+/** Admits a free member as a student or a parent. */
+export const AdmitPersonPayload = S.Struct({
+  role: FamilyInviteRole,
+});
+
+/** Puts an existing account into a family at once, through the join step staff-created accounts take. */
+export const AddFamilyMemberPayload = S.Struct({
+  family_id: S.String,
 });
 
 /** Every account, for staff. Search and the role filter run on the list the client holds. */
@@ -37,6 +47,20 @@ export const peopleAdminGroup = HttpApiGroup.make("peopleAdmin")
       params: params("id"),
       payload: SetUserRolePayload,
       success: SetUserRoleResponse,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.patch("admitPerson", "/people/:id/admit", {
+      params: params("id"),
+      payload: AdmitPersonPayload,
+      success: SetUserRoleResponse,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.patch("addFamilyMember", "/people/:id/family", {
+      params: params("id"),
+      payload: AddFamilyMemberPayload,
+      success: SuccessResponse,
     }),
   )
   .middleware(Csrf)

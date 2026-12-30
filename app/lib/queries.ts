@@ -12,6 +12,7 @@ import {
   getLibrary,
   getMessagesPageData,
   getMyLessonsPageData,
+  getFreeMembersPageData,
   getPeoplePageData,
   getSettingsPageData,
   getStudentAssignments,
@@ -99,6 +100,12 @@ export function invalidateFamilyQueries(queryClient: QueryClient) {
 export const peoplePageQuery = queryOptions({
   queryKey: ["admin", "people"],
   queryFn: () => getPeoplePageData(),
+});
+
+/** The free-members view; sits under ["admin", "people"], so an admission marks it stale too. */
+export const freeMembersQuery = queryOptions({
+  queryKey: ["admin", "people", "free"],
+  queryFn: () => getFreeMembersPageData(),
 });
 
 export const adminCoursesQuery = queryOptions({

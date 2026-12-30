@@ -8,6 +8,7 @@ import { callApi } from "./inProcessCall.js";
 import { userCan } from "./capabilities.js";
 import { withAuthContext } from "../../server/visitor.js";
 import { Sessions, resolveEffectiveStudent } from "../../server/services/sessions.js";
+import { loadFreeMembersPage } from "../../server/freeMembersPage.js";
 import { Courses } from "../../server/services/courses.js";
 import { People } from "../../server/services/people.js";
 import { Families } from "../../server/services/families.js";
@@ -32,6 +33,7 @@ import type {
   Material,
   ModuleWithMaterials,
   PersonSummary,
+  FreeMember,
   User,
 } from "../../shared/schemas.js";
 import type { AvailableSlots } from "../../shared/api/lessons.js";
@@ -230,6 +232,15 @@ export const getPeoplePageData = createServerFn({ method: "GET" }).handler(() =>
       } satisfies PeoplePageData;
     }),
   ),
+);
+
+/** The free-members view of the People page: one row per free member, with its matched submissions. */
+export type FreeMembersPageData = {
+  members: readonly FreeMember[];
+};
+
+export const getFreeMembersPageData = createServerFn({ method: "GET" }).handler(() =>
+  runServerEffect(loadFreeMembersPage(getCookie("session"))),
 );
 
 export type AssignmentsPageData =
