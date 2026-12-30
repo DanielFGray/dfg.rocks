@@ -357,18 +357,37 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
           lessonUpdates.location_type = updates.locationType;
         }
         if (updates.scheduledAt !== undefined || updates.durationMinutes !== undefined) {
-          const current = yield* visitor.maybe(ScheduleRow, (k) =>
-            k
-              .selectFrom("app_public.lessons")
-              .select(["scheduled_at", "duration_minutes"])
-              .where("id", "=", id),
-          );
+          const readSchedule = (lock: boolean) =>
+            visitor.maybe(ScheduleRow, (k) => {
+              const query = k
+                .selectFrom("app_public.lessons")
+                .select(["scheduled_at", "duration_minutes"])
+                .where("id", "=", id);
+              return lock ? query.forUpdate() : query;
+            });
+          // The slot the lesson would take: the edit's values over the lesson's own.
+          const slot = (lesson: typeof ScheduleRow.Type) => ({
+            start: updates.scheduledAt ?? lesson.scheduled_at,
+            minutes: updates.durationMinutes ?? lesson.duration_minutes,
+          });
+          const current = yield* readSchedule(false);
           if (Option.isSome(current)) {
-            const free = yield* slotIsFree(
-              updates.scheduledAt ?? current.value.scheduled_at,
-              updates.durationMinutes ?? current.value.duration_minutes,
-              id,
-            );
+            const checked = slot(current.value);
+            // Takes the booking lock, so it comes before the row lock below.
+            const free = yield* slotIsFree(checked.start, checked.minutes, id);
+            const locked = yield* readSchedule(true);
+            if (Option.isSome(locked)) {
+              const taken = slot(locked.value);
+              if (
+                taken.start.getTime() !== checked.start.getTime() ||
+                taken.minutes !== checked.minutes
+              ) {
+                return yield* new Conflict({
+                  message: "Lesson changed while it was being edited",
+                  reason: "related_data",
+                });
+              }
+            }
             if (!free) {
               return yield* new Denied({
                 message: "That time is taken by a lesson or a held booking",

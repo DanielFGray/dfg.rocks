@@ -96,7 +96,7 @@ No Stripe, OpenRouteService or Google Calendar call runs inside a visitor transa
 
 A refund to card uses the Stripe Refunds API on the deposit's payment. The cancel commits first and marks the deposit refunded to the card; the refund call follows, keyed on the deposit's id so a retry never refunds twice. If Stripe fails, cancelling again retries it.
 
-A reschedule, a staff booking and a staff edit of the time or length check the slot with `app_public.booking_slot_is_free`, naming the lesson being moved, so none can land on a scheduled lesson or a live hold. Staff cannot delete a lesson that holds a deposit; they cancel it.
+A reschedule, a staff booking and a staff edit of the time or length check the slot with `app_public.booking_slot_is_free`, naming the lesson being moved, so none can land on a scheduled lesson or a live hold. A move and an edit fill in the values they were not given from the lesson as read before the booking lock, so after the check they lock the lesson row and refuse as a conflict if those values have changed. Staff cannot delete a lesson that holds a deposit; they cancel it.
 
 ## Bill and invoice
 
