@@ -4,6 +4,24 @@ Production runs on the server-ansible platform (`~/build/server-ansible`), descr
 
 The cartridge sets `OTEL_EXPORTER_OTLP_ENDPOINT` to the node collector at `http://host.containers.internal:4318`, `OTEL_LOGS_EXPORTER=otlp`, `OTEL_METRICS_EXPORTER=otlp` and `OTEL_TRACES_EXPORTER=otlp`. The server exports application and worker logs, spans and Effect metrics under the service name `dfg.rocks`; outside production the Effect DevTools also receive every span. Console logging remains enabled. Each signal exports only when the collector is set and its own exporter variable names otlp. Every HTTP request writes one response log line (method, path, status); a passing `/healthz` probe writes none and is not traced, while a failing probe logs its cause and its 503 line. Every service method runs in a `Feature.method` span, each database query in a database span, and each worker job in a `Worker.job` span. The request span records only the `x-ui-action` and `x-ui-feature` request headers. Effect redacts all URL query parameter values in telemetry, including nested redirect URLs. TanStack Start server functions receive the request context along with application services, so their spans and logs share the request trace.
 
+## First admin
+
+A new deployment has no admin, and the app has no page that creates one. `scripts/seed-admin.ts` creates it, and the image holds the script, so it runs inside the server container with that deployment's `DATABASE_URL` and `ADMIN_EMAIL`. Run it once, after the first release has applied the migrations. It needs no checkout and no database access from outside the host.
+
+Open a shell in the running server container from the app host, then type:
+
+```bash
+bash
+read -r ADMIN_USERNAME
+read -rs ADMIN_PASSWORD
+export ADMIN_USERNAME ADMIN_PASSWORD
+bun scripts/seed-admin.ts
+```
+
+`read` keeps the password out of the process list and the shell history. `ADMIN_NAME` is optional. A second run with the same username changes nothing. The run fails, and writes nothing, when another account has already verified `ADMIN_EMAIL`.
+
+A staged copy starts as a copy of production, so it already has production's accounts.
+
 ## Stopping
 
 On SIGTERM or SIGINT, `runMain` closes the layer graph, so each finalizer runs once. The order is the reverse of the build order (`serveSite` in `server/shell/site.ts`):

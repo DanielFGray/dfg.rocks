@@ -20,6 +20,9 @@ COPY --from=build /app/dist ./dist
 COPY package.json .gmrc.cjs ./
 COPY server/main.ts server/tracing.ts ./server/
 COPY server/shell ./server/shell
+# The first-admin seed, run by hand in the container, and the source it imports.
+COPY scripts/seed-admin.ts ./scripts/
+COPY server/pools.ts server/pgTypes.ts ./server/
 COPY migrations ./migrations
 COPY worker ./worker
 
