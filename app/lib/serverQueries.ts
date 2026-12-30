@@ -8,6 +8,7 @@ import { callApi } from "./inProcessCall.js";
 import { userCan } from "./capabilities.js";
 import { withAuthContext } from "../../server/visitor.js";
 import { Sessions, resolveEffectiveStudent } from "../../server/services/sessions.js";
+import { loadFreeMembersPage } from "../../server/freeMembersPage.js";
 import { Courses } from "../../server/services/courses.js";
 import { People } from "../../server/services/people.js";
 import { Families } from "../../server/services/families.js";
@@ -239,17 +240,7 @@ export type FreeMembersPageData = {
 };
 
 export const getFreeMembersPageData = createServerFn({ method: "GET" }).handler(() =>
-  runServerEffect(
-    Effect.gen(function* () {
-      const session = yield* Sessions.use((sessions) =>
-        sessions.requireStaffSession(getCookie("session")),
-      );
-      const members = yield* People.use((people) =>
-        people.listFreeMembers(),
-      ).pipe(withAuthContext(session.session.id));
-      return { members } satisfies FreeMembersPageData;
-    }),
-  ),
+  runServerEffect(loadFreeMembersPage(getCookie("session"))),
 );
 
 export type AssignmentsPageData =

@@ -45,6 +45,92 @@ test.describe("free members list", () => {
     await expect(page.getByTestId("free-member-submission").filter({ hasText: "Stray Inquirer" })).toHaveCount(0);
   });
 
+  test("a spam submission stays matched and carries the spam mark", async ({ page, testing }) => {
+    await testing.login();
+    await testing.login({
+      username: "test_spam_member",
+      role: null,
+      name: "Sam Spam",
+      email: "sam.spam@example.com",
+    });
+    await testing.seedSubmission({
+      name: "Marked Inquirer",
+      email: "sam.spam@example.com",
+      spam_reason: "proxy",
+    });
+
+    await adminUi(page);
+    const submission = page
+      .getByTestId("free-member")
+      .filter({ hasText: "Sam Spam" })
+      .getByTestId("free-member-submission");
+    await expect(submission).toBeVisible();
+    await expect(submission.getByTestId("free-member-spam-reason")).toContainText("Spam: proxy");
+  });
+
+  test("a teacher reads the plain list and no member's matched submissions", async ({
+    page,
+    testing,
+  }) => {
+    await testing.login();
+    await testing.login({
+      username: "test_teacher_view",
+      role: "teacher",
+      name: "Tera Teacher",
+      email: "tera.teacher@example.com",
+    });
+    await testing.login({
+      username: "test_teacher_member",
+      role: null,
+      name: "Toby Free",
+      email: "toby.free@example.com",
+    });
+    await testing.seedSubmission({ name: "Toby Inquirer", email: "toby.free@example.com" });
+
+    await loginViaUi(page, "test_teacher_view", "testpassword123");
+    await page.getByTestId("nav-people").click();
+    await expect(page.getByTestId("people")).toBeVisible();
+    await page.getByTestId("people-role-filter").click();
+    await page.getByTestId("select-option-free").click();
+
+    // The plain people list shows the member; the free-members view and its
+    // submission content stay behind "administer".
+    await expect(page.getByTestId("people").getByText("Toby Free").first()).toBeVisible();
+    await expect(page.getByTestId("free-member")).toHaveCount(0);
+    await expect(page.getByTestId("free-member-submission")).toHaveCount(0);
+  });
+
+  test("at a phone's width the actions stay inside the card", async ({ page, testing }) => {
+    await testing.login();
+    await testing.login({
+      username: "test_narrow_member",
+      role: null,
+      name: "Nora Narrow",
+      email: "nora.narrow@example.com",
+    });
+
+    await loginViaUi(page, "test_admin", "testpassword123");
+    await page.setViewportSize({ width: 390, height: 844 });
+    // At a phone's width the nav hides behind the menu toggle.
+    await page.getByTestId("nav-menu-toggle").click();
+    const sidebar = page.getByRole("dialog", { name: "Menu" });
+    await expect(sidebar).toBeVisible();
+    await sidebar.getByTestId("nav-people").click();
+    await page.getByTestId("people-role-filter").click();
+    await page.getByTestId("select-option-free").click();
+    const card = page.getByTestId("free-member").filter({ hasText: "Nora Narrow" });
+    await expect(card).toBeVisible();
+
+    for (const name of ["Admit as student", "Admit as parent", "Set rate", "Enroll", "Add to family"]) {
+      const box = await card.getByRole("button", { name }).boundingBox();
+      const cardBox = await card.boundingBox();
+      expect(box, name).not.toBeNull();
+      expect(cardBox, name).not.toBeNull();
+      expect(box!.x, name).toBeGreaterThanOrEqual(cardBox!.x);
+      expect(box!.x + box!.width, name).toBeLessThanOrEqual(cardBox!.x + cardBox!.width);
+    }
+  });
+
   test("admitting as a student from the list gives the role", async ({ page, testing }) => {
     await testing.login();
     await testing.login({

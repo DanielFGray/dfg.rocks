@@ -123,12 +123,12 @@ function FreeMemberRow({
             <span>
               {member.last_session_at
                 ? `Last session ${formatDate(member.last_session_at)}`
-                : "Never signed in"}
+                : "No session held now"}
             </span>
           </div>
         </div>
         {canAdminister ? (
-          <div className="flex shrink-0 flex-wrap justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button
               variant="outline"
               size="xs"
@@ -171,14 +171,24 @@ function FreeMemberRow({
                 <span className="rounded-full border border-overlay/10 px-2 py-0.5 text-xs">
                   {submission.instrument}
                 </span>
+                {submission.spam_reason ? (
+                  <span
+                    data-testid="free-member-spam-reason"
+                    className="rounded-full border border-overlay/10 px-2 py-0.5 text-[0.7rem] tracking-wide uppercase"
+                  >
+                    Spam: {submission.spam_reason}
+                  </span>
+                ) : null}
                 <span className="text-xs">{formatDate(submission.created_at)}</span>
-                <Link
-                  to="/submissions"
-                  search={{ id: submission.id }}
-                  className="text-xs text-accent no-underline hover:underline"
-                >
-                  Open in inbox
-                </Link>
+                {canAdminister ? (
+                  <Link
+                    to="/submissions"
+                    search={{ id: submission.id }}
+                    className="text-xs text-accent no-underline hover:underline"
+                  >
+                    Open in inbox
+                  </Link>
+                ) : null}
               </div>
               {submission.message ? (
                 <p className="whitespace-pre-line text-muted">

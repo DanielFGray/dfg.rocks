@@ -8,6 +8,7 @@ import {
   EnrolledCourse,
   FamilyInviteRole,
   type FreeMember,
+  MatchedSubmission,
   SignInProvider,
   type User,
   UserRole,
@@ -179,7 +180,9 @@ export class People extends Context.Service<People>()("dfg-rocks/people", {
       return yield* Effect.forEach(
         members,
         Effect.fn("People.decodeFreeMember")(function* (member) {
-          const submissions = yield* S.decodeUnknownEffect(S.Array(MatchedSubmissionRow))(
+          // The submissions json decodes with the shared schema, so the list and its callers read
+          // one shape.
+          const submissions = yield* S.decodeUnknownEffect(S.Array(MatchedSubmission))(
             member.submissions,
           ).pipe(Effect.orDie);
           return { ...member, submissions } satisfies FreeMember;
@@ -264,13 +267,3 @@ const FreeMemberColumns = S.Struct({
   submissions: S.Unknown,
 });
 
-const MatchedSubmissionRow = S.Struct({
-  id: S.String,
-  name: S.String,
-  email: S.String,
-  instrument: S.String,
-  format: S.String,
-  message: S.String,
-  is_read: S.Boolean,
-  created_at: S.DateFromString,
-});

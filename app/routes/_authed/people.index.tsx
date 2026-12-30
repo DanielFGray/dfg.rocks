@@ -5,6 +5,7 @@ import { requireCapability } from "../../lib/requireCapability.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api.js";
+import { getErrorMessage } from "../../lib/errors.js";
 import type { Family } from "../../../shared/schemas.js";
 import {
   adminCoursesQuery,
@@ -150,12 +151,11 @@ function PeoplePage() {
         </div>
       </div>
 
-      {roleFilter === "free" ? (
+      {roleFilter === "free" && canAdminister ? (
         <FreeMembers
           searchQuery={searchQuery}
           families={families}
           courses={allCourses}
-          canAdminister={canAdminister}
         />
       ) : filteredPeople.length === 0 ? (
         <EmptyState
@@ -225,29 +225,34 @@ function PeoplePage() {
   );
 }
 
-/** The free-members view, fetched only while the role filter asks for it. */
+/** The free-members view, fetched only while the role filter asks for it and only admins read it. */
 function FreeMembers({
   searchQuery,
   families,
   courses,
-  canAdminister,
 }: {
   searchQuery: string;
   families: readonly Family[];
   courses: ReadonlyArray<{ id: string; title: string; instrument: string }>;
-  canAdminister: boolean;
 }) {
   const queryClient = useQueryClient();
-  const { data } = useQuery(freeMembersQuery);
+  const { data, isPending, isError, error } = useQuery(freeMembersQuery);
 
-  if (!data) return <p className="text-muted">Loading...</p>;
+  if (isPending) return <p className="text-muted">Loading...</p>;
+  if (isError) {
+    return (
+      <p role="alert" className="text-red-600 dark:text-red-400">
+        {getErrorMessage(error, "Free members could not be loaded.")}
+      </p>
+    );
+  }
 
   return (
     <FreeMembersList
       members={data.members}
       families={families}
       courses={courses}
-      canAdminister={canAdminister}
+      canAdminister
       searchQuery={searchQuery}
       onChanged={() => {
         void invalidateAccountQueries(queryClient);

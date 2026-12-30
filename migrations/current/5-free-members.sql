@@ -8,6 +8,7 @@
  *
  * The submission match is computed in the query and stored nowhere. contact_submissions.email is
  * free text anyone can type, so the match is for the admin to read, never a basis for access.
+ * The list keeps spam submissions and marks them with spam_reason, as the inbox labels them.
  *
  * Reruns safely.
  */
@@ -59,7 +60,7 @@ begin
       (
         select json_agg(row_to_json(m.*))
         from (
-          select c.id, c.name, c.email, c.instrument, c.format, c.message, c.is_read, c.created_at
+          select c.id, c.name, c.email, c.instrument, c.format, c.message, c.is_read, c.spam_reason, c.created_at
           from app_public.contact_submissions c
           join app_public.user_emails e
             on lower(e.email) = lower(c.email) and e.is_verified
@@ -78,7 +79,7 @@ $$ language plpgsql stable security definer set search_path to pg_catalog, pg_te
 grant execute on function app_public.list_free_members() to :DATABASE_VISITOR;
 
 comment on function app_public.list_free_members() is
-  E'One row per free member (null role), for the admin''s list: sign-up date, provider (the newest linked login, or ''password'' when the account holds a password and no linked login), last session, and the contact submissions the member''s verified email matches, computed by lower(email) and stored nowhere. Refuses a non-staff caller.';
+  E'One row per free member (null role), for the admin''s list: sign-up date, provider (the newest linked login, or ''password'' when the account holds a password and no linked login), the newest session row still held (logout deletes it, so null means no session is held now, not that the member never signed in), and the contact submissions the member''s verified email matches, computed by lower(email) and stored nowhere, spam included and marked by spam_reason. Refuses a non-staff caller.';
 
 create or replace function app_public.admit_free_member(
   p_user_id uuid,
