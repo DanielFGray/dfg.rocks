@@ -8,10 +8,11 @@ import { type UserRow, Users } from "./users.js";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
 import { OwnerPool } from "../pools.js";
 import { runnerOn, toDatabaseError } from "@danielfgray/stompbox/db";
+import type { PublicDB } from "../visitor.js";
 import type { DB } from "../../generated/db.js";
 import { Denied } from "../../shared/api/errors.js";
 
-const visitor = visitorDb<DB>();
+const visitor = visitorDb<PublicDB>();
 
 /**
  * Invitations and their email. An account invitation (a family_invitations row with no family)

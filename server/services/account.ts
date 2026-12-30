@@ -7,6 +7,7 @@ import { runnerOn } from "@danielfgray/stompbox/db";
 import { Forbidden, NotFound } from "@danielfgray/stompbox/http";
 import { Denied } from "../../shared/api/errors.js";
 import * as S from "effect/Schema";
+import type { PublicDB } from "../visitor.js";
 import type { DB } from "../../generated/db.js";
 
 /** A signed-in user's own account: email addresses, deletion, and the active student. */
@@ -212,4 +213,4 @@ const UserEmailColumns = S.Struct({
   created_at: S.Date,
 });
 
-const visitor = visitorDb<DB>();
+const visitor = visitorDb<PublicDB>();

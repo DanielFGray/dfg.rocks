@@ -3,6 +3,7 @@ import { sql, type Kysely } from "kysely";
 import { Schema } from "effect";
 import { BillingModel, LessonLength, LessonStatus, LocationType } from "../../shared/schemas.js";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
+import type { PublicDB } from "../visitor.js";
 import type { DB } from "../../generated/db.js";
 import { billCompletedLesson, cancelLessonBill } from "./lessonBills.js";
 import { bookingDepositCents } from "../../shared/pricing.js";
@@ -15,7 +16,7 @@ import { Denied } from "../../shared/api/errors.js";
  * transaction that `withAuthContext` provides: every method here runs inside
  * one request's transaction, and row security limits what it reads.
  */
-const visitor = visitorDb<DB>();
+const visitor = visitorDb<PublicDB>();
 
 const lessonColumns = [
   "id",

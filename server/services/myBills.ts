@@ -1,7 +1,7 @@
 import { Effect, Context, Layer, Schema } from "effect";
 import { sql } from "kysely";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
-import type { DB } from "../../generated/db.js";
+import type { PublicDB } from "../visitor.js";
 import { Pdf } from "./pdf.js";
 import { BillingLedger } from "./billingLedger.js";
 import { NotFound } from "@danielfgray/stompbox/http";
@@ -13,7 +13,7 @@ import { isPayableAmount } from "../../shared/billPayment.js";
  * transaction that `withAuthContext` provides: every method here runs inside
  * one request's transaction, and row security limits what it reads.
  */
-const visitor = visitorDb<DB>();
+const visitor = visitorDb<PublicDB>();
 
 export const BillRow = Schema.Struct({
   id: Schema.String,

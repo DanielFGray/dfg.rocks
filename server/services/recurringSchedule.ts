@@ -123,9 +123,12 @@ const owner = ownerDb<RecurringDB>();
 /**
  * This file's visitor queries, on the transaction `withAuthContext` provides:
  * every request method here runs inside one request's transaction, and row
- * security limits what it reads.
+ * security limits what it reads. The visitor reaches app_public only; the
+ * custom table types stay.
  */
-const visitor = visitorDb<RecurringDB>();
+const visitor = visitorDb<
+  Pick<RecurringDB, Extract<keyof RecurringDB, `app_public.${string}`>>
+>();
 
 export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
   "dfg-rocks/recurringSchedule",

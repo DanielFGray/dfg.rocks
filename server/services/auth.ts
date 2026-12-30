@@ -13,9 +13,10 @@ import { OwnerPool } from "../pools.js";
 import { runnerOn, toDatabaseError } from "@danielfgray/stompbox/db";
 import * as S from "effect/Schema";
 import { AccountRole } from "../../shared/schemas.js";
+import type { PublicDB } from "../visitor.js";
 import type { DB } from "../../generated/db.js";
 
-const visitor = visitorDb<DB>();
+const visitor = visitorDb<PublicDB>();
 
 /**
  * Authentication service.
