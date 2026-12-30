@@ -2,6 +2,7 @@ import { Effect, Context, Layer, Schema } from "effect";
 import { sql } from "kysely";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
 import type { PublicDB } from "../visitor.js";
+import { isPastDue } from "../../shared/dateRanges.js";
 import { Pdf } from "./pdf.js";
 import { BillingLedger } from "./billingLedger.js";
 import { NotFound } from "@danielfgray/stompbox/http";
@@ -204,9 +205,8 @@ export class MyBills extends Context.Service<MyBills>()("dfg-rocks/myBills", {
           .filter((b) => b.status === "issued" || b.status === "paid")
           .reduce((sum, b) => sum + b.total_cents, 0);
 
-        const now = new Date();
         const overdueBills = bills.filter(
-          (b) => b.status === "issued" && b.due_date && new Date(b.due_date) < now,
+          (b) => b.status === "issued" && b.due_date && isPastDue(b.due_date),
         );
         const openBills = bills.filter((b) => b.status === "issued" || b.status === "draft");
         const recentPayments = payments.slice(0, 10);
