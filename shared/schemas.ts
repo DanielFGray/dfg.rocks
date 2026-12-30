@@ -439,7 +439,7 @@ export const PersonSummary = S.Struct({
 
 export type PersonSummary = S.Schema.Type<typeof PersonSummary>;
 
-// The login an account last used: a linked OAuth login, or a password when the account holds
+// The newest linked OAuth login, or a password when the account holds
 // one and no linked login.
 export const SignInProvider = S.Literals(["google", "apple", "password"]);
 

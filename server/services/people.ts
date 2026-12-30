@@ -266,4 +266,3 @@ const FreeMemberColumns = S.Struct({
   last_session_at: S.NullOr(S.Date),
   submissions: S.Unknown,
 });
-
