@@ -188,10 +188,10 @@ export class Pdf extends Context.Service<Pdf>()("dfg-rocks/pdf", {
     }
 
     return {
-      generateBillPdf: Effect.fn("generateBillPdf")((params: Parameters<typeof buildBillDoc>[0]) =>
+      generateBillPdf: Effect.fn("Pdf.generateBillPdf")((params: Parameters<typeof buildBillDoc>[0]) =>
         renderPdf(buildBillDoc(params)),
       ),
-      generateReceiptPdf: Effect.fn("generateReceiptPdf")(
+      generateReceiptPdf: Effect.fn("Pdf.generateReceiptPdf")(
         (params: Parameters<typeof buildReceiptDoc>[0]) => renderPdf(buildReceiptDoc(params)),
       ),
     };

@@ -310,7 +310,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
   make: Effect.gen(function* () {
     const lessonPolicy = yield* LessonPolicy;
     return {
-      createLesson: Effect.fn("createLesson")(function* (values: {
+      createLesson: Effect.fn("Lessons.createLesson")(function* (values: {
         studentId: string;
         scheduledAt: Date;
         durationMinutes: number;
@@ -337,7 +337,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         return created;
       }),
 
-      updateLesson: Effect.fn("updateLesson")(function* (
+      updateLesson: Effect.fn("Lessons.updateLesson")(function* (
         id: string,
         updates: {
           scheduledAt?: Date;
@@ -385,7 +385,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         return yield* Effect.fromOption(row, () => new NotFound({ message: "Lesson not found" }));
       }),
 
-      deleteLesson: Effect.fn("deleteLesson")(function* (id: string) {
+      deleteLesson: Effect.fn("Lessons.deleteLesson")(function* (id: string) {
         // Deleting a lesson deletes its deposit row, so a held deposit would vanish with its money.
         const held = yield* visitor.maybe(IdRow, (k) =>
           k
@@ -422,7 +422,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
        * for. A held deposit is settled by `cancelLesson`; `refundOwed` is a card refund that an
        * earlier cancel committed but Stripe never confirmed.
        */
-      lessonDeposit: Effect.fn("lessonDeposit")(function* (lessonId: string) {
+      lessonDeposit: Effect.fn("Lessons.lessonDeposit")(function* (lessonId: string) {
         const held = yield* visitor.maybe(HeldDepositRow, (k) =>
           k
             .selectFrom("app_public.lesson_deposits")
@@ -443,7 +443,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
        * after this transaction commits, then stores the answer with `recordCardRefund`. Cancelling
        * a lesson again while its card refund is still owed returns that refund to retry.
        */
-      cancelLesson: Effect.fn("cancelLesson")(function* (
+      cancelLesson: Effect.fn("Lessons.cancelLesson")(function* (
         id: string,
         options: { reason: string | null; deposit: StaffDepositOutcome | null },
       ) {
@@ -543,7 +543,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
       }),
 
       /** Stores the Stripe refund that returned a deposit to the card. */
-      recordCardRefund: Effect.fn("recordCardRefund")(function* (
+      recordCardRefund: Effect.fn("Lessons.recordCardRefund")(function* (
         depositId: string,
         stripeRefundId: string,
       ) {
@@ -561,7 +561,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
        * the one visitor transaction: a lesson that cannot be billed (no rate, unknown mileage)
        * stays scheduled.
        */
-      completeLesson: Effect.fn("completeLesson")(function* (id: string) {
+      completeLesson: Effect.fn("Lessons.completeLesson")(function* (id: string) {
         const now = new Date();
         const existing = yield* visitor.maybe(LessonLockRow, (k) =>
           k
@@ -596,7 +596,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         );
       }),
 
-      listLessons: Effect.fn("listLessons")(function* (filters: {
+      listLessons: Effect.fn("Lessons.listLessons")(function* (filters: {
         limit: number;
         offset: number;
         studentId?: string;
@@ -627,7 +627,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         });
       }),
 
-      saveLessonNote: Effect.fn("saveLessonNote")(function* (
+      saveLessonNote: Effect.fn("Lessons.saveLessonNote")(function* (
         lessonId: string,
         values: {
           topicsCovered: string | null;
@@ -664,7 +664,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         );
       }),
 
-      getLessonNote: Effect.fn("getLessonNote")(function* (lessonId: string) {
+      getLessonNote: Effect.fn("Lessons.getLessonNote")(function* (lessonId: string) {
         const row = yield* visitor.maybe(LessonNoteRow, (k) =>
           k
             .selectFrom("app_public.lesson_notes")
@@ -677,7 +677,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         );
       }),
 
-      publishLessonNote: Effect.fn("publishLessonNote")(function* (lessonId: string) {
+      publishLessonNote: Effect.fn("Lessons.publishLessonNote")(function* (lessonId: string) {
         const row = yield* visitor.maybe(LessonNoteRow, (k) =>
           k
             .updateTable("app_public.lesson_notes")
@@ -691,7 +691,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         );
       }),
 
-      myLessons: Effect.fn("myLessons")(function* (
+      myLessons: Effect.fn("Lessons.myLessons")(function* (
         values: {
           limit: number;
           offset: number;
@@ -724,14 +724,14 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         });
       }),
 
-      myLessonById: Effect.fn("myLessonById")(function* (lessonId: string) {
+      myLessonById: Effect.fn("Lessons.myLessonById")(function* (lessonId: string) {
         const row = yield* visitor.maybe(MyLessonRow, (k) =>
           k.selectFrom("app_public.lessons").select(myLessonColumns).where("id", "=", lessonId),
         );
         return yield* Effect.fromOption(row, () => new NotFound({ message: "Lesson not found" }));
       }),
 
-      myLessonNotes: Effect.fn("myLessonNotes")(function* (lessonId: string) {
+      myLessonNotes: Effect.fn("Lessons.myLessonNotes")(function* (lessonId: string) {
         const row = yield* visitor.maybe(LessonNoteRow, (k) =>
           k
             .selectFrom("app_public.lesson_notes")
@@ -744,7 +744,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         );
       }),
 
-      myLessonNotesList: Effect.fn("myLessonNotesList")(function* (
+      myLessonNotesList: Effect.fn("Lessons.myLessonNotesList")(function* (
         values: {
           limit: number;
           offset: number;
@@ -766,7 +766,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         });
       }),
 
-      myLessonCancellationPolicy: Effect.fn("myLessonCancellationPolicy")(function* (values: {
+      myLessonCancellationPolicy: Effect.fn("Lessons.myLessonCancellationPolicy")(function* (values: {
         studentId: string;
         lessonId: string;
       }) {
@@ -822,7 +822,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         });
       }),
 
-      cancelMyLesson: Effect.fn("cancelMyLesson")(function* (values: {
+      cancelMyLesson: Effect.fn("Lessons.cancelMyLesson")(function* (values: {
         studentId: string;
         lessonId: string;
         reason: string | null;
@@ -912,7 +912,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
         );
       }),
 
-      rescheduleMyLesson: Effect.fn("rescheduleMyLesson")(function* (values: {
+      rescheduleMyLesson: Effect.fn("Lessons.rescheduleMyLesson")(function* (values: {
         studentId: string;
         lessonId: string;
         scheduledAt: Date;
@@ -1030,7 +1030,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
       }),
 
       /** The places the student can book, each with what every bookable length costs there. */
-      bookingOptions: Effect.fn("bookingOptions")(function* (studentId: string) {
+      bookingOptions: Effect.fn("Lessons.bookingOptions")(function* (studentId: string) {
         return yield* visitor.all(BookingOptionRow, (k) => bookingOptionsQuery(k, studentId));
       }),
 
@@ -1041,7 +1041,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
        * lesson. Any other rate books the lesson at once. The slot check locks booking for the
        * transaction, so a concurrent booking of an overlapping slot waits and then sees this one.
        */
-      bookLesson: Effect.fn("bookLesson")(function* (values: {
+      bookLesson: Effect.fn("Lessons.bookLesson")(function* (values: {
         userId: string;
         scheduledAt: Date;
         durationMinutes: number;
@@ -1111,7 +1111,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
       }),
 
       /** The live holds the caller booked, newest first, for the booking page to offer. */
-      myHolds: Effect.fn("myHolds")(function* () {
+      myHolds: Effect.fn("Lessons.myHolds")(function* () {
         return yield* visitor.all(MyHoldRow, (k) =>
           k
             .selectFrom("app_public.booking_holds")
@@ -1124,7 +1124,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
       }),
 
       /** The Checkout Session of a hold the caller booked; NotFound when there is none. */
-      myHoldSession: Effect.fn("myHoldSession")(function* (holdId: string) {
+      myHoldSession: Effect.fn("Lessons.myHoldSession")(function* (holdId: string) {
         const hold = yield* visitor.maybe(HoldSessionRow, (k) =>
           k
             .selectFrom("app_public.booking_holds")
@@ -1141,7 +1141,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
       }),
 
       /** Records the Checkout Session Stripe created for a hold. */
-      attachCheckout: Effect.fn("attachCheckout")(function* (values: {
+      attachCheckout: Effect.fn("Lessons.attachCheckout")(function* (values: {
         holdId: string;
         sessionId: string;
         url: string;
@@ -1161,7 +1161,7 @@ export class Lessons extends Context.Service<Lessons>()("dfg-rocks/lessons", {
        * Removes a hold the caller booked, so its slot frees at once: one whose Checkout Session
        * could not be created, or one the payer released after expiring its session.
        */
-      releaseHold: Effect.fn("releaseHold")(function* (holdId: string) {
+      releaseHold: Effect.fn("Lessons.releaseHold")(function* (holdId: string) {
         yield* visitor.exec((k) =>
           k.deleteFrom("app_public.booking_holds").where("id", "=", holdId),
         );

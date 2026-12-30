@@ -27,7 +27,7 @@ export class Testimonials extends Context.Service<Testimonials>()("dfg-rocks/tes
     const owner = runnerOn<DB, never>(Effect.succeed(yield* OwnerPool));
     const testimonialReminder = yield* TestimonialReminder;
     return {
-      testimonial: Effect.fn("testimonial")(function* (userId: string) {
+      testimonial: Effect.fn("Testimonials.testimonial")(function* (userId: string) {
         const row = yield* visitor.maybe(TestimonialRowColumns, (k) =>
           k
             .selectFrom("app_public.testimonials as t")
@@ -48,7 +48,7 @@ export class Testimonials extends Context.Service<Testimonials>()("dfg-rocks/tes
         );
         return Option.getOrNull(row);
       }),
-      upsertTestimonial: Effect.fn("upsertTestimonial")(function* (userId: string, body: string) {
+      upsertTestimonial: Effect.fn("Testimonials.upsertTestimonial")(function* (userId: string, body: string) {
         yield* visitor.exec((k) =>
           k
             .insertInto("app_public.testimonials")
@@ -83,7 +83,7 @@ export class Testimonials extends Context.Service<Testimonials>()("dfg-rocks/tes
           onSome: Effect.succeed,
         });
       }),
-      deleteTestimonial: Effect.fn("deleteTestimonial")(function* (userId: string) {
+      deleteTestimonial: Effect.fn("Testimonials.deleteTestimonial")(function* (userId: string) {
         const row = yield* visitor.maybe(TestimonialIdColumns, (k) =>
           k
             .deleteFrom("app_public.testimonials")
@@ -96,7 +96,7 @@ export class Testimonials extends Context.Service<Testimonials>()("dfg-rocks/tes
         );
         yield* testimonialReminder.scheduleNextReminder(userId);
       }),
-      listTestimonials: Effect.fn("listTestimonials")(function* () {
+      listTestimonials: Effect.fn("Testimonials.listTestimonials")(function* () {
         return yield* visitor.all(TestimonialRowColumns, (k) =>
           k
             .selectFrom("app_public.testimonials as t")
@@ -117,7 +117,7 @@ export class Testimonials extends Context.Service<Testimonials>()("dfg-rocks/tes
             .orderBy("t.updated_at", "desc"),
         );
       }),
-      updateTestimonialApproval: Effect.fn("updateTestimonialApproval")(function* (
+      updateTestimonialApproval: Effect.fn("Testimonials.updateTestimonialApproval")(function* (
         testimonialId: string,
         isApproved: boolean,
       ) {
@@ -144,7 +144,7 @@ export class Testimonials extends Context.Service<Testimonials>()("dfg-rocks/tes
           () => new NotFound({ message: "Testimonial not found" }),
         );
       }),
-      homePageData: Effect.fn("homePageData")(function* () {
+      homePageData: Effect.fn("Testimonials.homePageData")(function* () {
         const rows = yield* owner.all(TestimonialRowColumns, (k) =>
           k
             .selectFrom("app_public.testimonials as t")

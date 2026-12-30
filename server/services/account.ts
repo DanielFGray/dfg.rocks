@@ -17,7 +17,7 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
     const owner = runnerOn<DB, never>(Effect.succeed(yield* OwnerPool));
     const sessions = yield* Sessions;
     return {
-      requestDeleteAccount: Effect.fn("requestDeleteAccount")(function* () {
+      requestDeleteAccount: Effect.fn("Account.requestDeleteAccount")(function* () {
         yield* visitor.exec(
           (k) =>
             k.selectNoFrom((eb) =>
@@ -28,7 +28,7 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
         );
       }),
 
-      confirmDeleteAccount: Effect.fn("confirmDeleteAccount")(function* (token: string) {
+      confirmDeleteAccount: Effect.fn("Account.confirmDeleteAccount")(function* (token: string) {
         const result = yield* visitor.maybe(
           S.Struct({ confirm_account_deletion: S.Boolean }),
           (k) =>
@@ -41,7 +41,7 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
         return Option.exists(result, (row) => row.confirm_account_deletion);
       }),
 
-      myEmails: Effect.fn("myEmails")(function* () {
+      myEmails: Effect.fn("Account.myEmails")(function* () {
         return yield* visitor.all(
           UserEmailColumns,
           (k) =>
@@ -55,7 +55,7 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
         );
       }),
 
-      addMyEmail: Effect.fn("addMyEmail")(function* (email: string) {
+      addMyEmail: Effect.fn("Account.addMyEmail")(function* (email: string) {
         return yield* visitor.one(
           UserEmailColumns,
           (k) =>
@@ -66,7 +66,7 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
         );
       }),
 
-      deleteMyEmail: Effect.fn("deleteMyEmail")(function* (emailId: string) {
+      deleteMyEmail: Effect.fn("Account.deleteMyEmail")(function* (emailId: string) {
         const email = yield* visitor.maybe(
           S.Struct({ id: S.String, is_primary: S.Boolean }),
           (k) =>
@@ -84,7 +84,7 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
         yield* visitor.exec((k) => k.deleteFrom("app_public.user_emails").where("id", "=", emailId));
       }),
 
-      makePrimaryEmail: Effect.fn("makePrimaryEmail")(function* (emailId: string) {
+      makePrimaryEmail: Effect.fn("Account.makePrimaryEmail")(function* (emailId: string) {
         const email = yield* visitor.maybe(
           S.Struct({ id: S.String }),
           (k) =>
@@ -117,7 +117,7 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
         return updated.value;
       }),
 
-      resendEmailVerification: Effect.fn("resendEmailVerification")(function* (emailId: string) {
+      resendEmailVerification: Effect.fn("Account.resendEmailVerification")(function* (emailId: string) {
         const email = yield* visitor.maybe(
           S.Struct({ id: S.String, is_verified: S.Boolean }),
           (k) =>
@@ -141,7 +141,7 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
         );
       }),
 
-      switchActiveStudent: Effect.fnUntraced(function* (
+      switchActiveStudent: Effect.fn("Account.switchActiveStudent")(function* (
         sessionId: string,
         userId: string,
         studentId: string,
@@ -174,7 +174,7 @@ export class Account extends Context.Service<Account>()("dfg-rocks/account", {
         yield* sessions.updateActiveStudent(sessionId, studentId);
       }),
 
-      verifyEmail: Effect.fn("verifyEmail")(function* (token: string) {
+      verifyEmail: Effect.fn("Account.verifyEmail")(function* (token: string) {
         const secret = yield* owner.maybe(
           S.Struct({ user_email_id: S.String }),
           (k) =>

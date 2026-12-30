@@ -66,7 +66,7 @@ export class LessonPolicy extends Context.Service<LessonPolicy>()("dfg-rocks/les
     // The pool is bound here, so the service's methods stay free of
     // OwnerPool in their context: handlers call them where no pool is provided.
     const owner = runnerOn<DB, never>(Effect.succeed(yield* OwnerPool));
-    const getSettings = Effect.fn("getCancellationPolicySettings")(function* () {
+    const getSettings = Effect.fn("LessonPolicy.getSettings")(function* () {
       const rows = yield* owner.all(AdminSettingColumns, (k) =>
         k
           .selectFrom("app_private.admin_settings")
@@ -89,7 +89,7 @@ export class LessonPolicy extends Context.Service<LessonPolicy>()("dfg-rocks/les
     return {
       getSettings,
 
-      saveSettings: Effect.fn("saveCancellationPolicySettings")(function* (
+      saveSettings: Effect.fn("LessonPolicy.saveSettings")(function* (
         settings: CancellationPolicySettings,
       ) {
         yield* owner.exec((k) =>
@@ -112,7 +112,7 @@ export class LessonPolicy extends Context.Service<LessonPolicy>()("dfg-rocks/les
         return settings;
       }),
 
-      evaluate: Effect.fn("evaluateLessonCancellationPolicy")(function* (
+      evaluate: Effect.fn("LessonPolicy.evaluate")(function* (
         input: Omit<CancellationPolicyInput, "settings" | "now"> & {
           settings?: CancellationPolicySettings;
           now?: Date;

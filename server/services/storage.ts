@@ -141,14 +141,18 @@ export class Storage extends Context.Service<Storage, StorageServiceShape>()("df
 
     return {
       ...makeLocations(Option.isSome(s3Settings) ? "s3" : "local"),
-      exists: (location) =>
+      exists: Effect.fn("Storage.exists")((location: StorageLocation) =>
         storeFor(location).pipe(Effect.flatMap((store) => store.exists(location.storageKey))),
-      put: (location, bytes) =>
+      ),
+      put: Effect.fn("Storage.put")((location: StorageLocation, bytes: Uint8Array) =>
         storeFor(location).pipe(Effect.flatMap((store) => store.put(location.storageKey, bytes))),
-      delete: (location) =>
+      ),
+      delete: Effect.fn("Storage.delete")((location: StorageLocation) =>
         storeFor(location).pipe(Effect.flatMap((store) => store.delete(location.storageKey))),
-      open: (location) =>
+      ),
+      open: Effect.fn("Storage.open")((location: StorageLocation) =>
         storeFor(location).pipe(Effect.flatMap((store) => store.open(location.storageKey))),
+      ),
     } satisfies StorageServiceShape;
   }),
 }) {

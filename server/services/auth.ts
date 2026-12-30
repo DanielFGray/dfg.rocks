@@ -31,7 +31,7 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
     const users = yield* Users;
     const sessions = yield* Sessions;
 
-    const me = Effect.fn("me")(function* (
+    const me = Effect.fn("Auth.me")(function* (
       sessionId: string,
       userId: string,
       knownActiveStudentId?: string | null,
@@ -162,7 +162,7 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
     });
 
     return {
-      login: Effect.fnUntraced(function* ({ id, password }: { id: string; password: string }) {
+      login: Effect.fn("Auth.login")(function* ({ id, password }: { id: string; password: string }) {
         const session = yield* owner.maybe(
           LoginRow,
           (k) =>
@@ -193,7 +193,7 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
         return { user: session.value, ...createdSession };
       }),
 
-      logout: Effect.fnUntraced(function* (cookieId?: string) {
+      logout: Effect.fn("Auth.logout")(function* (cookieId?: string) {
         if (!cookieId) {
           return;
         }
@@ -201,7 +201,7 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
         yield* sessions.deleteSession(cookieId);
       }),
 
-      forgotPassword: Effect.fnUntraced(function* ({ email }: { email: string }) {
+      forgotPassword: Effect.fn("Auth.forgotPassword")(function* ({ email }: { email: string }) {
         yield* owner.exec(
           (k) =>
             k.selectNoFrom((eb) =>
@@ -210,7 +210,7 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
         );
       }),
 
-      resetPassword: Effect.fnUntraced(function* ({
+      resetPassword: Effect.fn("Auth.resetPassword")(function* ({
         token,
         password,
       }: {
@@ -255,7 +255,7 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
 
         return { token: freshSession.token, expiresAt: freshSession.expiresAt };
       }),
-      generateMagicLink: Effect.fn("generateMagicLink")(function* (email: string) {
+      generateMagicLink: Effect.fn("Auth.generateMagicLink")(function* (email: string) {
         yield* owner.exec(
           (k) =>
             k.selectNoFrom((eb) =>
@@ -266,7 +266,7 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
         );
       }),
 
-      consumeMagicLink: Effect.fn("consumeMagicLink")(function* (token: string) {
+      consumeMagicLink: Effect.fn("Auth.consumeMagicLink")(function* (token: string) {
         return yield* inOwnerTransaction(
           Effect.gen(function* () {
             const user = yield* Effect.fromOption(
@@ -288,7 +288,7 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
 
       me,
 
-      resendVerification: Effect.fn("resendVerification")(function* (userId: string) {
+      resendVerification: Effect.fn("Auth.resendVerification")(function* (userId: string) {
         const email = yield* visitor.maybe(
           UserEmailIdRow,
           (k) =>

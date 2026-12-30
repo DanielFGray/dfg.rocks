@@ -56,7 +56,7 @@ export class TestimonialReminder extends Context.Service<TestimonialReminder>()(
         );
       });
 
-      const getIntervalDays = Effect.fnUntraced(function* () {
+      const getIntervalDays = Effect.fn("TestimonialReminder.getIntervalDays")(function* () {
         const row = yield* owner.maybe(
           SettingValue,
           (k) =>
@@ -69,7 +69,7 @@ export class TestimonialReminder extends Context.Service<TestimonialReminder>()(
         return normalizeIntervalDays(Option.getOrUndefined(row)?.value);
       });
 
-      const setIntervalDays = Effect.fnUntraced(function* (intervalDays: number) {
+      const setIntervalDays = Effect.fn("TestimonialReminder.setIntervalDays")(function* (intervalDays: number) {
         yield* owner.exec((k) =>
           k
             .insertInto("app_private.admin_settings")
@@ -85,7 +85,7 @@ export class TestimonialReminder extends Context.Service<TestimonialReminder>()(
         );
       });
 
-      const getPromptEnabled = Effect.fnUntraced(function* (userId: string) {
+      const getPromptEnabled = Effect.fn("TestimonialReminder.getPromptEnabled")(function* (userId: string) {
         const row = yield* owner.maybe(
           PromptEnabled,
           (k) =>
@@ -98,7 +98,7 @@ export class TestimonialReminder extends Context.Service<TestimonialReminder>()(
         return Option.getOrUndefined(row)?.testimonial_prompt_enabled ?? false;
       });
 
-      const clearReminderState = Effect.fnUntraced(function* (userId: string) {
+      const clearReminderState = Effect.fn("TestimonialReminder.clearReminderState")(function* (userId: string) {
         yield* upsertUserReminderState(userId, {
           testimonial_prompt_enabled: false,
           testimonial_next_prompt_at: null,
@@ -106,7 +106,7 @@ export class TestimonialReminder extends Context.Service<TestimonialReminder>()(
         });
       });
 
-      const scheduleNextReminder = Effect.fnUntraced(function* (userId: string) {
+      const scheduleNextReminder = Effect.fn("TestimonialReminder.scheduleNextReminder")(function* (userId: string) {
         const intervalDays = yield* getIntervalDays();
         const nextPromptAt = new Date(Date.now() + intervalDays * 24 * 60 * 60 * 1000);
 
@@ -117,7 +117,7 @@ export class TestimonialReminder extends Context.Service<TestimonialReminder>()(
         });
       });
 
-      const rescheduleAll = Effect.fnUntraced(function* (intervalDays: number) {
+      const rescheduleAll = Effect.fn("TestimonialReminder.rescheduleAll")(function* (intervalDays: number) {
         yield* owner.exec((k) =>
           k
             .insertInto("app_private.user_secrets")

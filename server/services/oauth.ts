@@ -34,7 +34,7 @@ export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
     const owner = runnerOn<DB, never>(Effect.succeed(yield* OwnerPool));
     const google = yield* GoogleIdentity;
     return {
-      createAuthorizationRequest: Effect.fnUntraced(function* (
+      createAuthorizationRequest: Effect.fn("OAuth.createAuthorizationRequest")(function* (
         provider: OAuthProvider,
         rootUrl: string,
         redirect?: string,
@@ -67,7 +67,7 @@ export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
         };
       }),
 
-      getOAuthCookieOptions: Effect.fnUntraced(function* (
+      getOAuthCookieOptions: Effect.fn("OAuth.getOAuthCookieOptions")(function* (
         provider: OAuthProvider,
         rootUrl: string,
       ) {
@@ -87,10 +87,15 @@ export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
       }),
 
       /** Who the callback's code belongs to, with the provider's tokens. */
-      signInWithGoogle: (rootUrl: string, code: string, codeVerifier: string) =>
-        google.signIn(rootUrl, code, codeVerifier),
+      signInWithGoogle: Effect.fn("OAuth.signInWithGoogle")(function* (
+        rootUrl: string,
+        code: string,
+        codeVerifier: string,
+      ) {
+        return yield* google.signIn(rootUrl, code, codeVerifier);
+      }),
 
-      exchangeAppleCode: Effect.fnUntraced(function* (rootUrl: string, code: string) {
+      exchangeAppleCode: Effect.fn("OAuth.exchangeAppleCode")(function* (rootUrl: string, code: string) {
         const client = yield* getAppleClientEffect(rootUrl);
         return yield* Effect.tryPromise({
           try: () => client.validateAuthorizationCode(code),
@@ -98,7 +103,7 @@ export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
         });
       }),
 
-      verifyAppleIdToken: Effect.fnUntraced(function* (idToken: string) {
+      verifyAppleIdToken: Effect.fn("OAuth.verifyAppleIdToken")(function* (idToken: string) {
         const appleConfig = yield* appleConfigEffect;
         return yield* Effect.tryPromise({
           try: () =>
@@ -110,7 +115,7 @@ export class OAuth extends Context.Service<OAuth>()("dfg-rocks/oauth", {
         });
       }),
 
-      linkOrRegisterOAuthUser: Effect.fn("linkOrRegisterOAuthUser")(function* (values: {
+      linkOrRegisterOAuthUser: Effect.fn("OAuth.linkOrRegisterOAuthUser")(function* (values: {
         service: "google" | "apple";
         identifier: string;
         profile: unknown;

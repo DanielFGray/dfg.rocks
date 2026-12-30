@@ -39,7 +39,7 @@ export class Contact extends Context.Service<Contact>()("dfg-rocks/contact", {
        * spam reason, no email is queued, and the caller sees success like any other visitor. Either
        * flag alone is not enough: Apple Private Relay sets one of them for real iPhone users.
        */
-      submitContact: Effect.fn("submitContact")(function* (
+      submitContact: Effect.fn("Contact.submitContact")(function* (
         values: typeof ContactPayload.Type,
         ip: Option.Option<string>,
       ) {

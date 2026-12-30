@@ -24,7 +24,7 @@ const visitor = visitorDb<DB>();
 /** Courses, their modules and enrollments. */
 export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
   make: Effect.sync(() => ({
-    courses: Effect.fn("courses")(function* (studentId?: string) {
+    courses: Effect.fn("Courses.courses")(function* (studentId?: string) {
       return yield* visitor.all(CourseColumns, (k) => {
         let q = k
           .selectFrom("app_public.courses")
@@ -35,7 +35,7 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
         return q;
       });
     }),
-    courseById: Effect.fn("courseById")(function* (courseId: string) {
+    courseById: Effect.fn("Courses.courseById")(function* (courseId: string) {
       const row = yield* visitor.maybe(CourseDetailColumns, (k) =>
         k
           .with("course_data", (qb) =>
@@ -112,7 +112,7 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
      * Whether the course exists, whatever the caller may read. A caller asks after a course it cannot
      * read, to tell a locked course from a missing one. Runs in the caller's visitor transaction.
      */
-    courseExists: Effect.fn("courseExists")(function* (courseId: string) {
+    courseExists: Effect.fn("Courses.courseExists")(function* (courseId: string) {
       const row = yield* visitor.maybe(
         S.Struct({ exists: S.Boolean }),
         (k) =>
@@ -121,7 +121,7 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
       return Option.exists(row, (r) => r.exists === true);
     }),
 
-    listCourses: Effect.fn("listCourses")(function* () {
+    listCourses: Effect.fn("Courses.listCourses")(function* () {
       return yield* visitor.all(
         CourseColumns,
         (k) =>
@@ -130,7 +130,7 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
             .select(["id", "title", "description", "instrument", "visibility"]),
       );
     }),
-    listCourseStudents: Effect.fn("listCourseStudents")(function* (courseId: string) {
+    listCourseStudents: Effect.fn("Courses.listCourseStudents")(function* (courseId: string) {
       return yield* visitor.all(CourseStudentColumns, (k) =>
         k
           .selectFrom("app_public.enrollments as e")
@@ -147,7 +147,7 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
           ),
       );
     }),
-    createCourse: Effect.fn("createCourse")(function* (values: {
+    createCourse: Effect.fn("Courses.createCourse")(function* (values: {
       title: string;
       description: string;
       instrument: string;
@@ -162,7 +162,7 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
             .returning(["id", "title", "description", "instrument", "visibility"]),
       );
     }),
-    updateCourse: Effect.fn("updateCourse")(function* (
+    updateCourse: Effect.fn("Courses.updateCourse")(function* (
       id: string,
       updates: Partial<{
         title: string;
@@ -182,10 +182,10 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
       );
       return Option.getOrUndefined(row);
     }),
-    deleteCourse: Effect.fn("deleteCourse")(function* (id: string) {
+    deleteCourse: Effect.fn("Courses.deleteCourse")(function* (id: string) {
       yield* visitor.exec((k) => k.deleteFrom("app_public.courses").where("id", "=", id));
     }),
-    getModule: Effect.fn("getModule")(function* (id: string) {
+    getModule: Effect.fn("Courses.getModule")(function* (id: string) {
       const row = yield* visitor.maybe(
         ModuleColumns,
         (k) =>
@@ -197,7 +197,7 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
       const found = yield* Effect.fromOption(row, () => new NotFound({ message: "Module not found" }));
       return yield* S.decodeUnknownEffect(Module)(found).pipe(Effect.orDie);
     }),
-    createModule: Effect.fn("createModule")(function* (
+    createModule: Effect.fn("Courses.createModule")(function* (
       courseId: string,
       values: {
         title: string;
@@ -218,7 +218,7 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
       );
       return yield* S.decodeUnknownEffect(Module)(row).pipe(Effect.orDie);
     }),
-    updateModule: Effect.fn("updateModule")(function* (
+    updateModule: Effect.fn("Courses.updateModule")(function* (
       id: string,
       updates: {
         title?: string;
@@ -278,10 +278,10 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
       }
       return mod;
     }),
-    deleteModule: Effect.fn("deleteModule")(function* (id: string) {
+    deleteModule: Effect.fn("Courses.deleteModule")(function* (id: string) {
       yield* visitor.exec((k) => k.deleteFrom("app_public.modules").where("id", "=", id));
     }),
-    enrollStudent: Effect.fn("enrollStudent")(function* (studentId: string, courseId: string) {
+    enrollStudent: Effect.fn("Courses.enrollStudent")(function* (studentId: string, courseId: string) {
       yield* visitor.exec((k) =>
         k
           .insertInto("app_public.enrollments")
@@ -292,7 +292,7 @@ export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
           .onConflict((oc) => oc.doNothing()),
       );
     }),
-    unenrollStudent: Effect.fn("unenrollStudent")(function* (studentId: string, courseId: string) {
+    unenrollStudent: Effect.fn("Courses.unenrollStudent")(function* (studentId: string, courseId: string) {
       yield* visitor.exec((k) =>
         k
           .deleteFrom("app_public.enrollments")
