@@ -27,14 +27,14 @@ export const RealtimeApiGroupLive = HttpApiBuilder.group(Contract, "realtime", (
       // for every query (the empty key) again. Each connection gets one, after it has subscribed:
       // the response headers can reach the client before that.
       const sseStream = Stream.unwrap(
-        Effect.map(subscribe, (subscription) =>
-          Stream.fromSubscription(subscription).pipe(
-            Stream.filter((msg) => listenerIds.includes(msg.userId)),
-            Stream.map(({ event, subject, queryKeys }) => encode({ event, subject, queryKeys })),
+        Effect.map(subscribe(listenerIds), (changes) =>
+          changes.pipe(
+            Stream.map((queryKeys) => encode({ queryKeys })),
             Stream.prepend([encode({ event: "subscribed", queryKeys: [[]] })]),
           ),
         ),
-      ).pipe(Stream.merge(heartbeat));
+        // The changes end when the server stops; the response ends with them.
+      ).pipe(Stream.merge(heartbeat, { haltStrategy: "left" }));
 
       return HttpServerResponse.fromWeb(
         new Response(sseStream.pipe(Stream.toReadableStream()), {

@@ -19,6 +19,12 @@ Signed-in pages refetch their data when a row they show changes. The database re
 - A new process starts its watermark at the current xmin. Events from before it started were delivered by whichever process listened then.
 - Rows older than 24 hours are deleted every hour.
 
+## Sending
+
+A stream holds no queue of messages. It holds the set of topics that changed since its last message, so a slow client costs at most one entry for each topic, and its next message names each query key once. No change is lost. A burst of notifications during a read of the outbox causes one more read, and rows in one read with the same topic and subject cause one recipient lookup.
+
+The metrics beside the service (`server/services/realtime.ts`) show this at work. The pending gauge is the queue depth. There is no counter of dropped changes, because none is dropped: the coalesced counter counts the merged ones.
+
 ## Connecting
 
 The hub keeps no history: a change published before a stream subscribes is never sent on it. This covers the first connection (the page's data is fetched before the stream opens) and every re-connect. So each stream sends one first message, after it has subscribed, with the query key `[]`, which matches every query. The client refetches all it shows, except queries with `staleTime: "static"`, which an invalidation does not rerun: a score drawing, which depends only on its file and track, and this browser's push state, which no row change alters and whose load saves the subscription. The cost is one extra fetch of each other query on screen per connection. The response headers, and so the client's `open` event, can arrive before the server has subscribed, which is why the client does not refetch on `open`.

@@ -1,6 +1,7 @@
 import { Context, Effect, Layer } from "effect";
 import { applicationLayer } from "./runtime.js";
 import { InProcessApi } from "./inProcessApi.js";
+import { Realtime } from "./services/realtime.js";
 import { Worker } from "../worker/worker.js";
 
 /**
@@ -16,7 +17,12 @@ export class App extends Context.Service<App>()("dfg-rocks/app", {
         Layer.provideMerge(applicationLayer),
       ),
     );
-    return { api: Context.get(services, InProcessApi).handler, services };
+    return {
+      api: Context.get(services, InProcessApi).handler,
+      services,
+      /** Ends the responses that otherwise stay open, so the HTTP server can drain. */
+      endStreams: Context.get(services, Realtime).close,
+    };
   }),
 }) {
   static readonly layer = Layer.effect(this, this.make);

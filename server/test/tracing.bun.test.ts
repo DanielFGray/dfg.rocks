@@ -95,6 +95,7 @@ test("serveSite exports correlated page spans once, redacts credentials and logs
     let apiResponse = HttpServerResponse.text("api");
     const site = Layer.succeed(Site, {
       api: Effect.sync(() => apiResponse),
+      endStreams: Effect.void,
       pages: startPage(async (_request, { context }) => {
         await Effect.runPromiseWith(context.services)(
           Effect.log("page callback").pipe(Effect.withSpan("Page.callback")),
