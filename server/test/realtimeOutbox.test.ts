@@ -132,7 +132,14 @@ it.layer(services, { excludeTestServices: true })("the outbox reader", (test) =>
         const next = yield* slow.pipe(Stream.runHead, Effect.timeout("10 seconds"));
 
         expect(Option.map(merged, (keys) => keys.map(([name]) => name).sort())).toEqual(
-          Option.some(["admin-lessons", "available-slots", "dashboard", "messages", "my-lessons"]),
+          Option.some([
+            "admin-lessons",
+            "auth",
+            "available-slots",
+            "dashboard",
+            "messages",
+            "my-lessons",
+          ]),
         );
         expect(next).toEqual(Option.some([["practice-logs"]]));
         // witness never read rt:practice_logs, so one topic remains pending until witness closes.
