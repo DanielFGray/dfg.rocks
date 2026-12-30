@@ -189,6 +189,18 @@ finish() {
 # staged copy and production read the same OpenBao path (secret/data/dfg-rocks), so after stage 12
 # the staged copy runs on live keys too (server-ansible task ts-7e43c4). Delete this script once
 # go-live is done.
+#
+#   bash scripts/stripe-go-live.sh        every stage: the test stages, then the live ones
+#   bash scripts/stripe-go-live.sh live   the live stages only (11 to 13)
+#
+# The test stages write test values over the stored Stripe secrets, so once a live value is stored,
+# run only the live stages.
+
+PHASE="${1:-}"
+if [[ -n "$PHASE" && "$PHASE" != live ]]; then
+  echo "usage: bash scripts/stripe-go-live.sh [live]" >&2
+  exit 2
+fi
 
 cd "$(git rev-parse --show-toplevel)"
 
@@ -237,7 +249,68 @@ run_sync() {
   fi
 }
 
+# stripe_api PATH [curl args...] makes one live Stripe call and prints the answer. The key reaches
+# curl on stdin, so it never shows in a process list.
+stripe_api() {
+  local path="$1" body
+  shift
+  body=$(printf 'Authorization: Bearer %s\n' "$LIVE_SECRET_KEY" |
+    curl -sS -H @- -H "Stripe-Version: $STRIPE_API_VERSION" "$@" "https://api.stripe.com/v1/$path")
+  if ! jq -e 'type == "object" and (has("error") | not)' <<<"$body" >/dev/null 2>&1; then
+    warn "Stripe call $path failed: $(jq -r '.error.code // .error.type' <<<"$body" 2>/dev/null)" >&2
+    return 1
+  fi
+  printf '%s' "$body"
+}
+
+# live_webhook sets LIVE_WEBHOOK_SECRET for the one live endpoint at WEBHOOK_URL. It creates that
+# endpoint at the server's API version, which the Dashboard offers only for the latest version
+# (docs.stripe.com/webhooks/versioning). It never adds a second endpoint: Stripe returns a signing
+# secret through the API only on creation, so for an existing one the human copies it.
+WEBHOOK_URL="https://dfg.rocks/api/stripe/webhook"
+live_webhook() {
+  local event events form=() list found id answer
+  IFS=, read -ra events <<<"$WEBHOOK_EVENTS"
+  for event in "${events[@]}"; do form+=(--data-urlencode "enabled_events[]=$event"); done
+  list=$(stripe_api "webhook_endpoints?limit=100")
+  if ! jq -e '.has_more == false' <<<"$list" >/dev/null; then
+    warn "The account has more than 100 webhook endpoints; stop and tell the coordinator."
+    exit 1
+  fi
+  found=$(jq -c --arg url "$WEBHOOK_URL" '[.data[] | select(.url == $url)]' <<<"$list")
+  if [[ "$(jq length <<<"$found")" == 0 ]]; then
+    answer=$(stripe_api webhook_endpoints --data-urlencode "url=$WEBHOOK_URL" \
+      --data-urlencode "api_version=$STRIPE_API_VERSION" "${form[@]}")
+    LIVE_WEBHOOK_SECRET=$(jq -r '.secret // empty' <<<"$answer")
+    printf '  %s✓ created%s the live webhook endpoint at %s\n' "$GREEN" "$RESET" "$STRIPE_API_VERSION"
+    return
+  fi
+  if ! jq -e --arg v "$STRIPE_API_VERSION" 'length == 1 and .[0].api_version == $v' <<<"$found" >/dev/null; then
+    warn "Live webhook endpoints for $WEBHOOK_URL already exist and cannot be reused:"
+    jq -r '.[] | "    \(.id)  API version \(.api_version // "account default")"' <<<"$found"
+    warn "Exactly one is needed, at $STRIPE_API_VERSION, and a version cannot be edited. Delete"
+    warn "them in the Dashboard (Webhooks), then run the live stages again."
+    exit 1
+  fi
+  id=$(jq -r '.[0].id' <<<"$found")
+  say "The endpoint $id already exists at $STRIPE_API_VERSION; setting its event list."
+  stripe_api "webhook_endpoints/$id" --data-urlencode "disabled=false" "${form[@]}" >/dev/null
+  open_url "https://dashboard.stripe.com/webhooks"
+  step "Open the endpoint $id, click Reveal on its signing secret and copy it."
+  ask_secret LIVE_WEBHOOK_SECRET "Paste the live signing secret (hidden):"
+}
+
 banner "Stripe go-live for dfg.rocks"
+
+if [[ "$PHASE" == live ]]; then
+  _STAGE_INDEX=10
+else
+warn "The test stages write test values over the Stripe secrets in OpenBao, which production"
+warn "also reads."
+if ! confirm "Run the test stages? Answer n if a live value was ever stored"; then
+  say "To run only the live stages: bash scripts/stripe-go-live.sh live"
+  exit 1
+fi
 
 stage "Tools: ops login and the Stripe CLI"
 say "OpenBao takes secrets only with a fresh ops login, and the staged test purchases"
@@ -373,6 +446,17 @@ if ! confirm "Did every check pass?"; then
   exit 1
 fi
 
+fi
+
+# Until both live values are stored, every way out (a failure, Ctrl-C, a refusal) says how to resume.
+live_incomplete() {
+  printf '\n'
+  warn "Live setup is not complete: do not run ops promote. To finish it, run:"
+  warn "  bash scripts/stripe-go-live.sh live"
+  for s in ${SKIPPED[@]+"${SKIPPED[@]}"}; do note "  - $s"; done
+}
+trap live_incomplete EXIT
+
 stage "Live mode: activate, then Tax, Portal and Cash App Pay"
 open_url "https://dashboard.stripe.com/"
 step "Leave test mode. Follow the banner to activate payments: business details and bank account."
@@ -386,46 +470,32 @@ step "Repeat the Cash App Pay setting from stage 9 in live mode (live mode toggl
 pause "Press Enter when the live portal, Tax and Cash App Pay are set up"
 
 stage "Live mode: webhook and keys into OpenBao"
-say "The destination carries its own API version, the one the server decodes. The account"
-say "default stays as it is."
-open_url "https://dashboard.stripe.com/webhooks"
-step "Click 'Create an event destination', then choose 'Your account'."
-step "Payload format: Snapshot — the webhook decodes full event objects, not thin events."
-step "API version: $STRIPE_API_VERSION. If the list does not offer it, do not pick another:"
-step "press Ctrl-C and tell the coordinator."
-step "Event types: ${WEBHOOK_EVENTS//,/, }"
-step "Continue, choose 'Webhook endpoint' as the destination type, Continue again, then set"
-step "Endpoint URL: https://dfg.rocks/api/stripe/webhook (a description is optional)."
-step "A signing secret beginning with whsec_ appears: click Reveal secret and copy it."
-step "For an endpoint made earlier, check its page: add any missing event. Its payload format"
-step "and API version cannot be edited, so if either differs, delete it and create a new one."
-ask_secret LIVE_WEBHOOK_SECRET "Paste the live signing secret (hidden):"
 open_url "https://dashboard.stripe.com/apikeys"
 step "Copy the live secret key (sk_live_...). Stripe may show it only once: keep it in your"
 step "password manager, because a re-run of this stage asks for it again."
 ask_secret LIVE_SECRET_KEY "Paste the live secret key (hidden):"
-# The release must not go ahead on a kept test key, so every live step here has to succeed.
-stop_before_release() {
-  warn "Live setup is not complete, so do not run ops promote. Re-run this wizard and finish"
-  warn "stage 12."
-  for s in ${SKIPPED[@]+"${SKIPPED[@]}"}; do note "  - $s"; done
+if [[ "$LIVE_SECRET_KEY" != sk_live_* ]]; then
+  warn "Expected a secret key starting sk_live_."
   exit 1
-}
-if [[ "$LIVE_SECRET_KEY" != sk_live_* || "$LIVE_WEBHOOK_SECRET" != whsec_* ]]; then
-  warn "Expected a secret key starting sk_live_ and a signing secret starting whsec_."
-  stop_before_release
 fi
-skipped_before=${#SKIPPED[@]}
 say "Sync the plans to the live account with the live key."
+skipped_before=${#SKIPPED[@]}
 run_sync "$LIVE_SECRET_KEY"
-warn "From here the staged copy also runs on live keys: a purchase there charges a real card."
-if confirm "Store the two live values in OpenBao now?"; then
-  set_kv stripe_secret_key "$LIVE_SECRET_KEY"
-  set_kv stripe_webhook_secret "$LIVE_WEBHOOK_SECRET"
-else
-  SKIPPED+=("the two live values in OpenBao")
+# A live key for an account without prices must not reach the store.
+(( ${#SKIPPED[@]} == skipped_before )) || exit 1
+say "Next: the live webhook endpoint at API version $STRIPE_API_VERSION, then both values into"
+say "OpenBao. The account's default API version stays as it is."
+warn "From then on the staged copy also runs on live keys: a purchase there charges a real card."
+confirm "Set up the endpoint and store the two live values now?" || exit 1
+live_webhook
+if [[ "$LIVE_WEBHOOK_SECRET" != whsec_* ]]; then
+  warn "Expected a signing secret starting whsec_."
+  exit 1
 fi
-(( ${#SKIPPED[@]} == skipped_before )) || stop_before_release
+set_kv stripe_secret_key "$LIVE_SECRET_KEY"
+set_kv stripe_webhook_secret "$LIVE_WEBHOOK_SECRET"
+(( ${#SKIPPED[@]} == skipped_before )) || exit 1
+trap - EXIT
 
 stage "Release and check production"
 step "From a clean checkout on main, run: ops promote"
