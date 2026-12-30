@@ -104,6 +104,15 @@ export const unreadMessages = mailKind("unread_messages.mjml", {
   unsubscribeLink: Schema.String,
 });
 
+/** Lessons booked, moved or cancelled (server/services/lessonNotices.ts), one row per lesson. */
+export const lessonChange = mailKind("lesson_change.mjml", {
+  displayName: Schema.String,
+  heading: Schema.String,
+  rows: Schema.Array(Schema.Struct({ text: Schema.String })),
+  lessonsLink: Schema.String,
+  unsubscribeLink: Schema.String,
+});
+
 /** A bill's invoice or reminder: what is owed, the lines, and a button that opens the bill. */
 export const billEmail = mailKind("bill_email.mjml", {
   displayName: Schema.String,
@@ -127,6 +136,7 @@ const kinds = [
   contactSubmission,
   betaApplication,
   unreadMessages,
+  lessonChange,
   billEmail,
 ];
 

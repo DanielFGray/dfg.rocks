@@ -38,6 +38,7 @@ type RecurringDB = Omit<DB, "app_public.recurring_schedules" | "app_public.month
 };
 
 import type { DB } from "../../generated/db.js";
+import { actAs } from "./lessonNotices.js";
 
 export interface SaveRecurringScheduleInput {
   id?: string;
@@ -134,6 +135,7 @@ export class RecurringSchedule extends Context.Service<RecurringSchedule>()(
         job: typeof PrepaidPeriod.Type,
       ) {
         const generate = Effect.gen(function* () {
+          if (job.actorId) yield* actAs(job.actorId);
           const payment = yield* owner.maybe(
             PaymentLock,
             (k) =>
@@ -604,6 +606,8 @@ function monthlyPrepaidStudents(db: Kysely<RecurringDB>, billingMonth: string) {
 export const PrepaidPeriod = Schema.Struct({
   studentId: Schema.NonEmptyString,
   billingMonth: Schema.NonEmptyString,
+  /** The staff member who asked for the lessons; absent when the monthly billing job did. */
+  actorId: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
 const PaymentLock = Schema.Struct({

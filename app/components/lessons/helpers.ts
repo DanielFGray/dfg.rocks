@@ -1,5 +1,5 @@
 import type { CalendarDate } from "@internationalized/date";
-import type { LocationType } from "../../../shared/schemas.js";
+import { locationTypeLabels, type LocationType } from "../../../shared/schemas.js";
 export { requiredValidator } from "../../lib/validators.js";
 
 export const durationOptions = [
@@ -32,12 +32,7 @@ export const statusLabel: Record<string, string> = {
   no_show: "No Show",
 };
 
-export const locationLabel: Record<string, string> = {
-  in_person_teacher_travels: "In-Person (Teacher Travels)",
-  in_person_student_travels: "In-Person (Student Travels)",
-  studio: "Studio",
-  online: "Online",
-};
+export const locationLabel: Record<string, string> = locationTypeLabels;
 
 export function formatDateTime(d: Date): string {
   return d.toLocaleDateString("en-US", {

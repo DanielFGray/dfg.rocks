@@ -4,6 +4,7 @@ import { ownerDb } from "@danielfgray/stompbox/visitor";
 import { GoogleCalendar } from "../../server/services/googleCalendar.js";
 import { LocationType, LessonStatus } from "../../shared/schemas.js";
 import type { DB } from "../../generated/db.js";
+import { actAs } from "../../server/services/lessonNotices.js";
 
 export const CalendarSyncJob = Schema.Struct({
   lessonId: Schema.String.check(Schema.isUUID()),
@@ -23,10 +24,10 @@ export class CalendarSync extends Context.Service<CalendarSync>()("dfg-rocks/cal
           if (!(yield* calendar.isConnected())) return;
           // The lesson updates and the token store are separate idempotent
           // writes, and the token is stored only after the changes it describes
-          // are applied. A poll that fails anywhere leaves the old token, so the
+          // are committed. A poll that fails anywhere leaves the old token, so the
           // next run refetches and reapplies the same changes.
           const changes = yield* calendar.syncChanges();
-          yield* Effect.forEach(
+          const apply = Effect.forEach(
             changes.events,
             (event) =>
               Effect.gen(function* () {
@@ -54,6 +55,9 @@ export class CalendarSync extends Context.Service<CalendarSync>()("dfg-rocks/cal
               }),
             { discard: true },
           );
+          // Google does not say who edited an event, but only staff can, so no staff member
+          // gets the lesson-change notice.
+          yield* owner.withTransaction(actAs("staff").pipe(Effect.andThen(apply)));
           yield* calendar.saveSyncToken(changes.nextSyncToken);
         });
         // One-attempt job: whatever the poll's outcome, it queues its own

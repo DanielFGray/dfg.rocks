@@ -6,7 +6,11 @@ import { Card } from "../components/ui/Card.js";
 import { api } from "../lib/api.js";
 import { getErrorMessage } from "../lib/errors.js";
 import { UnsubscribeQuery } from "../../shared/api/notices.js";
-import { noticeChannelLabels, noticeKindLabels } from "../../shared/notices.js";
+import {
+  noticeChannelLabels,
+  noticeKindElsewhere,
+  noticeKindLabels,
+} from "../../shared/notices.js";
 
 export const Route = createFileRoute("/unsubscribe")({
   head: () => ({ meta: [{ title: "Unsubscribe | DFG Portal" }] }),
@@ -58,9 +62,7 @@ function UnsubscribePage() {
       ) : (
         <>
           <h1 className="text-2xl font-bold tracking-tight">Stop {what}?</h1>
-          <p className="mt-3 text-sm text-muted">
-            The portal still shows new messages when you sign in.
-          </p>
+          <p className="mt-3 text-sm text-muted">{noticeKindElsewhere[link.kind]}</p>
           <Button
             className="mt-6"
             data-testid="unsubscribe-confirm"

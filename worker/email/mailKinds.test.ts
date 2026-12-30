@@ -12,6 +12,7 @@ import {
   deleteAccount,
   EmailDeliveryLive,
   familyInvitation,
+  lessonChange,
   magicLink,
   passwordReset,
   passwordResetUnregistered,
@@ -155,6 +156,23 @@ const jobs: ReadonlyArray<readonly [job: QueuedEmail, expected: string]> = [
       },
     },
     "Dan to Sam",
+  ],
+  [
+    {
+      options,
+      template: lessonChange.template,
+      variables: {
+        displayName: "Pat",
+        heading: "2 lessons booked for Sam",
+        rows: [
+          { text: "Mon, Mar 4, 4:00 PM · 60 min · Online" },
+          { text: "Mon, Mar 11, 4:00 PM · 60 min · Online" },
+        ],
+        lessonsLink: "https://x.invalid/my-lessons",
+        unsubscribeLink: "https://x.invalid/unsubscribe?token=t",
+      },
+    },
+    "Mon, Mar 11, 4:00 PM · 60 min · Online",
   ],
   [
     {
