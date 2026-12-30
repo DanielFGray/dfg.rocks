@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { useState } from "react";
 import { useAuth } from "../../lib/hooks/useAuth.js";
 import { api } from "../../lib/api.js";
+import { getErrorMessage } from "../../lib/errors.js";
 import { Card } from "../../components/ui/Card.js";
 import { Button } from "../../components/ui/Button.js";
 import { Input } from "../../components/ui/Input.js";
@@ -51,7 +52,7 @@ function FamilyPage() {
       queryClient.invalidateQueries({ queryKey: ["family"] });
     },
     onError: (err: unknown) => {
-      setInviteError(err instanceof Error ? err.message : "Failed to send invite");
+      setInviteError(getErrorMessage(err, "Failed to send invite"));
     },
   });
 
@@ -65,7 +66,7 @@ function FamilyPage() {
       queryClient.invalidateQueries({ queryKey: ["family"] });
     },
     onError: (err: unknown) => {
-      setChildEmailError(err instanceof Error ? err.message : "Failed to set email");
+      setChildEmailError(getErrorMessage(err, "Failed to set email"));
     },
   });
 
