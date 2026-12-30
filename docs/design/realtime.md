@@ -29,6 +29,8 @@ The metrics beside the service (`server/services/realtime.ts`) show this at work
 
 The hub keeps no history: a change published before a stream subscribes is never sent on it. This covers the first connection (the page's data is fetched before the stream opens) and every re-connect. So each stream sends one first message, after it has subscribed, with the query key `[]`, which matches every query. The client refetches all it shows, except queries with `staleTime: "static"`, which an invalidation does not rerun: a score drawing, which depends only on its file and track, and this browser's push state, which no row change alters and whose load saves the subscription. The cost is one extra fetch of each other query on screen per connection. The response headers, and so the client's `open` event, can arrive before the server has subscribed, which is why the client does not refetch on `open`.
 
+The browser reopens a dropped connection itself, but an HTTP error response, such as a proxy's 502 during a restart, closes the `EventSource` for good. The client then opens a new one (`app/lib/hooks/useRealtimeSync.ts`): after 1 second, then doubling to at most 30 seconds, and from 1 second again once a message arrives. It does not give up, because it cannot read the status. A session that has ended therefore asks every 30 seconds until the page learns that it is signed out.
+
 ## Cost
 
 Delivery waits for the oldest open write transaction on the whole Postgres cluster, in any database, because xmin covers them all. Transactions are normally short, so the wait is milliseconds. A write transaction left open stalls delivery until it ends. When the watermark has not moved for 30 seconds while events wait, the API logs a warning.
