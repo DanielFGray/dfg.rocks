@@ -270,10 +270,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
           .orderBy("purchased_at", "desc")
           .limit(1),
       );
-      return Option.map(
-        row,
-        (pass): LifetimePassView => ({ purchased_at: pass.purchased_at }),
-      );
+      return Option.map(row, (pass): LifetimePassView => ({ purchased_at: pass.purchased_at }));
     });
 
     const LifetimePassRow = S.Struct({ purchased_at: S.Date });
@@ -526,7 +523,7 @@ export class Stripe extends Context.Service<Stripe>()("dfg-rocks/stripe", {
             ["metadata[booking_hold_id]", values.holdId],
             ["payment_intent_data[metadata][booking_hold_id]", values.holdId],
             ["expires_at", String(Math.floor(values.expiresAt.getTime() / 1000))],
-            ["success_url", `${root}/my-lessons?booked=1`],
+            ["success_url", `${root}/dashboard?booked=1`],
             ["cancel_url", `${root}/book-lesson`],
           ],
           CheckoutSession,

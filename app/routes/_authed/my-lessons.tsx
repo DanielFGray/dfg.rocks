@@ -14,11 +14,10 @@ import { getErrorMessage } from "../../lib/errors.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
 import { fetchAuthUser, myLessonsQuery } from "../../lib/queries.js";
 import { formatDateTime } from "../../components/lessons/helpers.js";
+import { requireCapability } from "../../lib/requireCapability.js";
 
 export const Route = createFileRoute("/_authed/my-lessons")({
-  // Stripe returns here with booked=1 after a deposit is paid.
-  validateSearch: (search: Record<string, unknown>): { booked?: 1 } =>
-    search.booked === "1" || search.booked === 1 ? { booked: 1 } : {},
+  beforeLoad: requireCapability("useProgram"),
   head: () => ({ meta: [{ title: "My Lessons | DFG Portal" }] }),
   loader: async ({ context }) => {
     const auth = await fetchAuthUser(context.queryClient);
@@ -161,7 +160,6 @@ function NoteSection({ note }: { note: LessonNote }) {
  * --------------------------------------------------------------------------- */
 
 function MyLessonsPage() {
-  const search = Route.useSearch();
   const queryClient = useQueryClient();
   const { activeStudentId } = useAuth();
   const [cancelTarget, setCancelTarget] = useState<Lesson | null>(null);
@@ -254,14 +252,6 @@ function MyLessonsPage() {
   return (
     <main data-testid="my-lessons" className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 md:px-8">
       <h1 className="mb-8 text-3xl font-bold tracking-tight">My Lessons</h1>
-
-      {search.booked === 1 && (
-        <p data-testid="deposit-received" className="mb-6 text-sm text-muted">
-          Thanks, your deposit is paid. The lesson shows here once Stripe confirms the payment,
-          usually within a minute. If the payment took so long that someone else booked the time,
-          the deposit becomes credit toward your next bill instead.
-        </p>
-      )}
 
       {lessons.length === 0 ? (
         <EmptyState message="No lessons scheduled yet." />

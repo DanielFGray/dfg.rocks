@@ -6,6 +6,7 @@ import { api } from "../../lib/api.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
 import { dashboardQuery, fetchAuthUser } from "../../lib/queries.js";
 import { AdminDashboard } from "../../components/dashboard/AdminDashboard.js";
+import { FreeDashboard } from "../../components/dashboard/FreeDashboard.js";
 import { StudentDashboard } from "../../components/dashboard/StudentDashboard.js";
 import { ParentOnboarding } from "../../components/dashboard/ParentOnboarding.js";
 import { ParentDashboard } from "../../components/dashboard/ParentDashboard.js";
@@ -17,7 +18,10 @@ import { ParentDashboard } from "../../components/dashboard/ParentDashboard.js";
 export const Route = createFileRoute("/_authed/dashboard")({
   head: () => ({ meta: [{ title: "Dashboard | DFG Portal" }] }),
   staleTime: 5_000,
-  validateSearch: () => ({}),
+  // Stripe returns here with booked=1 after a deposit is paid. Every account may open this page,
+  // including a free member whom the payment has not admitted yet.
+  validateSearch: (search: Record<string, unknown>): { booked?: 1 } =>
+    search.booked === "1" || search.booked === 1 ? { booked: 1 } : {},
   loader: async ({ context }) => {
     const auth = await fetchAuthUser(context.queryClient);
     await context.queryClient.ensureQueryData(dashboardQuery(auth.activeStudentId ?? undefined));
@@ -27,7 +31,7 @@ export const Route = createFileRoute("/_authed/dashboard")({
 });
 
 /* ---------------------------------------------------------------------------
- * DashboardPage — branches between admin and student views
+ * DashboardPage — branches between free member, admin, parent and student views
  * --------------------------------------------------------------------------- */
 
 function EmailVerificationBanner() {
@@ -73,12 +77,23 @@ function DashboardPage() {
     ]);
   };
 
+  const search = Route.useSearch();
+
   const showParentOnboarding = isParent && familyStudents.length === 0;
 
   return (
     <main data-testid="dashboard" className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 md:px-8">
       {user && !user.is_verified ? <EmailVerificationBanner /> : null}
-      {can("administer") && data.kind === "admin" ? (
+      {search.booked === 1 && (
+        <p data-testid="deposit-received" className="mb-6 text-sm text-muted">
+          Thanks, your deposit is paid. The lesson shows here once Stripe confirms the payment,
+          usually within a minute. If the payment took so long that someone else booked the time,
+          the deposit becomes credit toward your next bill instead.
+        </p>
+      )}
+      {data.kind === "free" ? (
+        <FreeDashboard courses={data.courses} />
+      ) : can("administer") && data.kind === "admin" ? (
         <AdminDashboard
           todayLessons={data.todayLessons}
           weekLessons={data.weekLessons}

@@ -6,8 +6,10 @@ import { api } from "../../lib/api.js";
 import { getErrorMessage } from "../../lib/errors.js";
 import { Button } from "../../components/ui/Button.js";
 import { Textarea } from "../../components/ui/Textarea.js";
+import { requireCapability } from "../../lib/requireCapability.js";
 
 export const Route = createFileRoute("/_authed/assignment-notes")({
+  beforeLoad: requireCapability("useProgram"),
   head: () => ({ meta: [{ title: "Assignment Notes | DFG Portal" }] }),
   component: AssignmentNotesPage,
 });

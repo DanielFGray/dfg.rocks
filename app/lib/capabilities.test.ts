@@ -11,6 +11,7 @@ describe("role matrix", () => {
       "messageStudents",
       "manageAssignments",
       "administer",
+      "useProgram",
     ]);
   });
 
@@ -19,12 +20,19 @@ describe("role matrix", () => {
       "viewPeople",
       "messageStudents",
       "manageAssignments",
+      "useProgram",
       "writeTestimonial",
     ]);
   });
 
   it.each(["parent", "student"] as const)("gives a %s the learner capabilities", (role) => {
-    expect(held(role)).toEqual(["messageStaff", "practice", "writeTestimonial", "payBills"]);
+    expect(held(role)).toEqual([
+      "useProgram",
+      "messageStaff",
+      "practice",
+      "writeTestimonial",
+      "payBills",
+    ]);
   });
 
   it("gives a free member (null role) only staff messaging", () => {

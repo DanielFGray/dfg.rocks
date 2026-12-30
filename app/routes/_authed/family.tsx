@@ -9,8 +9,10 @@ import { Card } from "../../components/ui/Card.js";
 import { Button } from "../../components/ui/Button.js";
 import { Input } from "../../components/ui/Input.js";
 import { HomeAddressCard } from "../../components/students/HomeAddressCard.js";
+import { requireCapability } from "../../lib/requireCapability.js";
 
 export const Route = createFileRoute("/_authed/family")({
+  beforeLoad: requireCapability("useProgram"),
   head: () => ({ meta: [{ title: "Family | DFG Portal" }] }),
   component: FamilyPage,
   pendingComponent: () => (
