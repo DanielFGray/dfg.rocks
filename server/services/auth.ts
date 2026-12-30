@@ -4,6 +4,7 @@ import { sql } from "kysely";
 import { needsOnboarding } from "./onboarding.js";
 import type { UserRow } from "./users.js";
 import { Users } from "./users.js";
+import { serializeUser } from "../../shared/responseMappers.js";
 import { Unauthorized } from "@danielfgray/stompbox/http";
 import { Denied } from "../../shared/api/errors.js";
 import { Sessions } from "./sessions.js";
@@ -58,14 +59,7 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
 
       const userResult = Option.match(profile, {
         onNone: () => null,
-        onSome: (p) => ({
-          id: p.id,
-          username: p.username,
-          name: p.name ?? "",
-          email: p.email ?? "",
-          role: p.role,
-          is_verified: p.is_verified,
-        }),
+        onSome: serializeUser,
       });
 
       const isParent = userResult?.role === "parent";
@@ -141,14 +135,7 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
         }),
         isParent,
         isPayer,
-        familyStudents: familyStudents.map((s) => ({
-          id: s.id,
-          username: s.username,
-          name: s.name ?? "",
-          email: s.email ?? "",
-          role: s.role,
-          is_verified: s.is_verified,
-        })),
+        familyStudents: familyStudents.map(serializeUser),
         activeStudentId,
         activeStudent: Option.match(activeStudentRow, {
           onNone: () => null,

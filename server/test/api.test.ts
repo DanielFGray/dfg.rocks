@@ -920,16 +920,26 @@ describe("DFG Portal API", () => {
             cookie: parentCookie,
           });
           expect(res.status).toBe(200);
-          return (yield* resJson(res)) as {
-            listened_seconds: number;
-            reviews: Array<{ stars: number }>;
+          // The list matches progress by student and material, and only the acted-for child's.
+          const list = yield* reqEffect("GET", "/api/assignments", { cookie: parentCookie });
+          expect(list.status).toBe(200);
+          return {
+            ...((yield* resJson(res)) as {
+              listened_seconds: number;
+              reviews: Array<{ stars: number }>;
+            }),
+            listed: ((yield* resJson(list)) as Array<{ id: string; listened_seconds: number }>).map(
+              ({ id, listened_seconds }) => ({ id, listened_seconds }),
+            ),
           };
         });
       const a = yield* trackingFor(childA);
       expect(a.listened_seconds).toBe(100);
+      expect(a.listed).toEqual([{ id: materialId, listened_seconds: 100 }]);
       expect(a.reviews.map((review) => review.stars)).toEqual([4]);
       const b = yield* trackingFor(childB);
       expect(b.listened_seconds).toBe(7);
+      expect(b.listed).toEqual([{ id: materialId, listened_seconds: 7 }]);
       expect(b.reviews.map((review) => review.stars)).toEqual([2]);
 
       // Child B's progress row is also visible to the family, so the review must take child A's.

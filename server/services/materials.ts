@@ -35,30 +35,12 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
             .offset(values.offset),
         );
       }),
+      /**
+       * The assignments the visitor may see, or those of one student, each with that student's
+       * listening time. Staff see every student's, and a parent every child's.
+       */
       assignments: Effect.fn("assignments")(function* (studentId?: string) {
         return yield* visitor.all(AssignmentMaterialColumns, (k) => {
-          let q = k
-            .selectFrom("app_public.student_materials as sm")
-            .innerJoin("app_public.materials as m", "m.id", "sm.material_id")
-            .select((eb) => [
-              "m.id",
-              "m.title",
-              "m.original_filename",
-              "m.mime_type",
-              eb.cast<number>("m.file_size", "integer").as("file_size"),
-              "m.visibility",
-              "m.notation_tracks",
-              "sm.assigned_track_index",
-            ]);
-          if (studentId) {
-            q = q.where("sm.student_id", "=", studentId);
-          }
-          return q;
-        });
-      }),
-      /** Every assignment with the student's listening time, or those of one student. For staff. */
-      assignedToStudents: Effect.fn("assignedToStudents")(function* (studentId?: string) {
-        return yield* visitor.all(StudentAssignmentColumns, (k) => {
           let q = k
             .selectFrom("app_public.student_materials as sm")
             .innerJoin("app_public.materials as m", "m.id", "sm.material_id")
@@ -361,6 +343,7 @@ const MaterialColumns = S.Struct({
 });
 
 const AssignmentMaterialColumns = S.Struct({
+  student_id: S.String,
   id: S.String,
   title: S.String,
   original_filename: S.String,
@@ -369,11 +352,6 @@ const AssignmentMaterialColumns = S.Struct({
   visibility: ContentVisibility,
   notation_tracks: S.NullOr(S.Unknown),
   assigned_track_index: S.NullOr(S.Finite),
-});
-
-const StudentAssignmentColumns = S.Struct({
-  ...AssignmentMaterialColumns.fields,
-  student_id: S.String,
   listened_seconds: S.Finite,
 });
 
