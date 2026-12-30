@@ -74,13 +74,9 @@ export const CalendarAdminApiGroupLive = HttpApiBuilder.group(
       .handle(
         "gcalStatus",
         Effect.fnUntraced(function* () {
-          const status = yield* GoogleCalendar.use((googleCalendarService) =>
+          return yield* GoogleCalendar.use((googleCalendarService) =>
             googleCalendarService.getGoogleCalendarStatus(),
           );
-          return {
-            connected: status.connected,
-            calendar_id: typeof status.calendar_id === "string" ? status.calendar_id : null,
-          };
         }),
       )
       .handle(

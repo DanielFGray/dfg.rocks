@@ -3,7 +3,7 @@ import { withAuthContext } from "../../server/visitor.js";
 import { createServerFn } from "@tanstack/react-start";
 import { deleteCookie, getCookie } from "@tanstack/react-start/server";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
-import { decodeAuthState, getAuthUser } from "../lib/auth.js";
+import { getAuthUser } from "../lib/auth.js";
 import { Card } from "../components/ui/Card.js";
 import { TokenSearch } from "../../shared/schemas.js";
 import { runServerEffect } from "../lib/serverEffect.js";
@@ -51,7 +51,7 @@ export const Route = createFileRoute("/confirm-delete-account")({
   head: () => ({ meta: [{ title: "Confirm Delete Account | DFG Portal" }] }),
   validateSearch: (search: Record<string, unknown>): S.Schema.Type<typeof TokenSearch> =>
     S.decodeSync(TokenSearch)(search),
-  loader: async () => decodeAuthState(await getAuthUser()),
+  loader: () => getAuthUser(),
   component: ConfirmDeleteAccountPage,
 });
 

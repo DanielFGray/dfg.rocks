@@ -20,8 +20,7 @@ const parentState: AuthState = {
   activeStudent: { id: "s1", username: "kid", name: "Kid" },
 };
 
-// getAuthUser is a server function that answers with JSON text.
-const getAuthUser = vi.fn(async () => JSON.stringify(parentState));
+const getAuthUser = vi.fn(async () => parentState);
 vi.mock("./auth.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./auth.js")>()),
   getAuthUser: () => getAuthUser(),

@@ -5,6 +5,7 @@ import { Effect, Option } from "effect";
 import { withAuthContext } from "../visitor.js";
 import { Contract } from "../../shared/httpApi.js";
 import { checkRateLimit } from "../rateLimit.js";
+import { serializeUser } from "../../shared/responseMappers.js";
 import { Auth } from "../services/auth.js";
 import { Sessions } from "../services/sessions.js";
 import { Users } from "../services/users.js";
@@ -24,18 +25,16 @@ export const AuthApiGroupLive = HttpApiBuilder.group(Contract, "auth", (handlers
         const primaryEmail = yield* Users.use((userService) =>
           userService.primaryEmailForUser(result.user.user_id),
         );
-        const email = Option.match(primaryEmail, {
-          onNone: () => "",
-          onSome: (row) => row.email ?? "",
-        });
-        let response = HttpServerResponse.jsonUnsafe({
-          id: result.user.user_id,
-          username: result.user.username,
-          name: result.user.name ?? "",
-          email,
-          role: result.user.role,
-          is_verified: result.user.is_verified ?? false,
-        });
+        let response = HttpServerResponse.jsonUnsafe(
+          serializeUser({
+            id: result.user.user_id,
+            username: result.user.username,
+            name: result.user.name,
+            email: Option.getOrNull(primaryEmail)?.email ?? null,
+            role: result.user.role,
+            is_verified: result.user.is_verified ?? false,
+          }),
+        );
         response = yield* setSessionCookie(response, result.token, result.expiresAt);
         return response;
       }),

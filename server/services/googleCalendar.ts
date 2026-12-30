@@ -438,7 +438,10 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
         );
         const token = rows.find((r) => r.key === "gcal_refresh_token");
         const calendar = rows.find((r) => r.key === "gcal_calendar_id");
-        return { connected: !!token, calendar_id: calendar?.value ?? null };
+        return {
+          connected: !!token,
+          calendar_id: typeof calendar?.value === "string" ? calendar.value : null,
+        };
       }),
       disconnectGoogleCalendar: Effect.fn("GoogleCalendar.disconnectGoogleCalendar")(function* () {
         yield* owner.exec((k) =>
