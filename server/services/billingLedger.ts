@@ -117,6 +117,224 @@ export interface TaxExemptionInput {
   effectiveUntil?: string | null;
 }
 
+/** One payer's ledger rows, as the balance arithmetic reads them. */
+interface PayerLedger {
+  bills: ReadonlyArray<typeof PayerBillSummaryRow.Type>;
+  adjustments: ReadonlyArray<typeof AdjustmentAmountRow.Type>;
+  creditApplications: ReadonlyArray<typeof CreditApplicationAmountRow.Type>;
+  payments: ReadonlyArray<typeof PaymentAmountRow.Type>;
+  allocations: ReadonlyArray<typeof AllocationRow.Type>;
+  refunds: ReadonlyArray<typeof RefundRow.Type>;
+  credits: ReadonlyArray<typeof CreditWithRemainingRow.Type>;
+}
+
+const payerBalance = (
+  { bills, adjustments, creditApplications, payments, allocations, refunds, credits }: PayerLedger,
+  now: Date,
+): PayerBalance => {
+  const refundedByPayment = new Map<string, number>();
+  for (const r of refunds)
+    refundedByPayment.set(
+      r.payment_id,
+      (refundedByPayment.get(r.payment_id) ?? 0) + r.amount_cents,
+    );
+  const allocationByBill = new Map<string, number>();
+  const allocationByPayment = new Map<string, number>();
+  for (const a of allocations) {
+    allocationByBill.set(a.bill_id, (allocationByBill.get(a.bill_id) ?? 0) + a.amount_cents);
+    allocationByPayment.set(
+      a.payment_id,
+      (allocationByPayment.get(a.payment_id) ?? 0) + a.amount_cents,
+    );
+  }
+  const adjustmentByBill = new Map<string, number>();
+  for (const a of adjustments)
+    adjustmentByBill.set(a.bill_id, (adjustmentByBill.get(a.bill_id) ?? 0) + a.amount_cents);
+  const creditByBill = new Map<string, number>();
+  for (const a of creditApplications)
+    creditByBill.set(a.bill_id, (creditByBill.get(a.bill_id) ?? 0) + a.amount_cents);
+
+  const issuedBillsTotal = bills
+    .filter((b) => b.status === "issued" || b.status === "paid")
+    .reduce(
+      (sum, b) =>
+        sum +
+        b.total_cents +
+        (adjustmentByBill.get(b.id) ?? 0) -
+        (creditByBill.get(b.id) ?? 0),
+      0,
+    );
+
+  const effectiveAllocated = allocations.reduce((sum, a) => {
+    const payment = payments.find((p) => p.id === a.payment_id);
+    const refunded = refundedByPayment.get(a.payment_id) ?? 0;
+    const allocated = allocationByPayment.get(a.payment_id) ?? 0;
+    return (
+      sum +
+      Math.min(
+        a.amount_cents,
+        (Math.max(0, (payment?.amount_cents ?? 0) - refunded) * a.amount_cents) /
+          Math.max(1, allocated),
+      )
+    );
+  }, 0);
+  const outstandingCents = Math.max(0, issuedBillsTotal - Math.floor(effectiveAllocated));
+  const effectiveAllocatedByBill = new Map<string, number>();
+  for (const a of allocations) {
+    const payment = payments.find((p) => p.id === a.payment_id);
+    const refunded = refundedByPayment.get(a.payment_id) ?? 0;
+    const allocated = allocationByPayment.get(a.payment_id) ?? 0;
+    const effective = Math.min(
+      a.amount_cents,
+      (Math.max(0, (payment?.amount_cents ?? 0) - refunded) * a.amount_cents) /
+        Math.max(1, allocated),
+    );
+    effectiveAllocatedByBill.set(
+      a.bill_id,
+      (effectiveAllocatedByBill.get(a.bill_id) ?? 0) + effective,
+    );
+  }
+  const overdueCents = bills
+    .filter(
+      (b) =>
+        (b.status === "issued" || b.status === "paid") &&
+        b.due_date &&
+        new Date(b.due_date) < now,
+    )
+    .reduce(
+      (sum, b) =>
+        sum +
+        Math.max(
+          0,
+          b.total_cents +
+            (adjustmentByBill.get(b.id) ?? 0) -
+            (creditByBill.get(b.id) ?? 0) -
+            Math.floor(effectiveAllocatedByBill.get(b.id) ?? 0),
+        ),
+      0,
+    );
+
+  const unexpiredCredits = unexpiredCreditTotal(credits, now);
+
+  const materializedCreditPaymentIds = new Set(
+    credits.filter((c) => c.source_payment_id !== null).map((c) => c.source_payment_id),
+  );
+  const unallocatedPayments = payments.reduce(
+    (sum, p) =>
+      materializedCreditPaymentIds.has(p.id)
+        ? sum
+        : sum +
+          Math.max(
+            0,
+            p.amount_cents -
+              (refundedByPayment.get(p.id) ?? 0) -
+              (allocationByPayment.get(p.id) ?? 0),
+          ),
+    0,
+  );
+
+  return {
+    outstandingCents,
+    creditBalanceCents: unexpiredCredits + Math.max(0, unallocatedPayments),
+    overdueCents,
+  };
+};
+
+/**
+ * The ledger rows and balance of each of these payers, as the visitor sees them. The number of
+ * statements does not depend on the number of payers.
+ */
+const payerLedgers = Effect.fnUntraced(function* (payerIds: ReadonlyArray<string>) {
+  const bills = payerIds.length
+    ? yield* visitor.all(PayerBillSummaryRow, (k) =>
+        k
+          .selectFrom("app_public.bills")
+          .select(["id", "payer_id", "status", "total_cents", "due_date"])
+          .where("payer_id", "in", payerIds),
+      )
+    : [];
+  const payments = payerIds.length
+    ? yield* visitor.all(PaymentAmountRow, (k) =>
+        k
+          .selectFrom("app_public.payments")
+          .select(["id", "payer_id", "amount_cents"])
+          .where("payer_id", "in", payerIds),
+      )
+    : [];
+  const credits = payerIds.length
+    ? yield* visitor.all(CreditWithRemainingRow, (k) =>
+        k
+          .selectFrom("app_public.credits as c")
+          .select(["c.id", "c.payer_id", "c.expires_at", "c.source_payment_id"])
+          .select(sql<number>`app_public.credit_remaining_cents(c.id)`.as("remaining_cents"))
+          .where("c.payer_id", "in", payerIds),
+      )
+    : [];
+
+  const billIds = bills.map((b) => b.id);
+  const adjustments = billIds.length
+    ? yield* visitor.all(AdjustmentAmountRow, (k) =>
+        k
+          .selectFrom("app_public.bill_adjustments")
+          .select(["bill_id", "amount_cents"])
+          .where("bill_id", "in", billIds),
+      )
+    : [];
+  const creditApplications = billIds.length
+    ? yield* visitor.all(CreditApplicationAmountRow, (k) =>
+        k
+          .selectFrom("app_public.credit_applications")
+          .select(["bill_id", "amount_cents"])
+          .where("bill_id", "in", billIds),
+      )
+    : [];
+
+  const paymentIds = payments.map((p) => p.id);
+  const allocations = paymentIds.length
+    ? yield* visitor.all(AllocationRow, (k) =>
+        k
+          .selectFrom("app_public.payment_allocations")
+          .select(["payment_id", "bill_id", "amount_cents"])
+          .where("payment_id", "in", paymentIds),
+      )
+    : [];
+  const refunds = paymentIds.length
+    ? yield* visitor.all(RefundRow, (k) =>
+        k
+          .selectFrom("app_public.refunds")
+          .select(["payment_id", "amount_cents"])
+          .where("payment_id", "in", paymentIds)
+          .where("reversed_at", "is", null),
+      )
+    : [];
+
+  const billsByPayer = Map.groupBy(bills, (b) => b.payer_id);
+  const paymentsByPayer = Map.groupBy(payments, (p) => p.payer_id);
+  const creditsByPayer = Map.groupBy(credits, (c) => c.payer_id);
+  const adjustmentsByBill = Map.groupBy(adjustments, (a) => a.bill_id);
+  const creditApplicationsByBill = Map.groupBy(creditApplications, (a) => a.bill_id);
+  const allocationsByPayment = Map.groupBy(allocations, (a) => a.payment_id);
+  const refundsByPayment = Map.groupBy(refunds, (r) => r.payment_id);
+
+  const now = new Date();
+  return new Map(
+    payerIds.map((payerId) => {
+      const payerBills = billsByPayer.get(payerId) ?? [];
+      const payerPayments = paymentsByPayer.get(payerId) ?? [];
+      const ledger: PayerLedger = {
+        bills: payerBills,
+        adjustments: payerBills.flatMap((b) => adjustmentsByBill.get(b.id) ?? []),
+        creditApplications: payerBills.flatMap((b) => creditApplicationsByBill.get(b.id) ?? []),
+        payments: payerPayments,
+        allocations: payerPayments.flatMap((p) => allocationsByPayment.get(p.id) ?? []),
+        refunds: payerPayments.flatMap((p) => refundsByPayment.get(p.id) ?? []),
+        credits: creditsByPayer.get(payerId) ?? [],
+      };
+      return [payerId, { ...ledger, balance: payerBalance(ledger, now) }] as const;
+    }),
+  );
+});
+
 export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/billingLedger", {
   make: Effect.succeed({
       /**
@@ -880,170 +1098,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
       }),
 
       getPayerBalance: Effect.fn("getPayerBalance")(function* (payerId: string) {
-        const bills = yield* visitor.all(PayerBillSummaryRow, (k) =>
-          k
-            .selectFrom("app_public.bills")
-            .select(["id", "status", "total_cents", "due_date"])
-            .where("payer_id", "=", payerId),
-        );
-
-        const billIds = bills.map((b) => b.id);
-        const adjustments = billIds.length
-          ? yield* visitor.all(AdjustmentAmountRow, (k) =>
-              k
-                .selectFrom("app_public.bill_adjustments")
-                .select(["bill_id", "amount_cents"])
-                .where("bill_id", "in", billIds),
-            )
-          : [];
-        const creditApplications = billIds.length
-          ? yield* visitor.all(CreditApplicationAmountRow, (k) =>
-              k
-                .selectFrom("app_public.credit_applications")
-                .select(["bill_id", "amount_cents"])
-                .where("bill_id", "in", billIds),
-            )
-          : [];
-
-        const payments = yield* visitor.all(PaymentAmountRow, (k) =>
-          k
-            .selectFrom("app_public.payments")
-            .select(["id", "amount_cents"])
-            .where("payer_id", "=", payerId),
-        );
-
-        const paymentIds = payments.map((p) => p.id);
-
-        const allocations = paymentIds.length
-          ? yield* visitor.all(AllocationRow, (k) =>
-              k
-                .selectFrom("app_public.payment_allocations")
-                .select(["payment_id", "bill_id", "amount_cents"])
-                .where("payment_id", "in", paymentIds),
-            )
-          : [];
-        const refunds = paymentIds.length
-          ? yield* visitor.all(RefundRow, (k) =>
-              k
-                .selectFrom("app_public.refunds")
-                .select(["payment_id", "amount_cents"])
-                .where("payment_id", "in", paymentIds)
-                .where("reversed_at", "is", null),
-            )
-          : [];
-        const refundedByPayment = new Map<string, number>();
-        for (const r of refunds)
-          refundedByPayment.set(
-            r.payment_id,
-            (refundedByPayment.get(r.payment_id) ?? 0) + r.amount_cents,
-          );
-        const allocationByBill = new Map<string, number>();
-        const allocationByPayment = new Map<string, number>();
-        for (const a of allocations) {
-          allocationByBill.set(a.bill_id, (allocationByBill.get(a.bill_id) ?? 0) + a.amount_cents);
-          allocationByPayment.set(
-            a.payment_id,
-            (allocationByPayment.get(a.payment_id) ?? 0) + a.amount_cents,
-          );
-        }
-        const adjustmentByBill = new Map<string, number>();
-        for (const a of adjustments)
-          adjustmentByBill.set(a.bill_id, (adjustmentByBill.get(a.bill_id) ?? 0) + a.amount_cents);
-        const creditByBill = new Map<string, number>();
-        for (const a of creditApplications)
-          creditByBill.set(a.bill_id, (creditByBill.get(a.bill_id) ?? 0) + a.amount_cents);
-
-        const issuedBillsTotal = bills
-          .filter((b) => b.status === "issued" || b.status === "paid")
-          .reduce(
-            (sum, b) =>
-              sum +
-              b.total_cents +
-              (adjustmentByBill.get(b.id) ?? 0) -
-              (creditByBill.get(b.id) ?? 0),
-            0,
-          );
-
-        const effectiveAllocated = allocations.reduce((sum, a) => {
-          const payment = payments.find((p) => p.id === a.payment_id);
-          const refunded = refundedByPayment.get(a.payment_id) ?? 0;
-          const allocated = allocationByPayment.get(a.payment_id) ?? 0;
-          return (
-            sum +
-            Math.min(
-              a.amount_cents,
-              (Math.max(0, (payment?.amount_cents ?? 0) - refunded) * a.amount_cents) /
-                Math.max(1, allocated),
-            )
-          );
-        }, 0);
-        const outstandingCents = Math.max(0, issuedBillsTotal - Math.floor(effectiveAllocated));
-        const effectiveAllocatedByBill = new Map<string, number>();
-        for (const a of allocations) {
-          const payment = payments.find((p) => p.id === a.payment_id);
-          const refunded = refundedByPayment.get(a.payment_id) ?? 0;
-          const allocated = allocationByPayment.get(a.payment_id) ?? 0;
-          const effective = Math.min(
-            a.amount_cents,
-            (Math.max(0, (payment?.amount_cents ?? 0) - refunded) * a.amount_cents) /
-              Math.max(1, allocated),
-          );
-          effectiveAllocatedByBill.set(
-            a.bill_id,
-            (effectiveAllocatedByBill.get(a.bill_id) ?? 0) + effective,
-          );
-        }
-        const overdueCents = bills
-          .filter(
-            (b) =>
-              (b.status === "issued" || b.status === "paid") &&
-              b.due_date &&
-              new Date(b.due_date) < new Date(),
-          )
-          .reduce(
-            (sum, b) =>
-              sum +
-              Math.max(
-                0,
-                b.total_cents +
-                  (adjustmentByBill.get(b.id) ?? 0) -
-                  (creditByBill.get(b.id) ?? 0) -
-                  Math.floor(effectiveAllocatedByBill.get(b.id) ?? 0),
-              ),
-            0,
-          );
-
-        const credits = yield* visitor.all(CreditWithRemainingRow, (k) =>
-          k
-            .selectFrom("app_public.credits as c")
-            .select(["c.id", "c.expires_at", "c.source_payment_id"])
-            .select(sql<number>`app_public.credit_remaining_cents(c.id)`.as("remaining_cents"))
-            .where("c.payer_id", "=", payerId),
-        );
-        const unexpiredCredits = unexpiredCreditTotal(credits, new Date());
-
-        const materializedCreditPaymentIds = new Set(
-          credits.filter((c) => c.source_payment_id !== null).map((c) => c.source_payment_id),
-        );
-        const unallocatedPayments = payments.reduce(
-          (sum, p) =>
-            materializedCreditPaymentIds.has(p.id)
-              ? sum
-              : sum +
-                Math.max(
-                  0,
-                  p.amount_cents -
-                    (refundedByPayment.get(p.id) ?? 0) -
-                    (allocationByPayment.get(p.id) ?? 0),
-                ),
-          0,
-        );
-
-        return {
-          outstandingCents,
-          creditBalanceCents: unexpiredCredits + Math.max(0, unallocatedPayments),
-          overdueCents,
-        };
+        return (yield* payerLedgers([payerId])).get(payerId)!.balance;
       }),
 
       // Discount/Tax configuration operations
@@ -1314,111 +1369,23 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           else studentsByPayer.set(payer_id, [{ id, name }]);
         }
 
-        const [allBills, allPayments] = yield* Effect.all([
-          visitor.all(BillColumns, (k) => k.selectFrom("app_public.bills").selectAll()),
-          visitor.all(PaymentColumns, (k) => k.selectFrom("app_public.payments").selectAll()),
-        ]);
+        const ledgers = yield* payerLedgers(payers.map((payer) => payer.id));
 
-        const payMap = new Map<string, Array<(typeof allPayments)[number]>>();
-        for (const p of allPayments) {
-          const arr = payMap.get(p.payer_id);
-          if (arr) arr.push(p);
-          else payMap.set(p.payer_id, [p]);
-        }
-
-        const billMap = new Map<string, Array<(typeof allBills)[number]>>();
-        for (const b of allBills) {
-          const arr = billMap.get(b.payer_id);
-          if (arr) arr.push(b);
-          else billMap.set(b.payer_id, [b]);
-        }
-
-        const allPaymentIds = allPayments.map((p) => p.id);
-        let allocSumByPayment: Map<string, number> | undefined;
-        if (allPaymentIds.length > 0) {
-          const allocRows = yield* visitor.all(AllocByPaymentRow, (k) =>
-            k
-              .selectFrom("app_public.payment_allocations")
-              .select(["payment_id", "amount_cents"])
-              .where("payment_id", "in", allPaymentIds),
-          );
-          allocSumByPayment = new Map();
-          for (const a of allocRows) {
-            allocSumByPayment.set(
-              a.payment_id,
-              (allocSumByPayment.get(a.payment_id) ?? 0) + a.amount_cents,
-            );
-          }
-        }
-
-        const unpaidAllocByBill = new Map<string, number>();
-        if (allPaymentIds.length > 0) {
-          const billPaidRows = yield* visitor.all(AllocByBillRow, (k) =>
-            k
-              .selectFrom("app_public.payment_allocations")
-              .select(["bill_id", "amount_cents"])
-              .where("payment_id", "in", allPaymentIds),
-          );
-          for (const a of billPaidRows) {
-            unpaidAllocByBill.set(
-              a.bill_id,
-              (unpaidAllocByBill.get(a.bill_id) ?? 0) + a.amount_cents,
-            );
-          }
-        }
-
-        const summaries: Array<{
-          payer_id: string;
-          payer_name: string;
-          students: Array<{ id: string; name: string }>;
-          bill_count: number;
-          total_billed_cents: number;
-          total_paid_cents: number;
-          outstanding_cents: number;
-          overdue_cents: number;
-        }> = [];
-
-        for (const payer of payers) {
-          const payerBills = billMap.get(payer.id) ?? [];
-          const payerPayments = payMap.get(payer.id) ?? [];
-
-          const issuedBills = payerBills.filter(
-            (b) => b.status === "issued" || b.status === "paid",
-          );
-          const totalBilledCents = issuedBills.reduce((s, b) => s + b.total_cents, 0);
-
-          let totalPaidCents = 0;
-          for (const p of payerPayments) {
-            const allocTotal = allocSumByPayment?.get(p.id) ?? 0;
-            totalPaidCents += allocTotal;
-          }
-
-          const outstandingCents = Math.max(0, totalBilledCents - totalPaidCents);
-
-          const now = new Date();
-          const overdueBills = issuedBills.filter(
-            (b) => b.status === "issued" && b.due_date && new Date(b.due_date) < now,
-          );
-          const overdueTotal = overdueBills.reduce((s, b) => s + b.total_cents, 0);
-          let overduePaid = 0;
-          for (const b of overdueBills) {
-            overduePaid += unpaidAllocByBill.get(b.id) ?? 0;
-          }
-          const overdueCents = Math.max(0, overdueTotal - overduePaid);
-
-          summaries.push({
+        return payers.map((payer) => {
+          const { bills, allocations, balance } = ledgers.get(payer.id)!;
+          const issuedBills = bills.filter((b) => b.status === "issued" || b.status === "paid");
+          return {
             payer_id: payer.id,
             payer_name: payer.name,
             students: studentsByPayer.get(payer.id) ?? [],
             bill_count: issuedBills.length,
-            total_billed_cents: totalBilledCents,
-            total_paid_cents: totalPaidCents,
-            outstanding_cents: outstandingCents,
-            overdue_cents: overdueCents,
-          });
-        }
-
-        return summaries;
+            total_billed_cents: issuedBills.reduce((s, b) => s + b.total_cents, 0),
+            total_paid_cents: allocations.reduce((s, a) => s + a.amount_cents, 0),
+            outstanding_cents: balance.outstandingCents,
+            overdue_cents: balance.overdueCents,
+            credit_balance_cents: balance.creditBalanceCents,
+          };
+        });
       }),
 
       getPayerBillingDetail: Effect.fn("getPayerBillingDetail")(function* (payerId: string) {
@@ -1635,6 +1602,7 @@ const RefundSumRow = Schema.Struct({
 });
 
 const CreditWithRemainingRow = Schema.Struct({
+  payer_id: Schema.String,
   id: Schema.String,
   expires_at: Schema.NullOr(Schema.Date),
   source_payment_id: Schema.NullOr(Schema.String),
@@ -1802,9 +1770,10 @@ const TaxExemptionColumns = Schema.Struct({
   created_at: Schema.Date,
 });
 
-// Partial row schemas for getPayerBalance queries:
+// Partial row schemas for the payer balance queries:
 const PayerBillSummaryRow = Schema.Struct({
   id: Schema.String,
+  payer_id: Schema.String,
   status: Schema.String,
   total_cents: Schema.Finite,
   due_date: Schema.NullOr(Schema.String),
@@ -1812,16 +1781,7 @@ const PayerBillSummaryRow = Schema.Struct({
 
 const PaymentAmountRow = Schema.Struct({
   id: Schema.String,
-  amount_cents: Schema.Finite,
-});
-
-const AllocByPaymentRow = Schema.Struct({
-  payment_id: Schema.String,
-  amount_cents: Schema.Finite,
-});
-
-const AllocByBillRow = Schema.Struct({
-  bill_id: Schema.String,
+  payer_id: Schema.String,
   amount_cents: Schema.Finite,
 });
 

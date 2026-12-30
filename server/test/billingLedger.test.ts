@@ -26,6 +26,8 @@ const AllocationRow = Schema.Struct({
   amount_cents: Schema.Finite,
 });
 import { BillingLedger } from "../services/billingLedger.js";
+import * as Tracer from "effect/Tracer";
+import * as Statement from "effect/sql/Statement";
 import { withAuthContext } from "../visitor.js";
 
 const billingLedgerTestLayer = Layer.mergeAll(BillingLedger.layer, databaseLayer);
@@ -36,6 +38,7 @@ let payerId: string;
 let creditPayerId: string;
 let allocationPayerId: string;
 let otherPayerId: string;
+let listPayerIds: [string, string, string];
 let studentId: string;
 let adminId: string;
 
@@ -112,6 +115,10 @@ describe("Billing ledger foundation", () => {
       "parent",
     );
 
+    const listPayer = (n: number) =>
+      makeUser(`ledger_list_${n}`, `Ledger List ${n}`, `ledger-list-${n}@test.com`, "parent");
+    listPayerIds = [await listPayer(1), await listPayer(2), await listPayer(3)];
+
     const familyResult = await testDb.query(
       `insert into app_public.families (slug, name) values ($1, $2) returning id`,
       ["ledger-family", "Ledger Family"],
@@ -178,6 +185,99 @@ describe("Billing ledger foundation", () => {
         );
         expect(bills).toEqual([]);
         expect(audit).toEqual([]);
+      }),
+    );
+
+    effectIt.effect("lists each payer's own balance with a fixed number of statements", () =>
+      Effect.gen(function* () {
+        const svc = yield* BillingLedger;
+        const [refunded, credited, third] = listPayerIds;
+        const issue = (billPayerId: string, amountCents: number, dueDate: string) =>
+          Effect.gen(function* () {
+            const bill = yield* svc.createBill({
+              payerId: billPayerId,
+              billingPeriodStart: "2026-10-01",
+              billingPeriodEnd: "2026-10-31",
+              dueDate,
+              lineItems: [
+                {
+                  studentId,
+                  lineType: "lesson",
+                  description: "Listed",
+                  quantity: 1,
+                  unitPriceCents: amountCents,
+                  amountCents,
+                },
+              ],
+            });
+            yield* svc.issueBill(bill.id);
+            return bill.id;
+          });
+        const list = Effect.gen(function* () {
+          let statements = 0;
+          const tracer = yield* Tracer.Tracer;
+          const summaries = yield* svc.listPayers().pipe(
+            Effect.provideService(Statement.SpanNameGenerator, () => "sql.execute"),
+            Effect.withTracer(
+              Tracer.make({
+                span: (options) => {
+                  if (options.name === "sql.execute") statements += 1;
+                  return tracer.span(options);
+                },
+              }),
+            ),
+            withAuthContext(adminSessionId),
+          );
+          return { statements, summaries };
+        });
+
+        yield* Effect.gen(function* () {
+          const overdueBill = yield* issue(refunded, 10000, "2020-01-31");
+          const payment = yield* svc.recordPayment({
+            payerId: refunded,
+            amountCents: 4000,
+            method: "cash",
+            allocations: [{ billId: overdueBill, amountCents: 4000 }],
+          });
+          yield* svc.processRefund({ paymentId: payment.id, amountCents: 1000, reason: "Refund" });
+
+          const openBill = yield* issue(credited, 3000, "2099-01-31");
+          yield* svc.createAdjustment({ billId: openBill, amountCents: -200, reason: "Discount" });
+          const credit = yield* svc.issueCredit({
+            payerId: credited,
+            amountCents: 500,
+            reason: "Goodwill",
+          });
+          yield* svc.applyCredit({ creditId: credit.id, billId: openBill, amountCents: 100 });
+        }).pipe(withAuthContext(adminSessionId));
+        const two = yield* list;
+
+        const summaryOf = (id: string) => two.summaries.find((s) => s.payer_id === id);
+        expect(summaryOf(refunded)).toMatchObject({
+          bill_count: 1,
+          total_billed_cents: 10000,
+          total_paid_cents: 4000,
+          outstanding_cents: 7000,
+          overdue_cents: 7000,
+          credit_balance_cents: 0,
+        });
+        expect(summaryOf(credited)).toMatchObject({
+          bill_count: 1,
+          total_billed_cents: 3000,
+          total_paid_cents: 0,
+          // 3000 - 200 adjustment - 100 applied credit; 500 - 100 credit remains.
+          outstanding_cents: 2700,
+          overdue_cents: 0,
+          credit_balance_cents: 400,
+        });
+
+        yield* issue(third, 1000, "2099-01-31").pipe(withAuthContext(adminSessionId));
+        const three = yield* list;
+        // Other test files add payers to this database, so assert the new one, not the length.
+        expect(two.summaries.map((s) => s.payer_id)).not.toContain(third);
+        expect(three.summaries.map((s) => s.payer_id)).toContain(third);
+        expect(three.statements).toBeGreaterThan(0);
+        expect(three.statements).toBe(two.statements);
       }),
     );
 
