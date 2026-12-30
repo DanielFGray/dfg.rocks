@@ -80,7 +80,7 @@ export const startPage = (fetch: ServerEntry["fetch"], services: App["Service"][
   });
 
 /** The shell's routes: /api, /healthz and the TanStack Start pages. */
-export const siteRoutes = HttpRouter.use((router) =>
+const siteRoutes = HttpRouter.use((router) =>
   Effect.gen(function* () {
     const site = yield* Site;
     // An unknown /api path answers the API's 404, never a page. "/api/*" also matches "/api".
