@@ -60,7 +60,7 @@ begin
       (
         select json_agg(row_to_json(m.*))
         from (
-          select c.id, c.name, c.email, c.instrument, c.format, c.message, c.is_read, c.spam_reason, c.created_at
+          select c.id, c.name, c.email, c.instrument, c.message, c.spam_reason, c.created_at
           from app_public.contact_submissions c
           join app_public.user_emails e
             on lower(e.email) = lower(c.email) and e.is_verified

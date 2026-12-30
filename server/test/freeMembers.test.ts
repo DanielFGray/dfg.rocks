@@ -108,7 +108,6 @@ describe("free members list and admission", () => {
     expect(submissions).toHaveLength(1);
     expect(submissions[0]!.name).toBe("Mixed Case");
     expect(submissions[0]!.email).toBe(email.toUpperCase());
-    expect(submissions[0]!.is_read).toBe(false);
   });
 
   it("never matches an unverified address", async () => {

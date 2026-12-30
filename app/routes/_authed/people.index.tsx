@@ -6,6 +6,7 @@ import { useAuth } from "../../lib/hooks/useAuth.js";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api.js";
 import { getErrorMessage } from "../../lib/errors.js";
+import { personMatchesSearch } from "../../lib/personSearch.js";
 import type { Family } from "../../../shared/schemas.js";
 import {
   adminCoursesQuery,
@@ -54,10 +55,6 @@ function PeoplePage() {
   const { can } = useAuth();
   const canAdminister = can("administer");
 
-  // Only admins reach the course list, so the enroll action on a free member waits for admin.
-  const { data: courses } = useQuery({ ...adminCoursesQuery, enabled: canAdminister });
-  const allCourses = courses ?? [];
-
   const [formOpen, setFormOpen] = useState(false);
   const [invited, setInvited] = useState<string | null>(null);
   const [qrOpen, setQrOpen] = useState(false);
@@ -69,17 +66,19 @@ function PeoplePage() {
     void invalidateAccountQueries(queryClient);
   };
 
+  // The free view fetches its own rows and does not read this list, so the filter runs only for
+  // the lists that render.
+  const freeViewShown = roleFilter === "free" && canAdminister;
   const filteredPeople = useMemo(
     () =>
-      people.filter(
-        (p) =>
-          (roleFilter === "all" || (p.role ?? "free") === roleFilter) &&
-          (!searchQuery ||
-            (p.name ?? "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-            p.username.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            (p.email ?? "").toLowerCase().includes(searchQuery.toLowerCase())),
-      ),
-    [people, searchQuery, roleFilter],
+      freeViewShown
+        ? []
+        : people.filter(
+            (p) =>
+              (roleFilter === "all" || (p.role ?? "free") === roleFilter) &&
+              personMatchesSearch(p, searchQuery),
+          ),
+    [people, searchQuery, roleFilter, freeViewShown],
   );
 
   const createFamilyMutation = useMutation({
@@ -151,12 +150,8 @@ function PeoplePage() {
         </div>
       </div>
 
-      {roleFilter === "free" && canAdminister ? (
-        <FreeMembers
-          searchQuery={searchQuery}
-          families={families}
-          courses={allCourses}
-        />
+      {freeViewShown ? (
+        <FreeMembers searchQuery={searchQuery} families={families} />
       ) : filteredPeople.length === 0 ? (
         <EmptyState
           message={
@@ -229,34 +224,47 @@ function PeoplePage() {
 function FreeMembers({
   searchQuery,
   families,
-  courses,
 }: {
   searchQuery: string;
   families: readonly Family[];
-  courses: ReadonlyArray<{ id: string; title: string; instrument: string }>;
 }) {
   const queryClient = useQueryClient();
+  // Only admins reach this view, so the enroll action's course list loads with it.
+  const { data: courses } = useQuery(adminCoursesQuery);
   const { data, isPending, isError, error } = useQuery(freeMembersQuery);
 
+  // A failed refetch keeps the rows and any open form on screen; the failure is surfaced above
+  // them. A failed first load has no rows to keep.
   if (isPending) return <p className="text-muted">Loading...</p>;
-  if (isError) {
+  if (!data) {
     return (
-      <p role="alert" className="text-red-600 dark:text-red-400">
+      <p role="alert" data-testid="free-members-error" className="text-red-600 dark:text-red-400">
         {getErrorMessage(error, "Free members could not be loaded.")}
       </p>
     );
   }
 
   return (
-    <FreeMembersList
-      members={data.members}
-      families={families}
-      courses={courses}
-      canAdminister
-      searchQuery={searchQuery}
-      onChanged={() => {
-        void invalidateAccountQueries(queryClient);
-      }}
-    />
+    <div>
+      {isError ? (
+        <p
+          role="alert"
+          data-testid="free-members-error"
+          className="mb-4 text-red-600 dark:text-red-400"
+        >
+          {getErrorMessage(error, "Free members could not be loaded.")}
+        </p>
+      ) : null}
+      <FreeMembersList
+        members={data.members}
+        families={families}
+        courses={courses ?? []}
+        canAdminister
+        searchQuery={searchQuery}
+        onChanged={() => {
+          void invalidateAccountQueries(queryClient);
+        }}
+      />
+    </div>
   );
 }

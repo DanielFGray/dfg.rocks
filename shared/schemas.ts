@@ -458,9 +458,7 @@ export const MatchedSubmission = S.Struct({
   name: S.String,
   email: S.String,
   instrument: S.String,
-  format: S.String,
   message: S.String,
-  is_read: S.Boolean,
   spam_reason: S.NullOr(S.String),
   created_at: S.DateFromString,
 });

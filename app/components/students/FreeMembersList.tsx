@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "../../lib/api.js";
+import { personMatchesSearch } from "../../lib/personSearch.js";
 import { signInProviderLabels, type Family, type FreeMember } from "../../../shared/schemas.js";
 import { Button } from "../ui/Button.js";
 import { Card } from "../ui/Card.js";
@@ -32,20 +33,13 @@ export function FreeMembersList({
   searchQuery: string;
   onChanged: () => void;
 }) {
-  const query = searchQuery.toLowerCase();
-  const filtered = members.filter(
-    (m) =>
-      !query ||
-      (m.name ?? "").toLowerCase().includes(query) ||
-      m.username.toLowerCase().includes(query) ||
-      (m.email ?? "").toLowerCase().includes(query),
-  );
+  const filtered = members.filter((m) => personMatchesSearch(m, searchQuery));
 
   return (
     <div className="flex flex-col gap-3" data-testid="free-members">
       {filtered.length === 0 ? (
         <EmptyState
-          message={query ? "No free members match your search." : "No free members yet."}
+          message={searchQuery ? "No free members match your search." : "No free members yet."}
         />
       ) : (
         filtered.map((member) => (
@@ -241,18 +235,21 @@ function FreeMemberRow({
         onConfirm={() => addToFamily.mutateAsync().then(() => undefined)}
         onCancel={() => setFamilyOpen(false)}
       >
-        <Select
-          id="add-family-member"
-          name="family_id"
-          label="Family"
-          value={familyId}
-          onChange={setFamilyId}
-          options={[
-            { value: "", label: "Select a family..." },
-            ...families.map((f) => ({ value: f.id, label: f.name })),
-          ]}
-          data-testid="add-family-select"
-        />
+        {/* Built only while the dialog is open; with it closed the row renders nothing here. */}
+        {familyOpen ? (
+          <Select
+            id="add-family-member"
+            name="family_id"
+            label="Family"
+            value={familyId}
+            onChange={setFamilyId}
+            options={[
+              { value: "", label: "Select a family..." },
+              ...families.map((f) => ({ value: f.id, label: f.name })),
+            ]}
+            data-testid="add-family-select"
+          />
+        ) : null}
       </ConfirmDialog>
     </Card>
   );

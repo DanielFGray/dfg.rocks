@@ -158,6 +158,31 @@ test.describe("free members list", () => {
     ).toBeVisible();
   });
 
+  test("admitting as a parent from the list gives the role", async ({ page, testing }) => {
+    await testing.login();
+    await testing.login({
+      username: "test_admit_parent",
+      role: null,
+      name: "Pia Parent",
+      email: "pia.parent@example.com",
+    });
+
+    await adminUi(page);
+    const member = page.getByTestId("free-member").filter({ hasText: "Pia Parent" });
+    await member.getByTestId("admit-parent").click();
+
+    const dialog = page.getByRole("alertdialog", { name: "Admit as parent?" });
+    await dialog.getByRole("button", { name: "Admit" }).click();
+
+    await expect(member).toHaveCount(0);
+
+    await page.getByTestId("people-role-filter").click();
+    await page.getByTestId("select-option-parent").click();
+    await expect(
+      page.getByTestId("people").getByText("Pia Parent").locator("xpath=ancestor::div[contains(@class,'rounded-xl')]").first(),
+    ).toBeVisible();
+  });
+
   test("setting a rate and enrolling from the list admit the member", async ({ page, testing }) => {
     await testing.login();
     await testing.login({
@@ -223,6 +248,46 @@ test.describe("free members list", () => {
     await page.getByTestId("select-option-all").click();
     await page.getByRole("link", { name: "Fina Family" }).click();
     await expect(page.getByTestId("person-families")).toContainText("Free Member Family");
+  });
+});
+
+// The free-members page data's server function is refused on purpose here, which the browser
+// logs as a failed resource at the endpoint's own URL.
+test.describe("free members page data failure", () => {
+  test.use({ expectRefusedApi: ["/_serverFn/"] });
+
+  test("a failed load states the failure, and a failed refetch keeps the rows", async ({
+    page,
+    testing,
+  }) => {
+    test.setTimeout(90_000);
+    await testing.login();
+    await testing.login({
+      username: "test_fail_member",
+      role: null,
+      name: "Felix Fail",
+      email: "felix.fail@example.com",
+    });
+
+    await adminUi(page);
+    const member = page.getByTestId("free-member").filter({ hasText: "Felix Fail" });
+    await expect(member).toBeVisible();
+
+    // The query's data goes stale after 30s (the router's default staleTime), so a remount then
+    // starts a real refetch. Refuse the page data's server function first: the refetch fails.
+    await page.waitForTimeout(31_000);
+    await page.route("**/_serverFn/**", (route) =>
+      route.fulfill({ status: 403, contentType: "application/json", body: "{}" }),
+    );
+    await page.getByTestId("people-role-filter").click();
+    await page.getByTestId("select-option-all").click();
+    await expect(page.getByTestId("free-member")).toHaveCount(0);
+    await page.getByTestId("people-role-filter").click();
+    await page.getByTestId("select-option-free").click();
+
+    // The failure surfaces above the rows; the rows survive the failed refetch.
+    await expect(page.getByTestId("free-members-error")).toBeVisible({ timeout: 15_000 });
+    await expect(member).toBeVisible();
   });
 });
 

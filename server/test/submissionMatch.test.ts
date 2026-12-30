@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import pg from "pg";
-import { Effect } from "effect";
 import { Practice } from "../services/practice.js";
 import { withAuthContext } from "../visitor.js";
 import { runApiEffect } from "./apiHandler.js";
@@ -47,15 +46,11 @@ afterAll(async () => {
   await ownerPool.end();
 });
 
-type Account = { readonly account_id: string | null; readonly account_username: string | null };
-
+/** The result's rows, in the multiplicity the query produced. */
 const listSubmissions = () =>
   runApiEffect(
-    Effect.map(
-      Practice.use((practice) =>
-        practice.listSubmissions(500, 0).pipe(withAuthContext(adminSession)),
-      ),
-      (rows) => new Map(rows.map((row) => [row.email, row as typeof row & Account])),
+    Practice.use((practice) =>
+      practice.listSubmissions(500, 0).pipe(withAuthContext(adminSession)),
     ),
   );
 
@@ -110,23 +105,28 @@ describe("the submission's matched account", () => {
     }
   });
 
+  const rowsFor = async (email: string) =>
+    (await listSubmissions()).filter((row) => row.email.toLowerCase() === email.toLowerCase());
+
   it("names the account whose verified address the submission matches", async () => {
-    const rows = await listSubmissions();
-    const row = rows.get(holderVerified.toUpperCase());
-    expect(row?.account_id).toBe(holder);
-    expect(row?.account_username).toBe(`matchholder_${runId}`);
+    const rows = await rowsFor(holderVerified);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.account_id).toBe(holder);
+    expect(rows[0]!.account_username).toBe(`matchholder_${runId}`);
   });
 
   it("lists the submission once, though an unverified copy of the address exists", async () => {
-    const rows = await listSubmissions();
-    expect(
-      [...rows.values()].filter((row) => row.email === holderVerified.toUpperCase()),
-    ).toHaveLength(1);
+    // The multiplicity of the result itself: a join that matches both the verified address and
+    // its unverified copy lists this submission twice.
+    const rows = await rowsFor(holderVerified);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.account_id).toBe(holder);
   });
 
   it("never matches an address nobody verified", async () => {
-    const rows = await listSubmissions();
-    expect(rows.get(holderUnverifiedSecond)?.account_id).toBeNull();
-    expect(rows.get(holderUnverifiedSecond)?.account_username).toBeNull();
+    const rows = await rowsFor(holderUnverifiedSecond);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.account_id).toBeNull();
+    expect(rows[0]!.account_username).toBeNull();
   });
 });
