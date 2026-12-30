@@ -44,6 +44,15 @@ const LogExport = Schema.fromJsonString(
           Schema.Struct({
             logRecords: Schema.Array(
               Schema.Struct({
+                attributes: Schema.Array(
+                  Schema.Struct({
+                    key: Schema.String,
+                    value: Schema.Struct({
+                      stringValue: Schema.optionalKey(Schema.String),
+                      intValue: Schema.optionalKey(Schema.Int),
+                    }),
+                  }),
+                ),
                 body: Schema.Struct({ stringValue: Schema.optionalKey(Schema.String) }),
                 traceId: Schema.optionalKey(Schema.String),
                 spanId: Schema.optionalKey(Schema.String),
@@ -56,7 +65,7 @@ const LogExport = Schema.fromJsonString(
   }),
 );
 
-test("serveSite exports correlated page spans once, redacts credentials and excludes health probes", async () => {
+test("serveSite exports correlated page spans once, redacts credentials and logs only failing health probes", async () => {
   const bodies: Array<{ path: string; body: string }> = [];
   const collector = Bun.serve({
     hostname: "127.0.0.1",
@@ -83,8 +92,9 @@ test("serveSite exports correlated page spans once, redacts credentials and excl
     });
     // The callback needs no application services; it only exercises the request telemetry context.
     const services = Context.empty() as App["Service"]["services"];
+    let apiResponse = HttpServerResponse.text("api");
     const site = Layer.succeed(Site, {
-      api: Effect.succeed(HttpServerResponse.text("api")),
+      api: Effect.sync(() => apiResponse),
       pages: startPage(async (_request, { context }) => {
         await Effect.runPromiseWith(context.services)(
           Effect.log("page callback").pipe(Effect.withSpan("Page.callback")),
@@ -119,6 +129,10 @@ test("serveSite exports correlated page spans once, redacts credentials and excl
           expect(response.status).toBe(200);
           expect(yield* Effect.promise(() => response.text())).toBe(expected);
         }
+        apiResponse = HttpServerResponse.text("down", { status: 503 });
+        const failed = yield* Effect.promise(() => fetch(new URL("/healthz", address)));
+        expect(failed.status).toBe(503);
+        expect(yield* Effect.promise(() => failed.text())).toBe("down");
       }).pipe(Effect.scoped),
     );
     // Releasing the serve scope flushes all pending exports.
@@ -133,12 +147,35 @@ test("serveSite exports correlated page spans once, redacts credentials and excl
     ]) {
       expect(payload).not.toContain(canary);
     }
-    const pageLogs = bodies
+    const logs = bodies
       .filter(({ path }) => path === "/v1/logs")
       .flatMap(({ body }) => Schema.decodeSync(LogExport)(body).resourceLogs)
       .flatMap(({ scopeLogs }) => scopeLogs)
-      .flatMap(({ logRecords }) => logRecords)
-      .filter(({ body }) => body.stringValue === "page callback");
+      .flatMap(({ logRecords }) => logRecords);
+    const responses = logs
+      .filter(({ body }) => body.stringValue === "Sent HTTP response")
+      .map(({ attributes }) =>
+        Object.fromEntries(
+          attributes.map(({ key, value }) => [key, value.stringValue ?? value.intValue]),
+        ),
+      );
+    expect(responses).toHaveLength(5);
+    for (const path of [
+      "/api/anything",
+      "/reset-password",
+      "/accept-invite",
+      "/login",
+      "/healthz",
+    ]) {
+      expect(responses).toContainEqual(
+        expect.objectContaining({
+          "http.method": "GET",
+          "http.url": path,
+          "http.status": path === "/healthz" ? 503 : 200,
+        }),
+      );
+    }
+    const pageLogs = logs.filter(({ body }) => body.stringValue === "page callback");
     expect(pageLogs).toHaveLength(3);
     const spans = bodies
       .filter(({ path }) => path === "/v1/traces")
