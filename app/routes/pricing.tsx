@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Effect, Schema as S } from "effect";
 import { api } from "../lib/api.js";
+import { getErrorMessage } from "../lib/errors.js";
 import { authUserQuery } from "../lib/queries.js";
 import {
   formatPlanAmount,
@@ -137,7 +138,7 @@ function PlanCard({
       </div>
       {checkout.isError ? (
         <p role="alert" className="mt-4 text-sm text-red-600 dark:text-red-400">
-          {checkout.error.message}
+          {getErrorMessage(checkout.error, "Could not start checkout. Try again.")}
         </p>
       ) : null}
     </Card>

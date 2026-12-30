@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { TokenSearch } from "../../shared/schemas.js";
 import { callApi } from "../lib/inProcessCall.js";
+import { getErrorMessage } from "../lib/errors.js";
 
 const verifyEmailPageData = createServerFn({ method: "GET" })
   .validator((data: unknown) => S.decodeUnknownSync(TokenSearch)(data))
@@ -18,7 +19,7 @@ const verifyEmailPageData = createServerFn({ method: "GET" })
     } catch (error) {
       return {
         status: "error" as const,
-        error: error instanceof Error ? error.message : "Verification failed",
+        error: getErrorMessage(error, "Verification failed"),
       };
     }
   });
