@@ -31,6 +31,14 @@ function rangeForLocalDates(from: ReturnType<typeof localDateAt>, days: number):
   };
 }
 
+/**
+ * Whether a `YYYY-MM-DD` due date is before the Galveston local day containing `instant`.
+ * The due day itself is still on time.
+ */
+export function isPastDue(dueDate: string, instant: Date = new Date()): boolean {
+  return dueDate < localDateAt(instant).toString();
+}
+
 /** Returns the Galveston local day containing `instant` as a half-open UTC instant range. */
 export function todayRange(instant: Date = new Date()): DateRange {
   return rangeForLocalDates(localDateAt(instant), 1);

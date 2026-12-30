@@ -28,6 +28,7 @@ test.describe("my bills", () => {
     await expect(page.getByRole("heading", { name: "My bills" })).toBeVisible();
     await expect(page.getByText("$51.00").first()).toBeVisible();
     await expect(page.getByText("$99.00")).toHaveCount(0);
+    await expect(page.getByRole("cell", { name: / – / }).first()).toBeVisible();
 
     await page
       .getByRole("link", { name: /^#\d+$/ })
@@ -35,6 +36,7 @@ test.describe("my bills", () => {
       .click();
     await expect(page).toHaveURL(/\/bills\/[0-9a-f-]{36}$/);
     await expect(page.getByRole("heading", { name: /^Bill #\d+$/ })).toBeVisible();
+    await expect(page.getByText(/^Period: .+ – /)).toBeVisible();
   });
 
   test("an adult student who pays for themself sees their own bills", async ({ page, testing }) => {

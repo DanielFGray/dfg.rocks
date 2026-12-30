@@ -231,7 +231,7 @@ function BillTable({ bills }: { bills: readonly any[] }) {
               <span className={billStatusBadge(bill.status)}>{statusLabel(bill.status)}</span>
             </Td>
             <Td className="text-muted">
-              {dateLabel(bill.billing_period_start)} \u2013 {dateLabel(bill.billing_period_end)}
+              {dateLabel(bill.billing_period_start)} – {dateLabel(bill.billing_period_end)}
             </Td>
             <Td>{bill.due_date ? dateLabel(bill.due_date) : "\u2014"}</Td>
             <Td className="font-medium">{formatCents(bill.total_cents)}</Td>

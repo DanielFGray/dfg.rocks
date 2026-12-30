@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   BUSINESS_TIME_ZONE,
   isCalendarDate,
+  isPastDue,
   todayRange,
   weekRange,
 } from "../../shared/dateRanges.js";
@@ -60,6 +61,15 @@ describe("Central-Time date ranges", () => {
       to: "2026-03-09T05:00:00.000Z",
     });
     expect(range.to.getTime() - range.from.getTime()).toBe(167 * 60 * 60 * 1_000);
+  });
+});
+
+describe("isPastDue", () => {
+  it("counts a bill as past due only once its due day has ended in the business zone", () => {
+    // 04:59Z is 23:59 on July 15 in America/Chicago; 05:00Z is midnight on July 16.
+    expect(isPastDue("2026-07-15", new Date("2026-07-15T00:00:00.001Z"))).toBe(false);
+    expect(isPastDue("2026-07-15", new Date("2026-07-16T04:59:59.999Z"))).toBe(false);
+    expect(isPastDue("2026-07-15", new Date("2026-07-16T05:00:00.000Z"))).toBe(true);
   });
 });
 
