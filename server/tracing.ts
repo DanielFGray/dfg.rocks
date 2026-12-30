@@ -2,6 +2,7 @@ import { Config, Effect, Layer } from "effect";
 import { DevTools } from "effect/devtools";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpMiddleware from "effect/http/HttpMiddleware";
+import * as UrlParams from "effect/http/UrlParams";
 import * as Otlp from "effect/observability/Otlp";
 import * as OtlpSerialization from "effect/observability/OtlpSerialization";
 import packageJson from "../package.json" with { type: "json" };
@@ -45,9 +46,12 @@ export const TracingLayer = DevToolsLive.pipe(Layer.provideMerge(OtlpLive));
  * is recorded (cookies and tokens stay out of traces). The tracer reads this
  * per request in the context `serveSite` builds (server/shell/site.ts).
  */
-export const RequestSpanHeaders = Layer.succeed(
-  HttpMiddleware.TracerHeaderFilter,
-  (name, phase) => phase === "request" && uiHeaders.has(name),
+export const RequestTelemetry = Layer.mergeAll(
+  Layer.succeed(HttpMiddleware.TracerHeaderFilter, (name, phase) =>
+    phase === "request" && uiHeaders.has(name),
+  ),
+  // Query values can contain credentials, including URLs inside redirect parameters.
+  Layer.succeed(UrlParams.CurrentRedactedNames, [/.*/]),
 );
 
 const uiHeaders: ReadonlySet<string> = new Set(["x-ui-action", "x-ui-feature"]);

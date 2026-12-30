@@ -14,7 +14,7 @@ import {
 import { GoogleIdentity } from "../services/googleIdentity.js";
 import { checkRateLimit, RateLimit } from "../rateLimit.js";
 import { Site, siteRoutes } from "../shell/site.js";
-import { HealthUntraced, RequestSpanHeaders, TracingLayer } from "../tracing.js";
+import { HealthUntraced, RequestTelemetry, TracingLayer } from "../tracing.js";
 
 const TraceExport = Schema.fromJsonString(
   Schema.Struct({
@@ -117,7 +117,7 @@ it.live.each(["development", "production"])(
     }).pipe(Effect.scoped),
 );
 
-it.live("siteRoutes exports an API request span with only the UI headers, and skips /healthz", () =>
+it.live("siteRoutes exports request spans with safe attributes and skips /healthz", () =>
   Effect.gen(function* () {
     const { url, exports } = yield* collector;
     const config = ConfigProvider.orElse(
@@ -132,7 +132,7 @@ it.live("siteRoutes exports an API request span with only the UI headers, and sk
     const server = yield* Layer.buildWithScope(
       HttpRouter.serve(siteRoutes, { disableLogger: true, disableListenLog: true }).pipe(
         Layer.provideMerge(TestServer),
-        Layer.provideMerge(Layer.mergeAll(TracingLayer, RequestSpanHeaders, HealthUntraced)),
+        Layer.provideMerge(Layer.mergeAll(TracingLayer, RequestTelemetry, HealthUntraced)),
         Layer.provide(
           testSite(Effect.succeed(HttpServerResponse.text("ok"))),
         ),
@@ -150,7 +150,7 @@ it.live("siteRoutes exports an API request span with only the UI headers, and sk
         Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
       );
 
-    const apiResponse = yield* request("/api/anything", {
+    const apiResponse = yield* request("/api/anything?token=api-canary", {
       "x-ui-action": "courses.create",
       "x-ui-feature": "courses",
       cookie: "session=secret",
@@ -158,13 +158,27 @@ it.live("siteRoutes exports an API request span with only the UI headers, and sk
     expect(apiResponse.status).toBe(200);
     yield* apiResponse.text;
 
+    for (const path of [
+      "/reset-password?token=reset-canary",
+      "/accept-invite?id=1&code=invite-canary",
+      "/login?redirect=%2Fconfirm-delete-account%3Ftoken%3Dnested-canary",
+    ]) {
+      const response = yield* request(path);
+      expect(response.status).toBe(200);
+      yield* response.text;
+    }
+
     const healthResponse = yield* request("/healthz");
     expect(healthResponse.status).toBe(200);
     yield* healthResponse.text;
 
     // Closing the server scope stops the listener and flushes the OTLP exporter.
     yield* Scope.close(scope, Exit.void);
-    const spans = yield* exportedSpans(yield* exports);
+    const bodies = yield* exports;
+    for (const value of ["api-canary", "reset-canary", "invite-canary", "nested-canary"]) {
+      expect(bodies.join("\n")).not.toContain(value);
+    }
+    const spans = yield* exportedSpans(bodies);
     const spansFor = (path: string) =>
       spans.filter(
         (span) =>
@@ -184,6 +198,9 @@ it.live("siteRoutes exports an API request span with only the UI headers, and sk
       ["http.request.header.x-ui-action", "courses.create"],
       ["http.request.header.x-ui-feature", "courses"],
     ]);
+    for (const path of ["/reset-password", "/accept-invite", "/login"]) {
+      expect(spansFor(path)).toHaveLength(1);
+    }
     expect(spansFor("/healthz")).toEqual([]);
   }).pipe(Effect.scoped),
 );

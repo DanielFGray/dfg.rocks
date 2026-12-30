@@ -6,7 +6,7 @@ import * as HttpServerError from "effect/http/HttpServerError";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import type { Scope } from "effect/Scope";
-import { HealthUntraced, RequestSpanHeaders, TracingLayer } from "../tracing.js";
+import { HealthUntraced, RequestTelemetry, TracingLayer } from "../tracing.js";
 import { builtSite } from "./built.js";
 import { viteSite } from "./vite.js";
 import type { App } from "../app.js";
@@ -58,7 +58,7 @@ export const serveSite = <E>(site: Layer.Layer<Site, E>, options: { readonly hos
     // HttpServer.serve runs each request in the context this layer is built in, not in the
     // served layer's outputs. The tracer, the request span header rules and the untraced health
     // probe are provided here, so the request's server span and everything under it use them.
-    Layer.provide(Layer.mergeAll(TracingLayer, RequestSpanHeaders, HealthUntraced)),
+    Layer.provide(Layer.mergeAll(TracingLayer, RequestTelemetry, HealthUntraced)),
   );
 
 /**
@@ -70,7 +70,12 @@ export const startPage = (fetch: ServerEntry["fetch"], services: App["Service"][
     const request = yield* HttpServerRequest.toWeb(yield* HttpServerRequest.HttpServerRequest).pipe(
       Effect.mapError((reason) => new HttpServerError.HttpServerError({ reason })),
     );
-    const response = yield* Effect.promise(async () => fetch(request, { context: { services } }));
+    // The callback runs Effects in a new fiber. Carry the current tracer, logger
+    // and parent span with the application services across that boundary.
+    const requestServices = Context.merge(services, yield* Effect.context());
+    const response = yield* Effect.promise(async () =>
+      fetch(request, { context: { services: requestServices } }),
+    );
     return HttpServerResponse.fromWeb(response);
   });
 
