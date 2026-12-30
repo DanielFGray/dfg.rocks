@@ -8,8 +8,9 @@ import type { UserRole } from "../../shared/schemas.js";
  *
  * A teacher holds every staff capability (people, messaging students, assignments) and none of
  * the admin-only ones (business data, billing, content, role changes). A free member (an account
- * whose role is null: signed in, not admitted) holds only staff messaging. Public content needs no
- * capability, since every signed-in account may read it.
+ * whose role is null: signed in, not admitted) holds only staff messaging, so the lesson program's
+ * pages are closed to them. Public content needs no capability, since every signed-in account may
+ * read it.
  */
 export const capabilities = [
   /** Open the people list and a person's detail page. */
@@ -20,6 +21,8 @@ export const capabilities = [
   "manageAssignments",
   /** Act on lessons, library, submissions, courses, billing, settings and roles. */
   "administer",
+  /** Open the lesson program's pages: lessons, assignments and family. */
+  "useProgram",
   /** Write to staff in one's own conversation (the active child's, for a parent acting for one). */
   "messageStaff",
   /** Track listening time and self-reviews on one's own or the active child's assignments. */
@@ -32,8 +35,19 @@ export const capabilities = [
 
 export type Capability = (typeof capabilities)[number];
 
-const staff: readonly Capability[] = ["viewPeople", "messageStudents", "manageAssignments"];
-const learner: readonly Capability[] = ["messageStaff", "practice", "writeTestimonial", "payBills"];
+const staff: readonly Capability[] = [
+  "useProgram",
+  "viewPeople",
+  "messageStudents",
+  "manageAssignments",
+];
+const learner: readonly Capability[] = [
+  "useProgram",
+  "messageStaff",
+  "practice",
+  "writeTestimonial",
+  "payBills",
+];
 
 const policy = {
   admin: [...staff, "administer"],

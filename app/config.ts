@@ -32,6 +32,7 @@ export const hero = {
     { label: "Book a Free Intro", href: "#contact" },
     { label: "See What I Teach", href: "#lessons", outline: true },
   ],
+  signIn: { label: "Sign in for free lessons", note: "Read my free course and send me a message." },
 };
 
 export const about = {
