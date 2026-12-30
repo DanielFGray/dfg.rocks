@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { queryOptions, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api } from "./api.js";
-import { decodeAuthState, getAuthUser, type AuthState } from "./auth.js";
+import { getAuthUser, type AuthState } from "./auth.js";
 import {
   getAssignmentsPageData,
   getBookLessonSlots,
@@ -20,11 +20,9 @@ import {
 import type { CreatePracticeTakePayload } from "../../shared/api/practice.js";
 import type { LessonLength } from "../../shared/schemas.js";
 
-// The server function returns JSON text; the cache holds the decoded state, so code that reads
-// the cache directly (getQueryData) gets the same AuthState that useQuery does.
 export const authUserQuery = queryOptions({
   queryKey: ["auth", "user"],
-  queryFn: async () => decodeAuthState(await getAuthUser()),
+  queryFn: () => getAuthUser(),
   staleTime: 5_000,
 });
 
