@@ -189,44 +189,53 @@ it.layer(services)("lesson calendar queue", (test) => {
     }).pipe(Effect.scoped),
   );
 
-  test.effect("a reschedule waiting for the booking lock holds no lock on its lesson", () =>
-    Effect.gen(function* () {
-      const fixture = yield* makeFixture;
-      const service = yield* Lessons;
-      // Another booker, as a staff edit does: it takes the booking lock, then writes the lesson.
-      const other = yield* Effect.acquireRelease(
-        Effect.promise(async () => {
-          const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
-          await client.connect();
-          return client;
-        }),
-        (client) => Effect.promise(() => client.end()),
-      );
-      yield* Effect.promise(async () => {
-        await other.query("begin");
-        await other.query("select app_public.booking_slot_is_free($1, 60)", [fixture.nextTime]);
-      });
-      const reschedule = yield* service
-        .rescheduleMyLesson({
-          studentId: fixture.studentId,
-          lessonId: fixture.lesson.id,
-          scheduledAt: fixture.nextTime,
-        })
-        .pipe(withAuthContext(fixture.sessionId), Effect.flip, Effect.forkChild);
-      yield* Effect.promise(async () => {
-        await waitUntilItBlocksAnother(other);
-        await other.query("set local lock_timeout = '500ms'");
-        await other.query("update app_public.lessons set duration_minutes = 90 where id = $1", [
-          fixture.lesson.id,
-        ]);
-        await other.query("commit");
-      });
-      // The reschedule checked the slot for 60 minutes, so it must not move the 90-minute lesson.
-      expect(yield* Fiber.join(reschedule)).toMatchObject({
-        message: "Lesson changed while it was being rescheduled",
-      });
-    }).pipe(Effect.scoped),
-  );
+  for (const [method, message] of [
+    ["reschedule", "Lesson changed while it was being rescheduled"],
+    ["staff edit", "Lesson changed while it was being edited"],
+  ] as const) {
+    test.effect(`a ${method} waiting for the booking lock holds no lock on its lesson`, () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeFixture;
+        const service = yield* Lessons;
+        // Another booker, as a staff edit does: it takes the booking lock, then writes the lesson.
+        const other = yield* Effect.acquireRelease(
+          Effect.promise(async () => {
+            const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+            await client.connect();
+            return client;
+          }),
+          (client) => Effect.promise(() => client.end()),
+        );
+        yield* Effect.promise(async () => {
+          await other.query("begin");
+          await other.query("select app_public.booking_slot_is_free($1, 60)", [fixture.nextTime]);
+        });
+        const moves = {
+          reschedule: service.rescheduleMyLesson({
+            studentId: fixture.studentId,
+            lessonId: fixture.lesson.id,
+            scheduledAt: fixture.nextTime,
+          }),
+          "staff edit": service.updateLesson(fixture.lesson.id, { scheduledAt: fixture.nextTime }),
+        };
+        const move = yield* moves[method].pipe(
+          withAuthContext(fixture.sessionId),
+          Effect.flip,
+          Effect.forkChild,
+        );
+        yield* Effect.promise(async () => {
+          await waitUntilItBlocksAnother(other);
+          await other.query("set local lock_timeout = '500ms'");
+          await other.query("update app_public.lessons set duration_minutes = 90 where id = $1", [
+            fixture.lesson.id,
+          ]);
+          await other.query("commit");
+        });
+        // The slot was checked for 60 minutes, so the 90-minute lesson must not move.
+        expect(yield* Fiber.join(move)).toMatchObject({ message });
+      }).pipe(Effect.scoped),
+    );
+  }
 
   test.effect("a caller rollback removes the calendar job and the lesson change", () =>
     Effect.gen(function* () {
