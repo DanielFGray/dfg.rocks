@@ -2,9 +2,9 @@ import { Effect, Context, Layer } from "effect";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
 import * as S from "effect/Schema";
 import type { BillingModel, LocationType } from "../../shared/schemas.js";
-import type { DB } from "../../generated/db.js";
+import type { PublicDB } from "../visitor.js";
 
-const visitor = visitorDb<DB>();
+const visitor = visitorDb<PublicDB>();
 
 /** Learner-only work: the rates a learner is billed at. Accounts in general live in People. */
 export class Students extends Context.Service<Students>()("dfg-rocks/students", {

@@ -5,12 +5,13 @@ import { FamilyInviteRole, AccountRole } from "../../shared/schemas.js";
 import { type UserRow, Users } from "./users.js";
 import type { StudentInstrument } from "../../shared/studentProfile.js";
 import { ownerDb, visitorDb } from "@danielfgray/stompbox/visitor";
+import type { PublicDB } from "../visitor.js";
 import type { DB } from "../../generated/db.js";
 import { Forbidden, NotFound } from "@danielfgray/stompbox/http";
 import { Denied } from "../../shared/api/errors.js";
 
 const owner = ownerDb<DB>();
-const visitor = visitorDb<DB>();
+const visitor = visitorDb<PublicDB>();
 
 type ChildRowInput = { readonly id: string; readonly username: string; readonly name: string | null; readonly role: string; readonly is_verified: boolean };
 

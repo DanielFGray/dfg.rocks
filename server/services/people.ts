@@ -2,7 +2,7 @@ import { Effect, Context, Layer } from "effect";
 import * as S from "effect/Schema";
 import { sql } from "kysely";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
-import type { DB } from "../../generated/db.js";
+import type { PublicDB } from "../visitor.js";
 import {
   AssignedMaterial,
   EnrolledCourse,
@@ -20,7 +20,7 @@ import { NotFound } from "@danielfgray/stompbox/http";
  * transaction that `withAuthContext` provides: every method here runs inside
  * one request's transaction, and row security limits what it reads.
  */
-const visitor = visitorDb<DB>();
+const visitor = visitorDb<PublicDB>();
 
 /**
  * Every account, whatever its role. Callers that need learners pass "student" to listPeople;

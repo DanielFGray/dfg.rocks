@@ -53,6 +53,7 @@
         { "name": "VALKEY_KEY_PREFIX", "valkey": "keyPrefix" },
         { "name": "OTEL_EXPORTER_OTLP_ENDPOINT", "value": "http://host.containers.internal:4318" },
         { "name": "OTEL_LOGS_EXPORTER", "value": "otlp" },
+        { "name": "OTEL_METRICS_EXPORTER", "value": "otlp" },
         { "name": "OTEL_TRACES_EXPORTER", "value": "otlp" }
       ],
       "connections": [],

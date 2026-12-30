@@ -2,10 +2,10 @@ import { Effect, Context, Layer } from "effect";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
 import { Denied } from "../../shared/api/errors.js";
 import { MessageParticipant } from "../../shared/schemas.js";
-import type { DB } from "../../generated/db.js";
+import type { PublicDB } from "../visitor.js";
 import * as S from "effect/Schema";
 
-const visitor = visitorDb<DB>();
+const visitor = visitorDb<PublicDB>();
 
 /** Messages between students and staff. */
 export class Messages extends Context.Service<Messages>()("dfg-rocks/messages", {

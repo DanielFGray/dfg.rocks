@@ -16,7 +16,7 @@ type AppModule = typeof import("../app.js");
  * After an edit to any module it loaded, the runner reloads all of them, so the next import of
  * server/app.ts gives a new module. The next request then builds the application again from that
  * module and releases the old one, job runner and pools included, so services and routes always
- * come from one generation of modules.
+ * come from one generation of modules. Once the server stops, no edit is picked up any more.
  *
  * The process does not watch its own files: a restart by a file watcher would end the process
  * without releasing the job runner. After an edit to server/dev.ts or server/shell/, stop the
@@ -52,10 +52,11 @@ export const viteSite = Effect.gen(function* () {
   const importEntry = Effect.promise(() =>
     ssr.runner.import<{ readonly default: ServerEntry }>("virtual:tanstack-start-server-entry"),
   );
-  const app = yield* liveApp(importApp);
+  const { app, stop } = yield* liveApp(importApp);
 
   return {
     api: Effect.flatMap(app, ({ api }) => api),
+    endStreams: Effect.flatMap(stop, ({ endStreams }) => endStreams),
     pages: Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
       // Vite serves files only. Other methods go straight to TanStack Start with their body.

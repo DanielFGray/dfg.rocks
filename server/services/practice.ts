@@ -4,14 +4,14 @@ import { visitorDb } from "@danielfgray/stompbox/visitor";
 import { NotFound } from "@danielfgray/stompbox/http";
 import * as S from "effect/Schema";
 import { sql } from "kysely";
-import type { DB } from "../../generated/db.js";
+import type { PublicDB } from "../visitor.js";
 
 /**
  * This file's queries, typed by the generated tables and run on the visitor
  * transaction that `withAuthContext` provides: every method here runs inside
  * one request's transaction, and row security limits what it reads.
  */
-const visitor = visitorDb<DB>();
+const visitor = visitorDb<PublicDB>();
 
 /** Practice logs and their ratings, and contact form submissions for staff. */
 export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", {

@@ -1,5 +1,6 @@
 import { Clock, Effect, Option, Context, Layer, Schema } from "effect";
 import { sql } from "kysely";
+import type { PublicDB } from "../visitor.js";
 import type { DB } from "../../generated/db.js";
 import { allocatePayment } from "./billingCalculation.js";
 import { isFirstOfMonth } from "./recurringSchedule.js";
@@ -17,7 +18,7 @@ import { NotFound } from "@danielfgray/stompbox/http";
 import { Denied } from "../../shared/api/errors.js";
 
 const owner = ownerDb<DB>();
-const visitor = visitorDb<DB>();
+const visitor = visitorDb<PublicDB>();
 
 export interface CreateBillInput {
   payerId: string;

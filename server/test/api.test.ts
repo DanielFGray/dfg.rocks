@@ -2431,7 +2431,7 @@ describe("DFG Portal API", () => {
         const messages = yield* received.pipe(Effect.timeout("10 seconds"));
         expect(messages).toStrictEqual([
           `data: ${JSON.stringify({ event: "subscribed", queryKeys: [[]] })}\n\n`,
-          `data: ${JSON.stringify({ event: "insert", subject: studentId, queryKeys: [["messages"], ["dashboard"]] })}\n\n`,
+          `data: ${JSON.stringify({ queryKeys: [["messages"], ["dashboard"]] })}\n\n`,
         ]);
       }),
     30_000,

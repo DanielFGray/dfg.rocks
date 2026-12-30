@@ -9,9 +9,9 @@ import { extractNotationTracksFromBytes } from "./notationService.js";
 import { Storage, type StorageLocation } from "./storage.js";
 import { Conflict, NotFound } from "@danielfgray/stompbox/http";
 import { Denied, PayloadTooLarge } from "../../shared/api/errors.js";
-import type { DB } from "../../generated/db.js";
+import type { PublicDB } from "../visitor.js";
 
-const visitor = visitorDb<DB>();
+const visitor = visitorDb<PublicDB>();
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
 const ALLOWED_MIME_PATTERNS = ["application/pdf", /^image\//, /^audio\//, /^video\//] as const;

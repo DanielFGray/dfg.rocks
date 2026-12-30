@@ -3,13 +3,14 @@ import * as S from "effect/Schema";
 import { runnerOn } from "@danielfgray/stompbox/db";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
 import { sql } from "kysely";
+import type { PublicDB } from "../visitor.js";
 import type { DB } from "../../generated/db.js";
 import { MilesStatus, MileageSettings } from "../../shared/api/homeAddresses.js";
 import { makeAddJob } from "../addJob.js";
 import { OwnerPool } from "../pools.js";
 import { DrivingRoutes } from "./drivingRoutes.js";
 
-const visitor = visitorDb<DB>();
+const visitor = visitorDb<PublicDB>();
 
 /** The admin_settings key that holds the mileage settings as one object. */
 const settingsKey = "mileage_settings";

@@ -8,6 +8,7 @@ import type { Testimonial } from "../../shared/schemas.js";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
 import { OwnerPool } from "../pools.js";
 import { runnerOn } from "@danielfgray/stompbox/db";
+import type { PublicDB } from "../visitor.js";
 import type { DB } from "../../generated/db.js";
 
 /**
@@ -15,7 +16,7 @@ import type { DB } from "../../generated/db.js";
  * transaction that `withAuthContext` provides: every method here runs inside
  * one request's transaction, and row security limits what it reads.
  */
-const visitor = visitorDb<DB>();
+const visitor = visitorDb<PublicDB>();
 
 /** Owner queries; row-level security does not limit the owner. */
 
