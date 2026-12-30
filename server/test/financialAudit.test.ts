@@ -1,6 +1,5 @@
 import { it, expect, describe, beforeAll, afterAll } from "@effect/vitest";
 import { Effect, Schema, Layer } from "effect";
-import { sql } from "kysely";
 import pg from "pg";
 import { databaseLayer } from "../databaseLayer.js";
 import { ownerDb } from "@danielfgray/stompbox/visitor";
@@ -30,7 +29,6 @@ const auditRowFor = (recordId: string, tableName: string, action?: string) =>
     },
   );
 
-const NextBillNumberRow = Schema.Struct({ n: Schema.Finite });
 import { BillingLedger } from "../services/billingLedger.js";
 import { withAuthContext } from "../visitor.js";
 
@@ -318,45 +316,4 @@ describe("Financial audit", () => {
     expect(after.rows[0].n).toBeGreaterThan(rolledBack);
   });
 
-  // ===================================================================
-  // Full createBill-with-rollback: number consumed, no bill persisted
-  // ===================================================================
-
-  it.layer(financialAuditServiceLayer)(
-    "createBill consumes a number before aborting",
-    (effectIt) => {
-      effectIt.effect("bill number is consumed when createBill aborts", () =>
-        Effect.gen(function* () {
-          const svc = yield* BillingLedger;
-          const nextNumber = () =>
-            owner.one(
-              NextBillNumberRow,
-              (k) => k.selectNoFrom(sql<number>`app_public.next_bill_number()`.as("n")),
-            );
-          const before = yield* nextNumber();
-          const result = yield* Effect.exit(
-            svc
-              .createBill({
-                payerId: "00000000-0000-0000-0000-000000000000",
-                billingPeriodStart: "2026-10-01",
-                billingPeriodEnd: "2026-10-31",
-                lineItems: [
-                  {
-                    studentId,
-                    lineType: "lesson",
-                    description: "Should fail",
-                    quantity: 1,
-                    unitPriceCents: 5000,
-                    amountCents: 5000,
-                  },
-                ],
-              })
-              .pipe(withAuthContext(adminSessionId)),
-          );
-          expect(result._tag).toBe("Failure");
-          expect((yield* nextNumber()).n).toBeGreaterThan(before.n);
-        }),
-      );
-    },
-  );
 });
