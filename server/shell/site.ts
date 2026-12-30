@@ -1,10 +1,12 @@
 import * as BunHttpServer from "@effect/platform-bun/BunHttpServer";
 import { Config, Context, Effect, Layer } from "effect";
+import * as HttpMiddleware from "effect/http/HttpMiddleware";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerError from "effect/http/HttpServerError";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import type { Scope } from "effect/Scope";
+import { HealthUntraced, RequestSpanHeaders, TracingLayer } from "../tracing.js";
 import { builtSite } from "./built.js";
 import { viteSite } from "./vite.js";
 import type { App } from "../app.js";
@@ -45,7 +47,7 @@ export class Site extends Context.Service<
 // This function accepts the site layer so the server is released before the site.
 // ast-grep-ignore: no-exported-layer-function
 export const serveSite = <E>(site: Layer.Layer<Site, E>, options: { readonly host: string }) =>
-  HttpRouter.serve(routes, { disableLogger: true }).pipe(
+  HttpRouter.serve(siteRoutes).pipe(
     Layer.provide(
       BunHttpServer.layerConfig({
         port: Config.Port("PORT").pipe(Config.withDefault(3000)),
@@ -53,6 +55,10 @@ export const serveSite = <E>(site: Layer.Layer<Site, E>, options: { readonly hos
       }),
     ),
     Layer.provide(site),
+    // HttpServer.serve runs each request in the context this layer is built in, not in the
+    // served layer's outputs. The tracer, the request span header rules and the untraced health
+    // probe are provided here, so the request's server span and everything under it use them.
+    Layer.provide(Layer.mergeAll(TracingLayer, RequestSpanHeaders, HealthUntraced)),
   );
 
 /**
@@ -68,12 +74,23 @@ export const startPage = (fetch: ServerEntry["fetch"], services: App["Service"][
     return HttpServerResponse.fromWeb(response);
   });
 
-const routes = HttpRouter.use((router) =>
+/** The shell's routes: /api, /healthz and the TanStack Start pages. */
+export const siteRoutes = HttpRouter.use((router) =>
   Effect.gen(function* () {
     const site = yield* Site;
     // An unknown /api path answers the API's 404, never a page. "/api/*" also matches "/api".
     yield* router.add("*", "/api/*", site.api);
-    yield* router.add("*", "/healthz", site.api);
+    yield* router.add(
+      "*",
+      "/healthz",
+      Effect.gen(function* () {
+        const response = yield* site.api;
+        // The platform probes every few seconds, so only a failing probe is logged.
+        return response.status === 200
+          ? yield* HttpMiddleware.withLoggerDisabled(Effect.succeed(response))
+          : response;
+      }),
+    );
     yield* router.add("*", "*", site.pages);
   }),
 );

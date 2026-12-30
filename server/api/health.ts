@@ -13,26 +13,28 @@ export const HealthApiGroupLive = HttpApiBuilder.group(Contract, "health", (hand
     handlers.handle(
       "healthz",
       Effect.fnUntraced(function* () {
-        // The API login's pool is the one requests reach through `Visitor.run`; an outage
-        // there fails every request, so `/healthz` must answer 503 when it cannot answer.
-        const api = yield* ApiPool;
-        const databaseDown = yield* api.unsafe("select 1").pipe(
-          Effect.timeout(DATABASE_CHECK_TIMEOUT),
-          Effect.as(false),
-          Effect.catch((cause) =>
-            Effect.logError("Health check: database unreachable", cause).pipe(Effect.as(true)),
-          ),
-        );
-        const worker = yield* Worker;
-        const workerRunning = yield* worker.isRunning;
-        const failed = [
-          ...(databaseDown ? ["database"] : []),
-          ...(!workerRunning ? ["worker"] : []),
-        ];
-        if (failed.length > 0) {
-          return yield* new HealthUnavailableError({ commit, failed });
-        }
-        return { status: "ok" as const, commit };
+        return yield* Effect.gen(function* () {
+          // The API login's pool is the one requests reach through `Visitor.run`; an outage
+          // there fails every request, so `/healthz` must answer 503 when it cannot answer.
+          const api = yield* ApiPool;
+          const databaseDown = yield* api.unsafe("select 1").pipe(
+            Effect.timeout(DATABASE_CHECK_TIMEOUT),
+            Effect.as(false),
+            Effect.catch((cause) =>
+              Effect.logError("Health check: database unreachable", cause).pipe(Effect.as(true)),
+            ),
+          );
+          const worker = yield* Worker;
+          const workerRunning = yield* worker.isRunning;
+          const failed = [
+            ...(databaseDown ? ["database"] : []),
+            ...(!workerRunning ? ["worker"] : []),
+          ];
+          if (failed.length > 0) {
+            return yield* new HealthUnavailableError({ commit, failed });
+          }
+          return { status: "ok" as const, commit };
+        }).pipe(Effect.withTracerEnabled(false));
       }),
     ),
   ),
