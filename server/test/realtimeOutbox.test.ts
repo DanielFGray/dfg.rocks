@@ -58,9 +58,8 @@ it.layer(services, { excludeTestServices: true })("the outbox reader", (test) =>
     Effect.gen(function* () {
       const [rolledBack, kept] = [randomUUID(), randomUUID()];
       const realtime = yield* Realtime;
-      const subscription = yield* realtime.subscribe;
-      const delivered = yield* Stream.fromSubscription(subscription).pipe(
-        Stream.filter((message) => message.subject === kept),
+      const changes = yield* realtime.subscribe([kept]);
+      const delivered = yield* changes.pipe(
         Stream.runHead,
         Effect.timeout("10 seconds"),
         Effect.forkScoped,
@@ -74,7 +73,41 @@ it.layer(services, { excludeTestServices: true })("the outbox reader", (test) =>
       yield* older.end("rollback");
 
       const message = yield* Fiber.join(delivered);
-      expect(Option.map(message, (m) => m.userId)).toEqual(Option.some(kept));
+      expect(message).toEqual(Option.some([["messages"], ["dashboard"]]));
+    }),
+  );
+
+  test.effect("merges changes that arrive before a slow stream reads them", () =>
+    Effect.gen(function* () {
+      const userId = randomUUID();
+      const realtime = yield* Realtime;
+      const slow = yield* realtime.subscribe([userId]);
+      const witness = yield* realtime.subscribe([userId]);
+      const published = yield* witness.pipe(
+        Stream.runHead,
+        Effect.timeout("10 seconds"),
+        Effect.forkScoped,
+      );
+      // One transaction, so one read of the outbox takes all of them.
+      yield* Effect.promise(() =>
+        session.owner.query(
+          `insert into app_private.realtime_events (topic, event, subject)
+           select topic, 'update', $1
+           from generate_series(1, 50), unnest(array['rt:messages', 'rt:lessons']) as topic`,
+          [userId],
+        ),
+      );
+      yield* Fiber.join(published);
+
+      const [first, second] = yield* Effect.all([
+        slow.pipe(Stream.runHead),
+        slow.pipe(Stream.runHead, Effect.timeoutOption("500 millis")),
+      ]);
+
+      expect(Option.map(first, (keys) => keys.map(([name]) => name).sort())).toEqual(
+        Option.some(["admin-lessons", "available-slots", "dashboard", "messages", "my-lessons"]),
+      );
+      expect(Option.isNone(second)).toBe(true);
     }),
   );
 });

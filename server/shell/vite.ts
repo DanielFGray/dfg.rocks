@@ -56,6 +56,7 @@ export const viteSite = Effect.gen(function* () {
 
   return {
     api: Effect.flatMap(app, ({ api }) => api),
+    endStreams: Effect.flatMap(app, ({ endStreams }) => endStreams),
     pages: Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
       // Vite serves files only. Other methods go straight to TanStack Start with their body.

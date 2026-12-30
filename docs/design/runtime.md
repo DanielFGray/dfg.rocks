@@ -2,7 +2,18 @@
 
 Production runs on the server-ansible platform (`~/build/server-ansible`), described by `cartridge.json`. A push of `main` to the control host releases: reconcile builds the Dockerfile from `main`'s committed tree, so the image never sees `.env` or `generated/`. Traefik ends TLS and sets `X-Real-Ip`, the only client-address header the rate limiter trusts. `cartridge.json` asks for Valkey, and the platform sets `VALKEY_URL` and `VALKEY_KEY_PREFIX` (`dfg-rocks:`, the only keys the app's Valkey user may touch). The platform creates `dfg_rocks_owner` and `dfg_rocks_visitor` group roles, a migration login in the owner role, and a NOINHERIT API login in the visitor role. The server prestart runs `bun run migrate`, which installs the graphile-worker schema and applies committed migrations.
 
-The cartridge sets `OTEL_EXPORTER_OTLP_ENDPOINT` to the node collector at `http://host.containers.internal:4318` and sets `OTEL_LOGS_EXPORTER=otlp`. The server exports application and worker logs from Effect under the service name `dfg.rocks`. Console logging remains enabled. The log exporter is off when `OTEL_LOGS_EXPORTER` is unset.
+The cartridge sets `OTEL_EXPORTER_OTLP_ENDPOINT` to the node collector at `http://host.containers.internal:4318` and sets `OTEL_LOGS_EXPORTER=otlp` and `OTEL_METRICS_EXPORTER=otlp`. The server exports application and worker logs and the Effect metrics under the service name `dfg.rocks`. Console logging remains enabled. Each exporter is off when its variable is unset.
+
+## Stopping
+
+On SIGTERM or SIGINT, `runMain` closes the layer graph, so each finalizer runs once. The order is the reverse of the build order (`serveSite` in `server/shell/site.ts`):
+
+1. Event streams (`/api/events`) end. The browser reconnects to the next process.
+2. The server stops taking requests and gives those in flight 3 seconds, then closes their connections.
+3. The job runner stops and waits for its running jobs.
+4. The `LISTEN` connection and the database pools close.
+
+Nomad kills a process that has not exited 5 seconds after the signal (its default `kill_timeout`, which the cartridge cannot change), and a killed process runs no finalizer. A response that stays open until the server ends it must therefore end in `Site.endStreams`. A job still running at the kill stays locked for 4 hours and then runs again.
 
 The server reads each setting with Effect `Config` where it uses it. Worker tasks read `process.env`, and the graphile-worker CLI takes `DATABASE_URL` from the environment.
 

@@ -1,11 +1,12 @@
 import {
+  Cause,
   Config,
   Context,
   Deferred,
   Effect,
   Layer,
+  Metric,
   Option,
-  PubSub,
   Queue,
   Redacted,
   Schedule,
@@ -21,13 +22,28 @@ import { runnerOn } from "@danielfgray/stompbox/db";
 import type { DB } from "../../generated/db.js";
 type QueryKey = readonly string[];
 
-/** A change one signed-in user should see: the client refetches `queryKeys`. */
-type RealtimeMessage = {
-  readonly userId: string;
-  readonly event: string;
-  readonly subject: string;
-  readonly queryKeys: readonly QueryKey[];
+/** One open event stream: whose changes it shows, and those it has not sent yet. */
+type Subscriber = {
+  readonly userIds: ReadonlyArray<string>;
+  /** Topics that changed since the last message: at most one of each, however slow the client. */
+  readonly pending: Set<string>;
+  /** Holds one signal while `pending` has something to send; ends when the streams end. */
+  readonly wake: Queue.Queue<void, Cause.Done>;
 };
+
+const subscriberCount = Metric.gauge("realtime_subscribers", {
+  description: "Open event streams",
+});
+const pendingInvalidations = Metric.gauge("realtime_pending_invalidations", {
+  description: "Changed topics waiting to be sent, over all event streams",
+});
+const coalescedInvalidations = Metric.counter("realtime_invalidations_coalesced_total", {
+  description: "Changes merged into one already waiting on the same stream, so not sent again",
+  incremental: true,
+});
+const outboxEvents = Metric.gauge("realtime_outbox_read_events", {
+  description: "Events the last read of the outbox found waiting",
+});
 
 const CHANNEL_QUERY_KEYS: Record<string, QueryKey[]> = {
   "rt:messages": [["messages"], ["dashboard"]],
@@ -59,7 +75,6 @@ function dedupe(values: Iterable<string>): string[] {
   return [...new Set([...values].filter((value) => value.length > 0))];
 }
 
-
 export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", {
   make: Effect.gen(function* () {
     // The pool is bound here, so the service's methods stay free of
@@ -67,7 +82,63 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
     const pool = yield* OwnerPool;
     const owner = runnerOn<DB, never>(Effect.succeed(pool));
     const databaseUrl = yield* Config.Redacted("DATABASE_URL");
-    const hub = yield* PubSub.unbounded<RealtimeMessage>();
+    const subscribers = new Set<Subscriber>();
+    let closed = false;
+
+    const publish = Effect.fnUntraced(function* (topic: string, userIds: ReadonlyArray<string>) {
+      let added = 0;
+      let coalesced = 0;
+      for (const subscriber of subscribers) {
+        if (!subscriber.userIds.some((id) => userIds.includes(id))) continue;
+        if (subscriber.pending.has(topic)) {
+          coalesced++;
+        } else {
+          subscriber.pending.add(topic);
+          added++;
+          Queue.offerUnsafe(subscriber.wake, undefined);
+        }
+      }
+      yield* Metric.modify(pendingInvalidations, added);
+      yield* Metric.update(coalescedInvalidations, coalesced);
+    });
+
+    /** Takes what the subscriber has not sent yet, as the query keys the client refetches. */
+    const takePending = Effect.fnUntraced(function* (subscriber: Subscriber) {
+      const topics = [...subscriber.pending];
+      subscriber.pending.clear();
+      yield* Metric.modify(pendingInvalidations, -topics.length);
+      return uniqueKeys(topics.flatMap((topic) => CHANNEL_QUERY_KEYS[topic] ?? []));
+    });
+
+    const subscribe = Effect.fnUntraced(function* (userIds: ReadonlyArray<string>) {
+      const subscriber = yield* Effect.acquireRelease(
+        Effect.gen(function* () {
+          const wake = yield* Queue.sliding<void, Cause.Done>(1);
+          const subscriber: Subscriber = { userIds, pending: new Set(), wake };
+          if (closed) Queue.endUnsafe(wake);
+          subscribers.add(subscriber);
+          yield* Metric.modify(subscriberCount, 1);
+          return subscriber;
+        }),
+        Effect.fnUntraced(function* (subscriber) {
+          subscribers.delete(subscriber);
+          yield* Metric.modify(subscriberCount, -1);
+          yield* Metric.modify(pendingInvalidations, -subscriber.pending.size);
+        }),
+      );
+      return Stream.fromQueue(subscriber.wake).pipe(
+        Stream.mapEffect(() => takePending(subscriber)),
+        // A signal can arrive after the send that already took its topic.
+        Stream.filter((queryKeys) => queryKeys.length > 0),
+      );
+    });
+
+    const close = Effect.sync(() => {
+      closed = true;
+      for (const subscriber of subscribers) Queue.endUnsafe(subscriber.wake);
+    });
+    // Also when a later build replaces this one (development), so its streams reconnect to it.
+    yield* Effect.addFinalizer(() => close);
 
     let staffCache: { ids: string[]; expiresAt: number } | null = null;
 
@@ -220,32 +291,6 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
       }
     });
 
-    const processEvent = Effect.fnUntraced(function* (row: {
-      readonly topic: string;
-      readonly event: string;
-      readonly subject: string;
-    }) {
-      const queryKeys = CHANNEL_QUERY_KEYS[row.topic];
-      if (!queryKeys) {
-        return;
-      }
-
-      const userIds = yield* resolveUserIds(row.topic, row.subject);
-      if (userIds.length === 0) {
-        return;
-      }
-
-      yield* PubSub.publishAll(
-        hub,
-        userIds.map((userId) => ({
-          userId,
-          event: row.event,
-          subject: row.subject,
-          queryKeys,
-        })),
-      );
-    });
-
     // Events written before this process started were delivered by whoever listened then.
     let watermark = yield* outboxStart.pipe(Effect.provideService(OwnerPool, pool));
     let waiting = false;
@@ -254,8 +299,12 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
 
     const drainOutbox = Effect.gen(function* () {
       const window = yield* readOutbox(watermark).pipe(Effect.provideService(OwnerPool, pool));
-      for (const row of window.events) {
-        yield* processEvent(row);
+      yield* Metric.update(outboxEvents, window.events.length);
+      // Rows that name the same topic and subject reach the same users, so one lookup serves them.
+      const changes = new Map(window.events.map((row) => [`${row.topic} ${row.subject}`, row]));
+      yield* Metric.update(coalescedInvalidations, window.events.length - changes.size);
+      for (const { topic, subject } of changes.values()) {
+        yield* publish(topic, yield* resolveUserIds(topic, subject));
       }
       if (window.bound !== watermark) {
         watermark = window.bound;
@@ -281,7 +330,8 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
       Effect.gen(function* () {
         const lost = yield* Deferred.make<never, SqlError>();
         const client = yield* connectListenClient(databaseUrl, lost);
-        const notifications = yield* Queue.unbounded<void>();
+        // One signal is enough however many arrive during a read: the next read takes every event.
+        const notifications = yield* Queue.sliding<void>(1);
         client.on("notification", () => {
           Queue.offerUnsafe(notifications, undefined);
         });
@@ -328,13 +378,22 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
     );
 
     return {
-      /** Subscribes within the scope. The subscription holds every later message, for every user. */
-      subscribe: PubSub.subscribe(hub),
+      /**
+       * Subscribes within the scope to changes these users see. The stream gives the query keys to
+       * refetch; changes that arrive faster than it is read are merged.
+       */
+      subscribe,
+      /** Ends every stream, and each later one at once. */
+      close,
     };
   }),
 }) {
   static readonly layer = Layer.effect(this, this.make);
 }
+
+const uniqueKeys = (keys: ReadonlyArray<QueryKey>) => [
+  ...new Map(keys.map((key) => [JSON.stringify(key), key])).values(),
+];
 
 const toSqlError = (message: string) => (cause: unknown) =>
   new SqlError({ reason: new ConnectionError({ cause, message }) });

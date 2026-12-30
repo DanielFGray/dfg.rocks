@@ -25,7 +25,12 @@ type Handler = Effect.Effect<
  */
 export class Site extends Context.Service<
   Site,
-  { readonly api: Handler; readonly pages: Handler }
+  {
+    readonly api: Handler;
+    readonly pages: Handler;
+    /** Ends the responses that stay open until the server ends them, such as event streams. */
+    readonly endStreams: Effect.Effect<void>;
+  }
 >()("dfg-rocks/site", {
   make: Effect.gen(function* () {
     const mode = yield* Config.String("NODE_ENV");
@@ -37,23 +42,34 @@ export class Site extends Context.Service<
   static readonly layerVite = Layer.effect(this, viteSite);
 }
 
+// How long requests in flight have to finish once the server stops. The platform (Nomad) kills the
+// process 5 seconds after its stop signal, and the job runner and pools still have to close.
+const DRAIN_TIMEOUT = "3 seconds";
+
 /**
- * Serves a Site over HTTP. The site is built before the HTTP server and released after it, so on
- * SIGTERM or SIGINT the server stops taking requests first, then the job runner stops, then the
- * database pools close.
+ * Serves a Site over HTTP. On SIGTERM or SIGINT the open streams end, the server stops taking
+ * requests and waits for those in flight, then the job runner stops, then the database pools close.
+ * The layers release in that order, the reverse of the order they are built in.
  */
-// This function accepts the site layer so the server is released before the site.
-// ast-grep-ignore: no-exported-layer-function
-export const serveSite = <E>(site: Layer.Layer<Site, E>, options: { readonly host: string }) =>
-  HttpRouter.serve(routes, { disableLogger: true }).pipe(
+export const serveSite = <E>(site: Layer.Layer<Site, E>, options: { readonly host: string }) => {
+  const server = HttpRouter.serve(routes, { disableLogger: true }).pipe(
     Layer.provide(
       BunHttpServer.layerConfig({
         port: Config.Port("PORT").pipe(Config.withDefault(3000)),
         hostname: Config.String("HOST").pipe(Config.withDefault(options.host)),
+        gracefulShutdownTimeout: Config.succeed(DRAIN_TIMEOUT),
       }),
     ),
-    Layer.provide(site),
   );
+  // Built after the server, so released before it: a stream still open holds the drain.
+  const endStreamsFirst = Layer.effectDiscard(
+    Effect.gen(function* () {
+      const { endStreams } = yield* Site;
+      yield* Effect.addFinalizer(() => endStreams);
+    }),
+  );
+  return endStreamsFirst.pipe(Layer.provide(server), Layer.provide(site));
+};
 
 /**
  * Hands a request to TanStack Start, with the application's services in its request context. Server

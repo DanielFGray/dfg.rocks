@@ -31,6 +31,7 @@ export const builtSite = Effect.gen(function* () {
 
   return {
     api: app.api,
+    endStreams: app.endStreams,
     pages: Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
       if (request.method !== "GET" && request.method !== "HEAD") return yield* page;
