@@ -7,13 +7,14 @@ import { runnerOn, toDatabaseError } from "@danielfgray/stompbox/db";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
 import { NotFound } from "@danielfgray/stompbox/http";
 import { Denied } from "../../shared/api/errors.js";
+import type { PublicDB } from "../visitor.js";
 import type { DB } from "../../generated/db.js";
 
 /**
  * The beta application form's rows. Staff reads and accepts run as the visitor: this file's
  * `visitor` queries execute inside the request transaction that `withAuthContext` opens.
  */
-const visitor = visitorDb<DB>();
+const visitor = visitorDb<PublicDB>();
 
 /** Applications to the hosted beta. The public form saves them; staff list and accept them. */
 export class BetaApplications extends Context.Service<BetaApplications>()(

@@ -2,7 +2,7 @@ import { Effect, Option, Context, Layer } from "effect";
 import { sql } from "kysely";
 import * as S from "effect/Schema";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
-import type { DB } from "../../generated/db.js";
+import type { PublicDB } from "../visitor.js";
 import { ContentVisibility } from "../../shared/schemas.js";
 import { resolveAssignedTrackIndex } from "./notationService.js";
 import { NotFound } from "@danielfgray/stompbox/http";
@@ -12,7 +12,7 @@ import { NotFound } from "@danielfgray/stompbox/http";
  * transaction that `withAuthContext` provides: every method here runs inside
  * one request's transaction, and row security limits what it reads.
  */
-const visitor = visitorDb<DB>();
+const visitor = visitorDb<PublicDB>();
 
 /** The material library. */
 export class Materials extends Context.Service<Materials>()("dfg-rocks/materials", {

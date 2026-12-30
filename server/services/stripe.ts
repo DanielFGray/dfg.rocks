@@ -30,7 +30,7 @@ import { visitorDb } from "@danielfgray/stompbox/visitor";
 import { notConfigured } from "./stripeErrors.js";
 import { Conflict, Forbidden, NotFound, ServiceUnavailable } from "@danielfgray/stompbox/http";
 import { BadGateway } from "../../shared/api/errors.js";
-import type { DB } from "../../generated/db.js";
+import type { PublicDB } from "../visitor.js";
 
 export const stripeApi = "https://api.stripe.com/v1";
 
@@ -39,7 +39,7 @@ export const stripeApi = "https://api.stripe.com/v1";
  * Stripe must use. Pinned so responses and webhook payloads do not follow the account default:
  * the webhook decodes the subscription shape this version defines. Design: docs/design/runtime.md.
  */
-const visitor = visitorDb<DB>();
+const visitor = visitorDb<PublicDB>();
 
 export const stripeApiVersion = "2026-10-28.endive";
 

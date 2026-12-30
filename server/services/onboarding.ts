@@ -7,9 +7,9 @@ import { FinishOnboardingPayload, OnboardingState } from "../../shared/api/onboa
 import { AccountRole } from "../../shared/schemas.js";
 import { Conflict } from "@danielfgray/stompbox/http";
 import * as S from "effect/Schema";
-import type { DB } from "../../generated/db.js";
+import type { PublicDB } from "../visitor.js";
 
-const visitor = visitorDb<DB>();
+const visitor = visitorDb<PublicDB>();
 
 /**
  * Whether a person still has onboarding to do. Staff never do; accounts made before

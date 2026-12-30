@@ -3,12 +3,13 @@ import { sql } from "kysely";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
 import { runnerOn } from "@danielfgray/stompbox/db";
 import { OwnerPool } from "../pools.js";
+import type { PublicDB } from "../visitor.js";
 import type { DB } from "../../generated/db.js";
 import { NoticeChannel, NoticeKind, type NoticeSetting } from "../../shared/notices.js";
 import type { UnsubscribeQuery } from "../../shared/api/notices.js";
 import { Denied } from "../../shared/api/errors.js";
 
-const visitor = visitorDb<DB>();
+const visitor = visitorDb<PublicDB>();
 
 /**
  * Notice settings: each kind of notice reaches a user by each channel unless the user turned that

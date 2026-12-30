@@ -1,9 +1,9 @@
 import { Effect, Context, Layer, Schema as S } from "effect";
 import { visitorDb } from "@danielfgray/stompbox/visitor";
-import type { DB } from "../../generated/db.js";
+import type { PublicDB } from "../visitor.js";
 import { StudentProfile } from "../../shared/studentProfile.js";
 
-const visitor = visitorDb<DB>();
+const visitor = visitorDb<PublicDB>();
 
 /** A student's instruments, experience and background. Every method runs as the visitor. */
 export class StudentProfiles extends Context.Service<StudentProfiles>()(

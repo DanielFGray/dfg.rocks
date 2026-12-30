@@ -12,14 +12,14 @@ import {
 import { extractMaterialIds } from "../../shared/content.js";
 import * as Struct from "effect/Struct";
 import { NotFound } from "@danielfgray/stompbox/http";
-import type { DB } from "../../generated/db.js";
+import type { PublicDB } from "../visitor.js";
 
 /**
  * This file's queries, typed by the generated tables and run on the visitor
  * transaction that `withAuthContext` provides: every method here runs inside
  * one request's transaction, and row security limits what it reads.
  */
-const visitor = visitorDb<DB>();
+const visitor = visitorDb<PublicDB>();
 
 /** Courses, their modules and enrollments. */
 export class Courses extends Context.Service<Courses>()("dfg-rocks/courses", {
