@@ -9,8 +9,7 @@ import { Card } from "../components/ui/Card.js";
 import { Input } from "../components/ui/Input.js";
 import { acceptInvitation } from "../lib/authForms.js";
 import { InviteSearch } from "../../shared/schemas.js";
-import { runServerEffect } from "../lib/serverEffect.js";
-import { Families } from "../../server/services/families.js";
+import { callApi } from "../lib/inProcessCall.js";
 
 const getInvitationPageData = createServerFn({ method: "GET" })
   .validator((data: unknown) => S.decodeUnknownSync(InviteSearch)(data))
@@ -21,15 +20,14 @@ const getInvitationPageData = createServerFn({ method: "GET" })
     }
 
     try {
-      const invitation = await runServerEffect(
-        Families.use((familyService) => familyService.invitation(id, data.code ?? "")),
+      const invitation = await callApi((api) =>
+        api.public.invitation({ params: { id }, query: { code: data.code } }),
       );
       return { invitation, error: null };
     } catch (error) {
       return {
         invitation: null,
-        error:
-          error instanceof Error ? error.message : "This invitation link is invalid or expired.",
+        error: getErrorMessage(error, "This invitation link is invalid or expired."),
       };
     }
   });

@@ -20,6 +20,14 @@ test.describe("account link flows", () => {
     await expect(page.getByTestId("onboarding")).toBeVisible();
   });
 
+  test("accept invite page shows no database text for a malformed link", async ({ page }) => {
+    await page.goto("/accept-invite?id=not-an-invitation&code=x");
+
+    const main = page.getByRole("main");
+    await expect(main.getByRole("heading", { name: "Invalid Invitation" })).toBeVisible();
+    await expect(main).not.toContainText(/uuid|syntax|22P02/i);
+  });
+
   test("confirm delete account page deletes the signed-in account", async ({ page, testing }) => {
     await testing.login({
       username: "test_delete_me",

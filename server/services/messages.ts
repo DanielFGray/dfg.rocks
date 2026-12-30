@@ -10,7 +10,7 @@ const visitor = visitorDb<DB>();
 /** Messages between students and staff. */
 export class Messages extends Context.Service<Messages>()("dfg-rocks/messages", {
   make: Effect.sync(() => ({
-    messages: Effect.fn("messages")(function* (
+    messages: Effect.fn("Messages.messages")(function* (
       values: {
         limit: number;
         offset: number;
@@ -41,7 +41,7 @@ export class Messages extends Context.Service<Messages>()("dfg-rocks/messages", 
         return query;
       });
     }),
-    createMessage: Effect.fn("createMessage")(function* (values: {
+    createMessage: Effect.fn("Messages.createMessage")(function* (values: {
       senderId: string;
       recipientId?: string;
       body: string;
@@ -73,7 +73,7 @@ export class Messages extends Context.Service<Messages>()("dfg-rocks/messages", 
       );
     }),
     /** The accounts in `ids` the visitor may see, with the role that decides their side. */
-    participants: Effect.fn("participants")(function* (ids: readonly string[]) {
+    participants: Effect.fn("Messages.participants")(function* (ids: readonly string[]) {
       if (ids.length === 0) return [];
       return yield* visitor.all(MessageParticipant, (k) =>
         k
@@ -82,7 +82,7 @@ export class Messages extends Context.Service<Messages>()("dfg-rocks/messages", 
           .where("id", "in", ids),
       );
     }),
-    markMessageRead: Effect.fn("markMessageRead")(function* (messageId: string) {
+    markMessageRead: Effect.fn("Messages.markMessageRead")(function* (messageId: string) {
       yield* visitor.exec((k) =>
         k.updateTable("app_public.messages").set({ is_read: true }).where("id", "=", messageId),
       );

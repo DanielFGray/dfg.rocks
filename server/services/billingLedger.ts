@@ -359,7 +359,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         if (result.errors > 0) yield* Effect.logWarning("Monthly billing reported errors", result);
         return result;
       }),
-      createBill: Effect.fn("createBill")(function* (input: CreateBillInput) {
+      createBill: Effect.fn("BillingLedger.createBill")(function* (input: CreateBillInput) {
         const subtotalCents = input.lineItems.reduce((sum, li) => sum + li.amountCents, 0);
         const discountCents = input.discountCents ?? 0;
         const taxCents = input.taxCents ?? 0;
@@ -439,7 +439,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         return b;
       }),
 
-      issueBill: Effect.fn("issueBill")(function* (billId: string) {
+      issueBill: Effect.fn("BillingLedger.issueBill")(function* (billId: string) {
         const issued = yield* visitor.maybe(
           BillColumns,
           (k) =>
@@ -475,7 +475,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         });
       }),
 
-      getBill: Effect.fn("getBill")(function* (billId: string) {
+      getBill: Effect.fn("BillingLedger.getBill")(function* (billId: string) {
         const [billResult, lineItemsResult, adjustmentsResult, creditApplicationsResult] = yield* Effect.all([
           visitor.all(BillColumns, (k) =>
             k.selectFrom("app_public.bills").selectAll().where("id", "=", billId),
@@ -503,14 +503,14 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
 };
       }),
 
-      billLineItems: Effect.fn("billLineItems")(function* (billId: string) {
+      billLineItems: Effect.fn("BillingLedger.billLineItems")(function* (billId: string) {
         const items = yield* visitor.all(BillLineItemColumns, (k) =>
           k.selectFrom("app_public.bill_line_items").selectAll().where("bill_id", "=", billId).orderBy("created_at"),
         );
         return items;
       }),
 
-      listPayerBills: Effect.fn("listPayerBills")(function* (payerId: string) {
+      listPayerBills: Effect.fn("BillingLedger.listPayerBills")(function* (payerId: string) {
         return yield* visitor.all(BillColumns, (k) =>
           k
             .selectFrom("app_public.bills")
@@ -522,7 +522,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
 
       // Single-booking bills for lessons in the month, newest lesson last. Cancelled
       // and voided bills are left out: nobody owes them.
-      listLessonBills: Effect.fn("listLessonBills")(function* (billingMonth: string) {
+      listLessonBills: Effect.fn("BillingLedger.listLessonBills")(function* (billingMonth: string) {
         if (!isFirstOfMonth(billingMonth)) {
           return yield* new Denied({
             message: "month must be the first day of a month (YYYY-MM-01)",
@@ -575,7 +575,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         }));
       }),
 
-      voidBill: Effect.fn("voidBill")(function* (input: VoidBillInput) {
+      voidBill: Effect.fn("BillingLedger.voidBill")(function* (input: VoidBillInput) {
         const bill = yield* visitor.maybe(
           Schema.Struct({ id: Schema.String, status: Schema.String, payer_id: Schema.String }),
           (k) =>
@@ -614,7 +614,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         );
       }),
 
-      cancelBill: Effect.fn("cancelBill")(function* (billId: string) {
+      cancelBill: Effect.fn("BillingLedger.cancelBill")(function* (billId: string) {
         const cancelled = yield* visitor.maybe(
           BillColumns,
           (k) =>
@@ -642,7 +642,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         });
       }),
 
-      recordPayment: Effect.fn("recordPayment")(function* (input: RecordPaymentInput) {
+      recordPayment: Effect.fn("BillingLedger.recordPayment")(function* (input: RecordPaymentInput) {
         if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
           return yield* new ValidationError({
             message: "Payment amount must be a positive number of cents",
@@ -820,7 +820,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           return p;
       }),
 
-      listPayerPayments: Effect.fn("listPayerPayments")(function* (payerId: string) {
+      listPayerPayments: Effect.fn("BillingLedger.listPayerPayments")(function* (payerId: string) {
         return yield* visitor.all(PaymentColumns, (k) =>
           k
             .selectFrom("app_public.payments")
@@ -830,7 +830,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         );
       }),
 
-      applyCredit: Effect.fn("applyCredit")(function* (input: ApplyCreditInput) {
+      applyCredit: Effect.fn("BillingLedger.applyCredit")(function* (input: ApplyCreditInput) {
           if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
             return yield* new ValidationError({
               message: "Credit application must be a positive number of cents",
@@ -936,7 +936,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           return application;
       }),
 
-      createAdjustment: Effect.fn("createAdjustment")(function* (input: CreateAdjustmentInput) {
+      createAdjustment: Effect.fn("BillingLedger.createAdjustment")(function* (input: CreateAdjustmentInput) {
         if (!Number.isInteger(input.amountCents) || input.amountCents === 0) {
           return yield* new ValidationError({
             message: "Adjustment must be a non-zero number of cents",
@@ -990,7 +990,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           );
       }),
 
-      processRefund: Effect.fn("processRefund")(function* (input: ProcessRefundInput) {
+      processRefund: Effect.fn("BillingLedger.processRefund")(function* (input: ProcessRefundInput) {
 
           const payment = yield* visitor.maybe(
             PaymentColumns,
@@ -1043,7 +1043,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           );
       }),
 
-      listPayerCredits: Effect.fn("listPayerCredits")(function* (payerId: string) {
+      listPayerCredits: Effect.fn("BillingLedger.listPayerCredits")(function* (payerId: string) {
         return yield* visitor.all(CreditColumns, (k) =>
           k
             .selectFrom("app_public.credits")
@@ -1053,7 +1053,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         );
       }),
 
-      issueCredit: Effect.fn("issueCredit")(function* (input: IssueCreditInput) {
+      issueCredit: Effect.fn("BillingLedger.issueCredit")(function* (input: IssueCreditInput) {
         if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
           return yield* new ValidationError({
             message: "Credit amount must be a positive number of cents",
@@ -1092,14 +1092,14 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         );
       }),
 
-      getPayerBalance: Effect.fn("getPayerBalance")(function* (payerId: string) {
+      getPayerBalance: Effect.fn("BillingLedger.getPayerBalance")(function* (payerId: string) {
         const ledgerOf = yield* payerLedgers([payerId]);
         return ledgerOf(payerId).balance;
       }),
 
       // Discount/Tax configuration operations
 
-      createDiscount: Effect.fn("createDiscount")(function* (input: DiscountInput) {
+      createDiscount: Effect.fn("BillingLedger.createDiscount")(function* (input: DiscountInput) {
         if (
           input.discountType === "percentage" &&
           (input.discountValue < 1 || input.discountValue > 100)
@@ -1142,7 +1142,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         return discount;
       }),
 
-      updateDiscount: Effect.fn("updateDiscount")(function* (
+      updateDiscount: Effect.fn("BillingLedger.updateDiscount")(function* (
         discountId: string,
         input: Partial<DiscountInput>,
       ) {
@@ -1184,7 +1184,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         return discount;
       }),
 
-      listPayerDiscounts: Effect.fn("listPayerDiscounts")(function* (payerId: string) {
+      listPayerDiscounts: Effect.fn("BillingLedger.listPayerDiscounts")(function* (payerId: string) {
         return yield* visitor.all(DiscountColumns, (k) =>
           k
             .selectFrom("app_public.discounts")
@@ -1194,7 +1194,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         );
       }),
 
-      createTaxRate: Effect.fn("createTaxRate")(function* (input: TaxRateInput) {
+      createTaxRate: Effect.fn("BillingLedger.createTaxRate")(function* (input: TaxRateInput) {
         if (
           !Number.isFinite(input.ratePercent) ||
           Math.round(input.ratePercent * 100) !== input.ratePercent * 100 ||
@@ -1232,7 +1232,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
           );
       }),
 
-      updateTaxRate: Effect.fn("updateTaxRate")(function* (
+      updateTaxRate: Effect.fn("BillingLedger.updateTaxRate")(function* (
         taxRateId: string,
         input: Partial<TaxRateInput>,
       ) {
@@ -1268,13 +1268,13 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         return rate;
       }),
 
-      listTaxRates: Effect.fn("listTaxRates")(function* () {
+      listTaxRates: Effect.fn("BillingLedger.listTaxRates")(function* () {
         return yield* visitor.all(TaxRateColumns, (k) =>
           k.selectFrom("app_public.tax_rates").selectAll().orderBy("effective_from", "desc"),
         );
       }),
 
-      createTaxExemption: Effect.fn("createTaxExemption")(function* (input: TaxExemptionInput) {
+      createTaxExemption: Effect.fn("BillingLedger.createTaxExemption")(function* (input: TaxExemptionInput) {
         const userId = yield* visitor.one(
           UserIdRow,
           (k) =>
@@ -1302,7 +1302,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         );
       }),
 
-      listPayerTaxExemptions: Effect.fn("listPayerTaxExemptions")(function* (payerId: string) {
+      listPayerTaxExemptions: Effect.fn("BillingLedger.listPayerTaxExemptions")(function* (payerId: string) {
         return yield* visitor.all(TaxExemptionColumns, (k) =>
           k
             .selectFrom("app_public.tax_exemptions")
@@ -1312,7 +1312,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         );
       }),
 
-      listPayers: Effect.fn("listPayers")(function* () {
+      listPayers: Effect.fn("BillingLedger.listPayers")(function* () {
         // A payer is anyone who pays for a student, plus anyone who still holds
         // ledger rows after a family change moved their students elsewhere. Users
         // of other roles pay for their own lessons but are listed only once billed.
@@ -1384,7 +1384,7 @@ export class BillingLedger extends Context.Service<BillingLedger>()("dfg-rocks/b
         });
       }),
 
-      getPayerBillingDetail: Effect.fn("getPayerBillingDetail")(function* (payerId: string) {
+      getPayerBillingDetail: Effect.fn("BillingLedger.getPayerBillingDetail")(function* (payerId: string) {
         const payer = yield* Effect.fromOption(
           yield* visitor.maybe(
             PayerRow,

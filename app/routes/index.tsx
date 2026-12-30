@@ -495,7 +495,7 @@ function ContactSection() {
             // call resolves; only a failed request rejects.
             contactFn({ data: formData })
               .catch((err) => {
-                setError(err instanceof Error ? err.message : "Failed to send message");
+                setError(getErrorMessage(err, "Failed to send message"));
               })
               .finally(() => setPending(false));
           }}

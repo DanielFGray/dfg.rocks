@@ -15,37 +15,33 @@ export type GoogleUserInfo = {
 /** The two things signing in asks of Google: where to send the browser, and who came back. */
 export class GoogleIdentity extends Context.Service<GoogleIdentity>()("dfg-rocks/googleIdentity", {
   make: Effect.succeed({
-    authorizationUrl: (
+    authorizationUrl: Effect.fn("GoogleIdentity.authorizationUrl")(function* (
       rootUrl: string,
       state: string,
       codeVerifier: string,
-    ): Effect.Effect<URL, ServiceUnavailable> =>
-      Effect.map(googleClient(rootUrl), (client) => {
-        const url = client.createAuthorizationURL(state, codeVerifier, [
-          "openid",
-          "email",
-          "profile",
-        ]);
-        url.searchParams.set("access_type", "offline");
-        return url;
-      }),
-    signIn: (
+    ) {
+      const client = yield* googleClient(rootUrl);
+      const url = client.createAuthorizationURL(state, codeVerifier, [
+        "openid",
+        "email",
+        "profile",
+      ]);
+      url.searchParams.set("access_type", "offline");
+      return url;
+    }),
+    signIn: Effect.fn("GoogleIdentity.signIn")(function* (
       rootUrl: string,
       code: string,
       codeVerifier: string,
-    ): Effect.Effect<
-      { userInfo: GoogleUserInfo; tokens: unknown },
-      ServiceUnavailable | BadGateway | Denied
-    > =>
-      Effect.gen(function* () {
-        const client = yield* googleClient(rootUrl);
-        const tokens = yield* Effect.tryPromise({
-          try: () => client.validateAuthorizationCode(code, codeVerifier),
-          catch: (error) => mapOAuthError("google", error),
-        });
-        const userInfo = yield* fetchUserInfo(tokens.accessToken());
-        return { userInfo, tokens: tokens.data };
-      }),
+    ) {
+      const client = yield* googleClient(rootUrl);
+      const tokens = yield* Effect.tryPromise({
+        try: () => client.validateAuthorizationCode(code, codeVerifier),
+        catch: (error) => mapOAuthError("google", error),
+      });
+      const userInfo = yield* fetchUserInfo(tokens.accessToken());
+      return { userInfo, tokens: tokens.data };
+    }),
   }),
 }) {
   static readonly layer = Layer.effect(this, this.make);

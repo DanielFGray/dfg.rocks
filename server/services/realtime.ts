@@ -110,7 +110,7 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
       return uniqueKeys(topics.flatMap((topic) => CHANNEL_QUERY_KEYS[topic] ?? []));
     });
 
-    const subscribe = Effect.fnUntraced(function* (userIds: ReadonlyArray<string>) {
+    const subscribe = Effect.fn("Realtime.subscribe")(function* (userIds: ReadonlyArray<string>) {
       const subscriber = yield* Effect.acquireRelease(
         Effect.gen(function* () {
           const wake = yield* Queue.sliding<void, Cause.Done>(1);
@@ -136,7 +136,7 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
     const close = Effect.sync(() => {
       closed = true;
       for (const subscriber of subscribers) Queue.endUnsafe(subscriber.wake);
-    });
+    }).pipe(Effect.withSpan("Realtime.close"));
     // Also when a later build replaces this one (development), so its streams reconnect to it.
     yield* Effect.addFinalizer(() => close);
 
@@ -148,13 +148,11 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
         return staffCache.ids;
       }
 
-      const rows = yield* owner.all(
-        StaffIdColumns,
-        (k) =>
-          k
-            .selectFrom("app_public.users")
-            .select("id")
-            .where((eb) => eb.or([eb("role", "=", "admin"), eb("role", "=", "teacher")])),
+      const rows = yield* owner.all(StaffIdColumns, (k) =>
+        k
+          .selectFrom("app_public.users")
+          .select("id")
+          .where((eb) => eb.or([eb("role", "=", "admin"), eb("role", "=", "teacher")])),
       );
 
       const ids = rows.map((row) => row.id);
@@ -170,20 +168,17 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
       const familyIds =
         userIds.length === 0
           ? []
-          : (yield* owner.all(
-              UserIdColumns,
-              (k) =>
-                k
-                  .selectFrom("app_public.family_memberships as fm_source")
-                  .innerJoin(
-                    "app_public.family_memberships as fm_related",
-                    "fm_related.family_id",
-                    "fm_source.family_id",
-                  )
-                  .select("fm_related.user_id")
-                  .where("fm_source.user_id", "in", userIds),
-              )
-            ).map((row) => row.user_id);
+          : (yield* owner.all(UserIdColumns, (k) =>
+              k
+                .selectFrom("app_public.family_memberships as fm_source")
+                .innerJoin(
+                  "app_public.family_memberships as fm_related",
+                  "fm_related.family_id",
+                  "fm_source.family_id",
+                )
+                .select("fm_related.user_id")
+                .where("fm_source.user_id", "in", userIds),
+            )).map((row) => row.user_id);
 
       const staffIds = options.includeStaff ? yield* getStaffIds() : [];
       return dedupe([...userIds, ...familyIds, ...staffIds]);
@@ -193,13 +188,11 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
       expandUserIds([studentId], { includeStaff: true });
 
     const usersForCourse = Effect.fnUntraced(function* (courseId: string) {
-      const rows = yield* owner.all(
-        StudentIdColumns,
-        (k) =>
-          k
-            .selectFrom("app_public.enrollments")
-            .select("student_id")
-            .where("course_id", "=", courseId),
+      const rows = yield* owner.all(StudentIdColumns, (k) =>
+        k
+          .selectFrom("app_public.enrollments")
+          .select("student_id")
+          .where("course_id", "=", courseId),
       );
 
       return yield* expandUserIds(
@@ -209,14 +202,12 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
     });
 
     const usersForModule = Effect.fnUntraced(function* (moduleId: string) {
-      const rows = yield* owner.all(
-        StudentIdColumns,
-        (k) =>
-          k
-            .selectFrom("app_public.modules as m")
-            .innerJoin("app_public.enrollments as e", "e.course_id", "m.course_id")
-            .select("e.student_id")
-            .where("m.id", "=", moduleId),
+      const rows = yield* owner.all(StudentIdColumns, (k) =>
+        k
+          .selectFrom("app_public.modules as m")
+          .innerJoin("app_public.enrollments as e", "e.course_id", "m.course_id")
+          .select("e.student_id")
+          .where("m.id", "=", moduleId),
       );
 
       return yield* expandUserIds(
@@ -226,21 +217,19 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
     });
 
     const usersForMaterial = Effect.fnUntraced(function* (materialId: string) {
-      const rows = yield* owner.all(
-        StudentIdColumns,
-        (k) =>
-          k
-            .selectFrom("app_public.student_materials")
-            .select("student_id")
-            .where("material_id", "=", materialId)
-            .union(
-              k
-                .selectFrom("app_public.module_materials as mm")
-                .innerJoin("app_public.modules as m", "m.id", "mm.module_id")
-                .innerJoin("app_public.enrollments as e", "e.course_id", "m.course_id")
-                .select("e.student_id")
-                .where("mm.material_id", "=", materialId),
-            ),
+      const rows = yield* owner.all(StudentIdColumns, (k) =>
+        k
+          .selectFrom("app_public.student_materials")
+          .select("student_id")
+          .where("material_id", "=", materialId)
+          .union(
+            k
+              .selectFrom("app_public.module_materials as mm")
+              .innerJoin("app_public.modules as m", "m.id", "mm.module_id")
+              .innerJoin("app_public.enrollments as e", "e.course_id", "m.course_id")
+              .select("e.student_id")
+              .where("mm.material_id", "=", materialId),
+          ),
       );
 
       return yield* expandUserIds(
@@ -250,13 +239,8 @@ export class Realtime extends Context.Service<Realtime>()("dfg-rocks/realtime", 
     });
 
     const usersForLesson = Effect.fnUntraced(function* (lessonId: string) {
-      const row = yield* owner.maybe(
-        StudentIdColumns,
-        (k) =>
-          k
-            .selectFrom("app_public.lessons")
-            .select("student_id")
-            .where("id", "=", lessonId),
+      const row = yield* owner.maybe(StudentIdColumns, (k) =>
+        k.selectFrom("app_public.lessons").select("student_id").where("id", "=", lessonId),
       );
       return yield* Option.match(row, {
         onNone: getStaffIds,

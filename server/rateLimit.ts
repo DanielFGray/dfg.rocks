@@ -51,11 +51,14 @@ export type RateLimitRule = keyof typeof rules;
 const countedRateLimit = Effect.gen(function* () {
   const limiter = yield* RateLimiter;
   return {
-    check: (name: RateLimitRule, headers: Record<string, string | undefined>) => {
+    check: Effect.fn("RateLimit.check")(function* (
+      name: RateLimitRule,
+      headers: Record<string, string | undefined>,
+    ) {
       const rule: Rule = rules[name];
       // Requests without a proxy-set address share one bucket, so they are limited rather than exempt.
       const caller = clientIdentifierFromHeaders(headers) ?? "unknown";
-      return limiter
+      return yield* limiter
         .consume({
           key: `${name}:${caller}`,
           algorithm: "fixed-window",
@@ -76,14 +79,17 @@ const countedRateLimit = Effect.gen(function* () {
           }),
           Effect.asVoid,
         );
-    },
+    }),
   };
 });
 export class RateLimit extends Context.Service<RateLimit>()("dfg-rocks/rateLimit", {
   make: Effect.gen(function* () {
     if ((yield* Config.String("NODE_ENV")) !== "production")
       return {
-        check: (_rule: RateLimitRule, _headers: Record<string, string | undefined>) => Effect.void,
+        check: Effect.fn("RateLimit.check")(function* (
+          _rule: RateLimitRule,
+          _headers: Record<string, string | undefined>,
+        ) {}),
       };
     return yield* countedRateLimit;
   }),
@@ -91,7 +97,10 @@ export class RateLimit extends Context.Service<RateLimit>()("dfg-rocks/rateLimit
   static readonly layer = Layer.effect(this, this.make).pipe(Layer.provide(RateLimiterValkey));
   static readonly layerCounted = Layer.effect(this, countedRateLimit);
   static readonly layerTest = Layer.succeed(this, {
-    check: (_rule: RateLimitRule, _headers: Record<string, string | undefined>) => Effect.void,
+    check: Effect.fn("RateLimit.check")(function* (
+      _rule: RateLimitRule,
+      _headers: Record<string, string | undefined>,
+    ) {}),
   });
 }
 

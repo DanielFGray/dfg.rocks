@@ -17,7 +17,7 @@ const visitor = visitorDb<DB>();
 /** The material library. */
 export class Materials extends Context.Service<Materials>()("dfg-rocks/materials", {
   make: Effect.succeed({
-    library: Effect.fn("library")(function* (values: { limit: number; offset: number }) {
+    library: Effect.fn("Materials.library")(function* (values: { limit: number; offset: number }) {
         return yield* visitor.all(MaterialColumns, (k) =>
           k
             .selectFrom("app_public.materials")
@@ -35,30 +35,12 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
             .offset(values.offset),
         );
       }),
-      assignments: Effect.fn("assignments")(function* (studentId?: string) {
+      /**
+       * The assignments the visitor may see, or those of one student, each with that student's
+       * listening time. Staff see every student's, and a parent every child's.
+       */
+      assignments: Effect.fn("Materials.assignments")(function* (studentId?: string) {
         return yield* visitor.all(AssignmentMaterialColumns, (k) => {
-          let q = k
-            .selectFrom("app_public.student_materials as sm")
-            .innerJoin("app_public.materials as m", "m.id", "sm.material_id")
-            .select((eb) => [
-              "m.id",
-              "m.title",
-              "m.original_filename",
-              "m.mime_type",
-              eb.cast<number>("m.file_size", "integer").as("file_size"),
-              "m.visibility",
-              "m.notation_tracks",
-              "sm.assigned_track_index",
-            ]);
-          if (studentId) {
-            q = q.where("sm.student_id", "=", studentId);
-          }
-          return q;
-        });
-      }),
-      /** Every assignment with the student's listening time, or those of one student. For staff. */
-      assignedToStudents: Effect.fn("assignedToStudents")(function* (studentId?: string) {
-        return yield* visitor.all(StudentAssignmentColumns, (k) => {
           let q = k
             .selectFrom("app_public.student_materials as sm")
             .innerJoin("app_public.materials as m", "m.id", "sm.material_id")
@@ -85,7 +67,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
           return q;
         });
       }),
-      assignStudentMaterial: Effect.fn("assignStudentMaterial")(function* (values: {
+      assignStudentMaterial: Effect.fn("Materials.assignStudentMaterial")(function* (values: {
         studentId: string;
         materialId: string;
         assignedTrackIndex?: number | null;
@@ -120,7 +102,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
             ),
         );
       }),
-      unassignStudentMaterial: Effect.fn("unassignStudentMaterial")(function* (
+      unassignStudentMaterial: Effect.fn("Materials.unassignStudentMaterial")(function* (
         studentId: string,
         materialId: string,
       ) {
@@ -135,7 +117,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
        * The student's listening time and self-reviews for one assignment. RLS also shows a
        * parent every child's rows, so the student is chosen here.
        */
-      assignmentTracking: Effect.fn("assignmentTracking")(function* (values: {
+      assignmentTracking: Effect.fn("Materials.assignmentTracking")(function* (values: {
         studentId: string;
         materialId: string;
       }) {
@@ -158,7 +140,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
         );
         return { listened_seconds: Option.getOrNull(progress)?.listened_seconds ?? 0, reviews };
       }),
-      recordAssignmentPlayback: Effect.fn("recordAssignmentPlayback")(function* (values: {
+      recordAssignmentPlayback: Effect.fn("Materials.recordAssignmentPlayback")(function* (values: {
         studentId: string;
         materialId: string;
         seconds: number;
@@ -190,7 +172,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
               .returning(["material_id", "listened_seconds", "updated_at"]),
         );
       }),
-      createAssignmentReview: Effect.fn("createAssignmentReview")(function* (values: {
+      createAssignmentReview: Effect.fn("Materials.createAssignmentReview")(function* (values: {
         studentId: string;
         materialId: string;
         stars: number;
@@ -227,7 +209,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
               .returning(["id", "material_id", "stars", "listened_seconds", "created_at"]),
         );
       }),
-      assignmentNotes: Effect.fn("assignmentNotes")(function* (materialId: string) {
+      assignmentNotes: Effect.fn("Materials.assignmentNotes")(function* (materialId: string) {
         return Option.getOrNull(
           yield* visitor.maybe(
             AssignmentNotesRow,
@@ -239,7 +221,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
           ),
         );
       }),
-      upsertAssignmentNotes: Effect.fn("upsertAssignmentNotes")(function* (values: {
+      upsertAssignmentNotes: Effect.fn("Materials.upsertAssignmentNotes")(function* (values: {
         studentId: string;
         materialId: string;
         body: string;
@@ -263,7 +245,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
               .returning(["id", "student_id", "material_id", "body", "created_at", "updated_at"]),
         );
       }),
-      assignMaterial: Effect.fn("assignMaterial")(function* (values: {
+      assignMaterial: Effect.fn("Materials.assignMaterial")(function* (values: {
         studentId: string;
         materialId: string;
         assignedTrackIndex: number | string | null | undefined;
@@ -298,7 +280,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
             ),
         );
       }),
-      unassignMaterial: Effect.fn("unassignMaterial")(function* (
+      unassignMaterial: Effect.fn("Materials.unassignMaterial")(function* (
         studentId: string,
         materialId: string,
       ) {
@@ -309,7 +291,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
             .where("material_id", "=", materialId),
         );
       }),
-      deleteMaterial: Effect.fn("deleteMaterial")(function* (id: string) {
+      deleteMaterial: Effect.fn("Materials.deleteMaterial")(function* (id: string) {
         const row = yield* visitor.maybe(
           S.Struct({ id: S.String }),
           (k) =>
@@ -319,7 +301,7 @@ export class Materials extends Context.Service<Materials>()("dfg-rocks/materials
           new NotFound({ message: "Material not found" }),
         );
       }),
-      assertAssignedMaterial: Effect.fn("assertAssignedMaterial")(function* (materialId: string) {
+      assertAssignedMaterial: Effect.fn("Materials.assertAssignedMaterial")(function* (materialId: string) {
         const row = yield* visitor.maybe(
           S.Struct({ material_id: S.String }),
           (k) =>
@@ -361,6 +343,7 @@ const MaterialColumns = S.Struct({
 });
 
 const AssignmentMaterialColumns = S.Struct({
+  student_id: S.String,
   id: S.String,
   title: S.String,
   original_filename: S.String,
@@ -369,11 +352,6 @@ const AssignmentMaterialColumns = S.Struct({
   visibility: ContentVisibility,
   notation_tracks: S.NullOr(S.Unknown),
   assigned_track_index: S.NullOr(S.Finite),
-});
-
-const StudentAssignmentColumns = S.Struct({
-  ...AssignmentMaterialColumns.fields,
-  student_id: S.String,
   listened_seconds: S.Finite,
 });
 

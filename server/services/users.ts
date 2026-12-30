@@ -21,8 +21,10 @@ export class Users extends Context.Service<Users>()("dfg-rocks/users", {
     // pool is provided.
     const owner = runnerOn<DB, never>(Effect.succeed(yield* OwnerPool));
 
-    const primaryEmailForUser = (userId: string) =>
-      owner.maybe(PrimaryEmail, (k) =>
+    const primaryEmailForUser = Effect.fn("Users.primaryEmailForUser")(function* (
+      userId: string,
+    ) {
+      return yield* owner.maybe(PrimaryEmail, (k) =>
         k
           .selectFrom("app_public.user_emails")
           .select("email")
@@ -31,11 +33,12 @@ export class Users extends Context.Service<Users>()("dfg-rocks/users", {
           .orderBy("is_verified", "desc")
           .orderBy("id", "desc"),
       );
+    });
 
     return {
       primaryEmailForUser,
 
-      profileById: Effect.fn("profileById")(function* (userId: string) {
+      profileById: Effect.fn("Users.profileById")(function* (userId: string) {
         return yield* owner.one(
           ProfileRow,
           (k) =>
@@ -58,7 +61,7 @@ export class Users extends Context.Service<Users>()("dfg-rocks/users", {
         );
       }),
 
-      sessionFromUser: Effect.fn("sessionFromUser")(function* (user: UserRow) {
+      sessionFromUser: Effect.fn("Users.sessionFromUser")(function* (user: UserRow) {
         const { token, expiresAt } = yield* sessions.createSession(user.id);
         const email = Option.getOrElse(
           Option.map(yield* primaryEmailForUser(user.id), (row) => row.email ?? ""),

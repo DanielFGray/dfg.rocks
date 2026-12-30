@@ -2,7 +2,7 @@
 
 Production runs on the server-ansible platform (`~/build/server-ansible`), described by `cartridge.json`. A push of `main` to the control host releases: reconcile builds the Dockerfile from `main`'s committed tree, so the image never sees `.env` or `generated/`. Traefik ends TLS and sets `X-Real-Ip`, the only client-address header the rate limiter trusts. `cartridge.json` asks for Valkey, and the platform sets `VALKEY_URL` and `VALKEY_KEY_PREFIX` (`dfg-rocks:`, the only keys the app's Valkey user may touch). The platform creates `dfg_rocks_owner` and `dfg_rocks_visitor` group roles, a migration login in the owner role, and a NOINHERIT API login in the visitor role. The server prestart runs `bun run migrate`, which installs the graphile-worker schema and applies committed migrations.
 
-The cartridge sets `OTEL_EXPORTER_OTLP_ENDPOINT` to the node collector at `http://host.containers.internal:4318` and sets `OTEL_LOGS_EXPORTER=otlp` and `OTEL_METRICS_EXPORTER=otlp`. The server exports application and worker logs and the Effect metrics under the service name `dfg.rocks`. Console logging remains enabled. Each exporter is off when its variable is unset.
+The cartridge sets `OTEL_EXPORTER_OTLP_ENDPOINT` to the node collector at `http://host.containers.internal:4318`, `OTEL_LOGS_EXPORTER=otlp`, `OTEL_METRICS_EXPORTER=otlp` and `OTEL_TRACES_EXPORTER=otlp`. The server exports application and worker logs, spans and Effect metrics under the service name `dfg.rocks`; outside production the Effect DevTools also receive every span. Console logging remains enabled. Each signal exports only when the collector is set and its own exporter variable names otlp. Every HTTP request writes one response log line (method, path, status); a passing `/healthz` probe writes none and is not traced, while a failing probe logs its cause and its 503 line. Every service method runs in a `Feature.method` span, each database query in a database span, and each worker job in a `Worker.job` span. The request span records only the `x-ui-action` and `x-ui-feature` request headers. Effect redacts all URL query parameter values in telemetry, including nested redirect URLs. TanStack Start server functions receive the request context along with application services, so their spans and logs share the request trace.
 
 ## Stopping
 
@@ -12,6 +12,7 @@ On SIGTERM or SIGINT, `runMain` closes the layer graph, so each finalizer runs o
 2. The server stops taking requests and gives those in flight 3 seconds, then closes their connections.
 3. The job runner stops and waits for its running jobs.
 4. The `LISTEN` connection and the database pools close.
+5. The OTLP exporters flush pending logs, spans and metrics.
 
 Nomad kills a process that has not exited 5 seconds after the signal (its default `kill_timeout`, which the cartridge cannot change), and a killed process runs no finalizer. A response that stays open until the server ends it must therefore end in `Site.endStreams`. A job still running at the kill stays locked for 4 hours and then runs again.
 

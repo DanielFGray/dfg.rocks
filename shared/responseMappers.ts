@@ -33,32 +33,6 @@ const testimonialRoleLabels = {
   teacher: "Teacher",
 } as const;
 
-export function serializeMaterial<
-  T extends {
-    id: string;
-    title: string;
-    original_filename: string;
-    mime_type: string;
-    file_size: unknown;
-    visibility: ContentVisibility;
-    notation_tracks: unknown;
-    assigned_track_index: number | null;
-  },
->(material: T) {
-  return {
-    id: material.id,
-    title: material.title,
-    original_filename: material.original_filename,
-    mime_type: material.mime_type,
-    file_size: S.decodeUnknownSync(S.Finite)(material.file_size),
-    visibility: material.visibility,
-    notation_tracks: S.decodeUnknownSync(S.NullishOr(S.Array(Schemas.MaterialNotationTrack)))(
-      material.notation_tracks,
-    ),
-    assigned_track_index: material.assigned_track_index,
-  };
-}
-
 export function serializeLibraryMaterial(material: {
   id: string;
   title: string;
@@ -77,20 +51,24 @@ export function serializeLibraryMaterial(material: {
   });
 }
 
+/** A material as a student or staff member sees it on an assignment. */
 export function serializeAssignedMaterial(material: {
   id: string;
   title: string;
   original_filename: string;
   mime_type: string;
-  file_size: number;
+  file_size: unknown;
   visibility: ContentVisibility;
   notation_tracks: unknown;
   assigned_track_index: number | null;
-  listened_seconds?: number;
+  listened_seconds: number;
 }): AssignedMaterial {
   return S.decodeSync(Schemas.AssignedMaterial)({
-    ...serializeMaterial(material),
-    listened_seconds: material.listened_seconds,
+    ...material,
+    file_size: S.decodeUnknownSync(S.Finite)(material.file_size),
+    notation_tracks: S.decodeUnknownSync(S.NullishOr(S.Array(Schemas.MaterialNotationTrack)))(
+      material.notation_tracks,
+    ),
   });
 }
 
@@ -221,12 +199,11 @@ export function serializeTestimonial(testimonial: {
   });
 }
 
-export function normalizeStudents(rows: readonly UserRecord[]): User[] {
-  return rows.map((student) =>
-    S.decodeSync(Schemas.User)({
-      ...student,
-      name: student.name ?? "",
-      email: student.email ?? "",
-    }),
-  );
+/** An account as the API shows it: a missing name or email is an empty string. */
+export function serializeUser(user: UserRecord): User {
+  return S.decodeSync(Schemas.User)({
+    ...user,
+    name: user.name ?? "",
+    email: user.email ?? "",
+  });
 }

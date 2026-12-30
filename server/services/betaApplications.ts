@@ -33,7 +33,7 @@ export class BetaApplications extends Context.Service<BetaApplications>()(
          * A filled honeypot field saves nothing. A full beta still saves: the operator decides who
          * gets a spot, so the form never refuses an application.
          */
-        submitApplication: Effect.fn("submitApplication")(function* (
+        submitApplication: Effect.fn("BetaApplications.submitApplication")(function* (
           values: typeof BetaApplicationPayload.Type,
         ) {
           if (values.website) {
@@ -77,12 +77,15 @@ export class BetaApplications extends Context.Service<BetaApplications>()(
           );
         }),
         /** Every application, newest first. Runs as the visitor, so only staff see the rows. */
-        listApplications: Effect.fn("listApplications")(function* () {
+        listApplications: Effect.fn("BetaApplications.listApplications")(function* () {
           return yield* visitor.all(BetaApplicationRow, (k) =>
             k.selectFrom("app_public.beta_applications").selectAll().orderBy("created_at", "desc"),
           );
         }),
-        setAccepted: Effect.fn("setAccepted")(function* (id: string, accepted: boolean) {
+        setAccepted: Effect.fn("BetaApplications.setAccepted")(function* (
+          id: string,
+          accepted: boolean,
+        ) {
           const row = yield* visitor.maybe(Schema.Struct({ id: Schema.String }), (k) =>
             k
               .updateTable("app_public.beta_applications")
@@ -99,7 +102,7 @@ export class BetaApplications extends Context.Service<BetaApplications>()(
          * How many applications staff have accepted. Anonymous visitors cannot read the table
          * under row security, so the count runs on the owner pool and returns only the number.
          */
-        acceptedCount: Effect.fn("acceptedCount")(function* () {
+        acceptedCount: Effect.fn("BetaApplications.acceptedCount")(function* () {
           const row = yield* owner.one(Schema.Struct({ count: Schema.Finite }), (k) =>
             k
               .selectFrom("app_public.beta_applications")

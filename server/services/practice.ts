@@ -15,7 +15,10 @@ const visitor = visitorDb<DB>();
 /** Practice logs and their ratings, and contact form submissions for staff. */
 export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", {
   make: Effect.sync(() => ({
-    practiceLogs: Effect.fn("practiceLogs")(function* (materialId?: string, studentId?: string) {
+    practiceLogs: Effect.fn("Practice.practiceLogs")(function* (
+      materialId?: string,
+      studentId?: string,
+    ) {
       return yield* visitor.all(PracticeLogColumns, (k) => {
         let q = k.selectFrom("app_public.practice_logs").selectAll().orderBy("logged_at", "desc");
         if (materialId) {
@@ -27,7 +30,7 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
         return q;
       });
     }),
-    createPracticeLog: Effect.fn("createPracticeLog")(function* (values: {
+    createPracticeLog: Effect.fn("Practice.createPracticeLog")(function* (values: {
       studentId: string;
       materialId: string;
       rating?: number;
@@ -52,7 +55,7 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
           ]),
       );
     }),
-    ratePracticeLog: Effect.fn("ratePracticeLog")(function* (
+    ratePracticeLog: Effect.fn("Practice.ratePracticeLog")(function* (
       studentId: string,
       materialId: string,
       rating: number,
@@ -103,7 +106,10 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
           ]),
       );
     }),
-    practiceTakes: Effect.fn("practiceTakes")(function* (materialId: string, studentId?: string) {
+    practiceTakes: Effect.fn("Practice.practiceTakes")(function* (
+      materialId: string,
+      studentId?: string,
+    ) {
       return yield* visitor.all(PracticeTakeColumns, (k) => {
         let q = k
           .selectFrom("app_public.practice_takes")
@@ -117,7 +123,9 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
       });
     }),
     /** The takes on materials still assigned to their student, oldest first. For staff. */
-    assignedPracticeTakes: Effect.fn("assignedPracticeTakes")(function* (studentId?: string) {
+    assignedPracticeTakes: Effect.fn("Practice.assignedPracticeTakes")(function* (
+      studentId?: string,
+    ) {
       return yield* visitor.all(PracticeTakeColumns, (k) => {
         let q = k
           .selectFrom("app_public.practice_takes as pt")
@@ -134,7 +142,7 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
         return q;
       });
     }),
-    createPracticeTake: Effect.fn("createPracticeTake")(function* (values: {
+    createPracticeTake: Effect.fn("Practice.createPracticeTake")(function* (values: {
       studentId: string;
       materialId: string;
       bpm: number;
@@ -161,7 +169,7 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
       );
     }),
     /** The inbox leaves spam out; `spam: true` lists only the rows saved as spam. */
-    listSubmissions: Effect.fn("listSubmissions")(function* (
+    listSubmissions: Effect.fn("Practice.listSubmissions")(function* (
       limit: number,
       offset: number,
       spam = false,
@@ -176,7 +184,7 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
           .offset(offset),
       );
     }),
-    updateSubmissionRead: Effect.fn("updateSubmissionRead")(function* (
+    updateSubmissionRead: Effect.fn("Practice.updateSubmissionRead")(function* (
       id: string,
       isRead: boolean,
     ) {
@@ -199,7 +207,7 @@ export class Practice extends Context.Service<Practice>()("dfg-rocks/practice", 
      * writes a reason and clearing it takes the reason away. A row marked as spam keeps its
      * reason: the reason says why it looked like spam, not that it is spam.
      */
-    updateSubmissionSpam: Effect.fn("updateSubmissionSpam")(function* (
+    updateSubmissionSpam: Effect.fn("Practice.updateSubmissionSpam")(function* (
       id: string,
       isSpam: boolean,
       reason: string | null,

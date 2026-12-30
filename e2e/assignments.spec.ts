@@ -476,6 +476,40 @@ test.describe("assignments management", () => {
     await expect(page.locator(".at-frame-static svg.at-static-part").first()).toBeVisible();
     await expect(page.locator(".at-frame-player")).toBeHidden();
   });
+
+  // The pages' server functions build these responses, apart from /api/assignments.
+  test("a student's pages are served with their saved listening time", async ({
+    page,
+    testing,
+  }) => {
+    await testing.login();
+    await testing.login({
+      username: "test_assignment_student_listened",
+      role: "student",
+      name: "Listened Student",
+    });
+    await testing.seedMaterial({
+      title: "Test: Listened Material",
+      original_filename: "listened.musicxml",
+      mime_type: "application/octet-stream",
+      source_file_path: notationFixturePath,
+      visibility: "course",
+    });
+    await testing.assignMaterial("test_assignment_student_listened", "Test: Listened Material", 0);
+    await loginViaUi(page, "test_assignment_student_listened", "testpassword123");
+    const [assignment] = await (await page.request.get("/api/assignments")).json();
+    const saved = await page.request.post(`/api/assignments/${assignment.id}/playback`, {
+      data: { seconds: 4321 },
+      headers: { "x-requested-with": "dfg" },
+    });
+    expect(saved.status()).toBe(200);
+
+    for (const path of ["/assignments", `/assignments/${assignment.id}`, "/dashboard"]) {
+      const html = await (await page.request.get(path)).text();
+      expect(html, path).toContain("listened_seconds:4321");
+    }
+  });
+
   test("realtime refreshes keep saved self-reviews and do not draw the score again", async ({
     page,
     testing,

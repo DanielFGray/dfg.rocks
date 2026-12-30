@@ -429,7 +429,7 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
     });
 
     return {
-      getGoogleCalendarStatus: Effect.fn("getGoogleCalendarStatus")(function* () {
+      getGoogleCalendarStatus: Effect.fn("GoogleCalendar.getGoogleCalendarStatus")(function* () {
         const rows = yield* owner.all(SettingColumns, (k) =>
           k
             .selectFrom("app_private.admin_settings")
@@ -438,9 +438,12 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
         );
         const token = rows.find((r) => r.key === "gcal_refresh_token");
         const calendar = rows.find((r) => r.key === "gcal_calendar_id");
-        return { connected: !!token, calendar_id: calendar?.value ?? null };
+        return {
+          connected: !!token,
+          calendar_id: typeof calendar?.value === "string" ? calendar.value : null,
+        };
       }),
-      disconnectGoogleCalendar: Effect.fn("disconnectGoogleCalendar")(function* () {
+      disconnectGoogleCalendar: Effect.fn("GoogleCalendar.disconnectGoogleCalendar")(function* () {
         yield* owner.exec((k) =>
           k
             .deleteFrom("app_private.admin_settings")
@@ -453,7 +456,7 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
             ]),
         );
       }),
-      handleCallback: Effect.fnUntraced(function* (
+      handleCallback: Effect.fn("GoogleCalendar.handleCallback")(function* (
         rootUrl: string,
         code: string,
         codeVerifier: string,
@@ -483,12 +486,12 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
         yield* setSettingEffect("gcal_calendar_id", "primary");
       }),
 
-      isConnected: Effect.fnUntraced(function* () {
+      isConnected: Effect.fn("GoogleCalendar.isConnected")(function* () {
         const v = yield* getSettingEffect("gcal_refresh_token");
         return typeof v === "string" && v.length > 0;
       }),
 
-      disconnect: Effect.fnUntraced(function* () {
+      disconnect: Effect.fn("GoogleCalendar.disconnect")(function* () {
         yield* Effect.all(
           [
             deleteSettingEffect("gcal_refresh_token"),
@@ -503,7 +506,7 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
 
       listEvents: listEventsEffect,
 
-      createEvent: Effect.fnUntraced(function* (params: {
+      createEvent: Effect.fn("GoogleCalendar.createEvent")(function* (params: {
         id: string;
         summary: string;
         description?: string;
@@ -547,7 +550,7 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
         return event.id;
       }),
 
-      deleteEvent: Effect.fnUntraced(function* (eventId: string) {
+      deleteEvent: Effect.fn("GoogleCalendar.deleteEvent")(function* (eventId: string) {
         const calid = yield* getCalendarIdEffect();
         yield* gcalFetchEffect(
           `/calendars/${encodeURIComponent(calid)}/events/${encodeURIComponent(eventId)}`,
@@ -561,7 +564,7 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
         );
       }),
 
-      updateEvent: Effect.fnUntraced(function* (
+      updateEvent: Effect.fn("GoogleCalendar.updateEvent")(function* (
         eventId: string,
         params: {
           summary?: string;
@@ -582,7 +585,7 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
         );
       }),
 
-      getAvailableSlots: Effect.fnUntraced(function* (params: {
+      getAvailableSlots: Effect.fn("GoogleCalendar.getAvailableSlots")(function* (params: {
         date: string;
         days: number;
         duration: number;
@@ -622,15 +625,15 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
 
       getWorkingHours: readWorkingHours,
 
-      setWorkingHours: Effect.fnUntraced(function* (hours: WorkingHours) {
+      setWorkingHours: Effect.fn("GoogleCalendar.setWorkingHours")(function* (hours: WorkingHours) {
         yield* setSettingEffect("working_hours", hours);
       }),
 
-      saveSyncToken: Effect.fnUntraced(function* (token: string) {
+      saveSyncToken: Effect.fn("GoogleCalendar.saveSyncToken")(function* (token: string) {
         yield* setSettingEffect("gcal_sync_token", token);
       }),
 
-      syncChanges: Effect.fnUntraced(function* () {
+      syncChanges: Effect.fn("GoogleCalendar.syncChanges")(function* () {
         const syncToken = yield* readSyncTokenEffect();
         if (syncToken) {
           const incremental = yield* syncAllPages(new URLSearchParams({ syncToken })).pipe(
@@ -655,7 +658,7 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
         );
       }),
 
-      createAuthorizationRequest: Effect.fn("createAuthorizationRequest")(function* (
+      createAuthorizationRequest: Effect.fn("GoogleCalendar.createAuthorizationRequest")(function* (
         rootUrl: string,
       ) {
         const state = generateState();
@@ -705,7 +708,9 @@ export class GoogleCalendar extends Context.Service<GoogleCalendar>()("dfg-rocks
     ).pipe(Effect.orElseSucceed(() => null));
   }
 
-  static getAuthCookieOptions = Effect.fnUntraced(function* (rootUrl: string) {
+  static getAuthCookieOptions = Effect.fn("GoogleCalendar.getAuthCookieOptions")(function* (
+    rootUrl: string,
+  ) {
     const isProduction = (yield* Config.String("NODE_ENV").pipe(Effect.orDie)) === "production";
     const root = new URL(rootUrl);
     return {

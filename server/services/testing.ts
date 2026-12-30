@@ -74,7 +74,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
     } as const;
 
     return {
-      login: Effect.fnUntraced(function* ({
+      login: Effect.fn("Testing.login")(function* ({
         username = "test_admin",
         password = "testpassword123",
         role = "admin",
@@ -170,7 +170,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         };
       }),
 
-      setTestimonialReminder: Effect.fnUntraced(function* (values: {
+      setTestimonialReminder: Effect.fn("Testing.setTestimonialReminder")(function* (values: {
         username: string;
         promptEnabled: boolean;
         nextPromptAt: Date | null;
@@ -187,7 +187,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         );
       }),
 
-      seedSubmission: Effect.fnUntraced(function* (
+      seedSubmission: Effect.fn("Testing.seedSubmission")(function* (
         body: Readonly<{
           name: string;
           email: string;
@@ -217,7 +217,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
        * Connects the in-memory calendar (CalendarFake), so booking pages show slots. Only an E2E
        * server has the fake; anywhere else this would overwrite a real calendar connection.
        */
-      connectCalendar: Effect.fnUntraced(function* () {
+      connectCalendar: Effect.fn("Testing.connectCalendar")(function* () {
         const fake = yield* Effect.serviceOption(CalendarFake);
         if (Option.isNone(fake)) {
           return yield* Effect.die("connect-calendar needs the calendar fake (NODE_ENV=test)");
@@ -242,7 +242,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
        * The signed Stripe event that a paid deposit sends for the account's newest booking hold,
        * for the caller to pass to the webhook. Signed with STRIPE_WEBHOOK_SECRET as Stripe signs.
        */
-      paidDepositEvent: Effect.fnUntraced(function* (username: string) {
+      paidDepositEvent: Effect.fn("Testing.paidDepositEvent")(function* (username: string) {
         const payer = yield* queries.userIdByUsername(username);
         // Only a hold with a Checkout Session can be paid. The event repeats the metadata the app
         // gave that session, as Stripe does, so a session opened without the hold's id confirms
@@ -285,7 +285,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
        * The signed Stripe event that records the lifetime pass for the account's newest Checkout
        * Session opened with buyer_id metadata, for the caller to pass to the webhook.
        */
-      paidPassEvent: Effect.fnUntraced(function* (username: string) {
+      paidPassEvent: Effect.fn("Testing.paidPassEvent")(function* (username: string) {
         const buyer = yield* queries.userIdByUsername(username);
         const opened = checkoutSessionWith("buyer_id", buyer.id);
         if (opened === undefined) {
@@ -321,7 +321,10 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
        * The signed Stripe event that a paid bill payment sends for the account's newest bill whose
        * Checkout Session the fake opened, for the caller to pass to the webhook.
        */
-      paidBillEvent: Effect.fnUntraced(function* (username: string, amountCents: number) {
+      paidBillEvent: Effect.fn("Testing.paidBillEvent")(function* (
+        username: string,
+        amountCents: number,
+      ) {
         const payer = yield* queries.userIdByUsername(username);
         const bills = yield* owner.all(Schema.Struct({ id: Schema.String }), (k) =>
           k
@@ -362,7 +365,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         };
       }),
 
-      seedRate: Effect.fnUntraced(function* (values: {
+      seedRate: Effect.fn("Testing.seedRate")(function* (values: {
         username: string;
         locationType: LocationType;
         rateCents: number;
@@ -390,7 +393,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         );
       }),
 
-      clear: Effect.fnUntraced(function* () {
+      clear: Effect.fn("Testing.clear")(function* () {
         // An E2E server starts each test with no calendar connected and no events. Elsewhere the
         // calendar connection is real and stays.
         const calendarFake = yield* Effect.serviceOption(CalendarFake);
@@ -546,7 +549,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         );
       }),
 
-      seedCourse: Effect.fnUntraced(function* (
+      seedCourse: Effect.fn("Testing.seedCourse")(function* (
         body: Readonly<{
           title: string;
           instrument: string;
@@ -581,7 +584,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         return course.id;
       }),
 
-      seedMaterial: Effect.fnUntraced(function* (body: {
+      seedMaterial: Effect.fn("Testing.seedMaterial")(function* (body: {
         title: string;
         original_filename?: string;
         mime_type?: string;
@@ -631,7 +634,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         return material.id;
       }),
 
-      assignMaterial: Effect.fnUntraced(function* (values: {
+      assignMaterial: Effect.fn("Testing.assignMaterial")(function* (values: {
         username: string;
         materialTitle: string;
         assignedTrackIndex?: string | null;
@@ -665,7 +668,10 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         return material.id;
       }),
 
-      enroll: Effect.fnUntraced(function* (values: { username: string; courseTitle: string }) {
+      enroll: Effect.fn("Testing.enroll")(function* (values: {
+        username: string;
+        courseTitle: string;
+      }) {
         const student = yield* queries.userIdByUsername(values.username);
         const course = yield* owner.one(IdColumns, (k) =>
           k.selectFrom("app_public.courses").select("id").where("title", "=", values.courseTitle),
@@ -683,7 +689,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         return course.id;
       }),
 
-      seedFamily: Effect.fnUntraced(function* (values: {
+      seedFamily: Effect.fn("Testing.seedFamily")(function* (values: {
         slug?: string | null;
         name?: string | null;
         ownerUsername?: string | null;
@@ -706,7 +712,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         return family.id;
       }),
 
-      seedSubscription: Effect.fnUntraced(function* (values: {
+      seedSubscription: Effect.fn("Testing.seedSubscription")(function* (values: {
         username: string;
         plan: SubscriptionPlan;
         status: string;
@@ -732,7 +738,10 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
       }),
 
       /** A bill owed by this user, as the owner role writes it. */
-      seedBill: Effect.fnUntraced(function* (values: { username: string; totalCents: number }) {
+      seedBill: Effect.fn("Testing.seedBill")(function* (values: {
+        username: string;
+        totalCents: number;
+      }) {
         const user = yield* queries.userIdByUsername(values.username);
         const today = new Date().toISOString().slice(0, 10);
         yield* owner.exec((k) =>
@@ -750,7 +759,10 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
       }),
 
       /** Account credit for a payer who pays their own bills. */
-      seedCredit: Effect.fnUntraced(function* (values: { username: string; amountCents: number }) {
+      seedCredit: Effect.fn("Testing.seedCredit")(function* (values: {
+        username: string;
+        amountCents: number;
+      }) {
         const user = yield* queries.userIdByUsername(values.username);
         yield* owner.exec((k) =>
           k.insertInto("app_public.credits").values({
@@ -763,7 +775,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         );
       }),
 
-      seedFamilyMembership: Effect.fnUntraced(function* (values: {
+      seedFamilyMembership: Effect.fn("Testing.seedFamilyMembership")(function* (values: {
         username: string;
         familySlug: string;
         isOwner: boolean;
@@ -780,7 +792,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         });
       }),
 
-      seedInvitation: Effect.fnUntraced(function* (values: {
+      seedInvitation: Effect.fn("Testing.seedInvitation")(function* (values: {
         email: string;
         familySlug?: string | null;
         invitedRole?: string;
@@ -832,7 +844,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         return { invitationId: invitation.id, code };
       }),
 
-      seedDeleteAccount: Effect.fnUntraced(function* (username: string) {
+      seedDeleteAccount: Effect.fn("Testing.seedDeleteAccount")(function* (username: string) {
         const user = yield* queries.userIdByUsername(username);
         const token = crypto.randomBytes(7).toString("hex");
         yield* owner.exec((k) =>
@@ -848,7 +860,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
       }),
 
       /** Makes a 15-minute magic link token for the user, as the login page's request would. */
-      seedMagicLink: Effect.fnUntraced(function* (username: string) {
+      seedMagicLink: Effect.fn("Testing.seedMagicLink")(function* (username: string) {
         const user = yield* queries.userIdByUsername(username);
         const token = crypto.randomBytes(16).toString("hex");
         yield* owner.exec((k) =>
@@ -864,7 +876,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
       }),
 
       /** The link the invitation email to this address carries, as the worker would build it. */
-      invitationLink: Effect.fnUntraced(function* (email: string) {
+      invitationLink: Effect.fn("Testing.invitationLink")(function* (email: string) {
         const row = yield* owner.one(InvitationLinkColumns, (k) =>
           k
             .selectFrom("app_public.family_invitations as invitation")
@@ -883,7 +895,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
       }),
 
       /** Moves the account invitation to this address one minute past its expiry. */
-      expireInvitation: Effect.fnUntraced(function* (email: string) {
+      expireInvitation: Effect.fn("Testing.expireInvitation")(function* (email: string) {
         yield* owner.exec((k) =>
           k
             .updateTable("app_public.family_invitations")
@@ -898,7 +910,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         );
       }),
 
-      seedMessage: Effect.fnUntraced(function* (values: {
+      seedMessage: Effect.fn("Testing.seedMessage")(function* (values: {
         senderUsername: string;
         recipientUsername: string;
         body: string;
@@ -914,7 +926,7 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         );
       }),
 
-      seedLesson: Effect.fnUntraced(function* (values: {
+      seedLesson: Effect.fn("Testing.seedLesson")(function* (values: {
         username: string;
         scheduledAt?: string | null;
         durationMinutes: number;

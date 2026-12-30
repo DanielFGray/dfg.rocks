@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import { withAuthContext } from "../visitor.js";
 import { Contract } from "../../shared/httpApi.js";
 import { CurrentSession } from "../../shared/api/guards.js";
+import { serializeUser } from "../../shared/responseMappers.js";
 import { Courses } from "../services/courses.js";
 import { resolveEffectiveStudent } from "../services/sessions.js";
 import { NotFound } from "@danielfgray/stompbox/http";
@@ -50,14 +51,7 @@ export const CoursesAdminApiGroupLive = HttpApiBuilder.group(Contract, "coursesA
         const rows = yield* Courses.use((courseService) =>
           courseService.listCourseStudents(params.id).pipe(withAuthContext(auth.session.id)),
         );
-        return rows.map((row) => ({
-          id: row.id,
-          username: row.username,
-          name: row.name ?? "",
-          email: row.email ?? "",
-          role: row.role,
-          is_verified: row.is_verified,
-        }));
+        return rows.map(serializeUser);
       }),
     )
     .handle(

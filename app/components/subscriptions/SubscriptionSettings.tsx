@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Effect } from "effect";
 import { api } from "../../lib/api.js";
+import { getErrorMessage } from "../../lib/errors.js";
 import { mySubscriptionQuery, planName } from "../../lib/subscriptions.js";
 import type {
   MySubscriptionResponse,
@@ -36,7 +37,7 @@ export function SubscriptionSettings() {
       )}
       {portal.isError ? (
         <p role="alert" className="mt-4 text-sm text-red-600 dark:text-red-400">
-          {portal.error.message}
+          {getErrorMessage(portal.error, "Could not open billing. Try again.")}
         </p>
       ) : null}
     </Card>

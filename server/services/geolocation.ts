@@ -44,7 +44,7 @@ export class Geolocation extends Context.Service<Geolocation>()("dfg-rocks/geolo
        * quota, or has no record of the address. A caller treats none as "location unknown", not as
        * "outside the area".
        */
-      lookupIp: Effect.fn("lookupIp")(function* (ip: string) {
+      lookupIp: Effect.fn("Geolocation.lookupIp")(function* (ip: string) {
         const timeout = yield* GeolocationTimeout;
         return yield* client
           .get(
