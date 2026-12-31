@@ -12,7 +12,7 @@ When staff pick a family, the account joins it in the same transaction (`app_pri
 
 The link's secret is the invited address's `app_private.user_email_secrets.verification_token`, set to 32 random bytes. It stays in `app_private`, which no visitor can read, so staff who can read invitation rows cannot read the token. Following the link proves the address. That verifies the address, and an account's first verified address makes the account verified.
 
-**Unclaimed** means an account invitation exists and the account is not verified. It is derived, not stored. An unclaimed account has no password and no linked login, so the token is its only way in.
+**Unclaimed** means an account invitation exists, the account is not verified, and it has no password and no linked login. So nobody has ever logged in to it. It is derived, not stored (`app_private.is_unclaimed`). A new way to log in must be added to that function.
 
 ## Flow
 
@@ -23,9 +23,20 @@ The link's secret is the invited address's `app_private.user_email_secrets.verif
 
 Staff see unclaimed accounts under "Pending invites" on the People page.
 
+## Claiming
+
+Proof of the invited address also claims an unclaimed account: it logs in, verifies the address and so starts onboarding. The invitation's 30 days limit its own link, not these, because each is a fresh proof.
+
+- **Login link.** The login page mails one to the invited address.
+- **Google or Apple.** A sign-in whose provider marked that email verified links the identity to the account. An unverified provider email claims nothing.
+- **Password reset.** Setting a password from the mailed link claims the account.
+- **Signup** (`/accept-invite`, the only form that makes an account with a typed address). It makes no account: it says an invitation exists and mails a login link. The form's family is not joined.
+
+`app_private.email_proof_address` picks the account a proof signs in to: the holder of the verified address, else an unclaimed account. A claimed account, or one with a password or linked login, is never claimed this way. A password reset for an address with neither still goes to an unverified holder. A login link or an unclaimed account's reset link is refused once another account has verified its address.
+
 ## Login links
 
-The login page mails a link only to a verified address. The token is one per account, in `app_private.user_secrets`, and lasts 15 minutes. `magic_link_email_id` names the address it was mailed to. Following the link (`app_private.verify_magic_link`) verifies that address, makes it primary when the account has no primary address, and leaves the other addresses alone. Removing the address ends the link. A bill email's sign-in link ([paid booking](paid-booking.md)) is a separate token and verifies nothing.
+The login page mails a link only to a verified address or an unclaimed account's. The token is one per account, in `app_private.user_secrets`, and lasts 15 minutes. `magic_link_email_id` names the address it was mailed to. Following the link (`app_private.verify_magic_link`) verifies that address, makes it primary when the account has no primary address, and leaves the other addresses alone. Removing the address ends the link. A bill email's sign-in link ([paid booking](paid-booking.md)) is a separate token and verifies nothing.
 
 ## The free-members list
 
@@ -52,4 +63,4 @@ The account step edits name and username and offers a first password when the ac
 
 `app_public.add_my_child(name, instruments)` adds a student to the parent's family together with the student's instruments. A parent with no family gets one named after them, with the parent as owner and billing contact. A parent in more than one family is refused, because the family the child joins is not clear. A child account starts with `onboarded_at` null, so a child who later logs in sees the student steps.
 
-Planned next (epic `ep-a247db`): claiming by login link, Google or password reset; parent and student invites with Join/Decline; deleting unclaimed accounts that parents or students made.
+Planned next (epic `ep-a247db`): parent and student invites with Join/Decline; deleting unclaimed accounts that parents or students made.
