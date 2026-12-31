@@ -10,6 +10,14 @@ const experienceOptions = experienceValues.map((value) => ({
   label: experienceLabels[value],
 }));
 
+/** The instrument's name as a person reads it; "other" reads as the name the student gave. */
+export function instrumentName(item: StudentInstrument): string {
+  if (item.instrument === "other" && item.other_instrument) return item.other_instrument;
+  return (
+    contact.instruments.find((option) => option.value === item.instrument)?.label ?? item.instrument
+  );
+}
+
 /**
  * Which instruments a student wants to learn, and how long they have played each. The
  * instruments are the contact form's list; choosing "Something else" asks for its name.
@@ -55,9 +63,6 @@ export function InstrumentPicker({
         ))}
       </div>
       {value.map((item) => {
-        const label =
-          contact.instruments.find((option) => option.value === item.instrument)?.label ??
-          item.instrument;
         return (
           <div
             key={item.instrument}
@@ -74,7 +79,7 @@ export function InstrumentPicker({
                 data-testid={`${idPrefix}-other-name`}
               />
             ) : (
-              <p className="self-center font-medium">{label}</p>
+              <p className="self-center font-medium">{instrumentName(item)}</p>
             )}
             <Select
               id={`${idPrefix}-experience-${item.instrument}`}

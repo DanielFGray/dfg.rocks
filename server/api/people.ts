@@ -5,6 +5,7 @@ import { Contract } from "../../shared/httpApi.js";
 import { CurrentSession } from "../../shared/api/guards.js";
 import { People } from "../services/people.js";
 import { Lessons } from "../services/lessons.js";
+import { StudentProfiles } from "../services/studentProfiles.js";
 import { serializePersonDetail } from "../../shared/responseMappers.js";
 
 /** How many of a person's most recent lessons the person page lists. */
@@ -25,9 +26,10 @@ export const PeopleStaffApiGroupLive = HttpApiBuilder.group(Contract, "peopleSta
       "person",
       Effect.fnUntraced(function* ({ params }) {
         const auth = yield* CurrentSession;
-        const [person, families, lessons] = yield* Effect.all([
+        const [person, families, profile, lessons] = yield* Effect.all([
           People.use((people) => people.getPerson(params.id)),
           People.use((people) => people.personFamilies(params.id)),
+          StudentProfiles.use((profiles) => profiles.read(params.id)),
           Lessons.use((lessonService) =>
             lessonService.listLessons({
               studentId: params.id,
@@ -36,7 +38,7 @@ export const PeopleStaffApiGroupLive = HttpApiBuilder.group(Contract, "peopleSta
             }),
           ),
         ]).pipe(withAuthContext(auth.session.id));
-        return serializePersonDetail({ ...person, families, lessons });
+        return serializePersonDetail({ ...person, families, profile, lessons });
       }),
     ),
 );

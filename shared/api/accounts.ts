@@ -4,6 +4,7 @@ import { Csrf, Session } from "./guards.js";
 import { Schema as S } from "effect";
 import { UserEmail, SuccessResponse } from "../schemas.js";
 import { params } from "./fields.js";
+import { StudentProfile } from "../studentProfile.js";
 
 const ConfirmDeleteAccountPayload = S.Struct({
   token: S.String,
@@ -57,6 +58,12 @@ export const accountsGroup = HttpApiGroup.make("accounts")
       params: params("id"),
       success: SuccessResponse,
     }),
+  )
+  .add(
+    HttpApiEndpoint.put("saveMyProfile", "/me/profile", {
+      payload: StudentProfile,
+      success: SuccessResponse,
+    }).middleware(Csrf),
   )
   .add(
     HttpApiEndpoint.post("switchActiveStudent", "/switch-active-student", {

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { api } from "../lib/api.js";
 import { getErrorMessage } from "../lib/errors.js";
 import { authUserQuery } from "../lib/queries.js";
-import type { StudentInstrument } from "../../shared/studentProfile.js";
+import { instrumentsProblem, type StudentInstrument } from "../../shared/studentProfile.js";
 import { InstrumentPicker } from "./onboarding/InstrumentPicker.js";
 import { Button } from "./ui/Button.js";
 import { Input } from "./ui/Input.js";
@@ -36,9 +36,6 @@ export function AddStudentForm({
     },
   });
   const nameTooLong = name.length > 200;
-  const otherUnnamed = instruments.some(
-    (item) => item.instrument === "other" && !item.other_instrument?.trim(),
-  );
 
   return (
     <form
@@ -78,7 +75,7 @@ export function AddStudentForm({
       <Button
         type="submit"
         variant="outline"
-        disabled={name.trim() === "" || nameTooLong || otherUnnamed || add.isPending}
+        disabled={name.trim() === "" || nameTooLong || instrumentsProblem(instruments) !== null || add.isPending}
         data-testid="add-student-submit"
       >
         {add.isPending ? "Adding..." : "Add student"}

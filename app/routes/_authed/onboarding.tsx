@@ -13,7 +13,7 @@ import { Card } from "../../components/ui/Card.js";
 import { Input } from "../../components/ui/Input.js";
 import { Textarea } from "../../components/ui/Textarea.js";
 import type { OnboardingState } from "../../../shared/api/onboarding.js";
-import type { StudentInstrument } from "../../../shared/studentProfile.js";
+import { instrumentsProblem, type StudentInstrument } from "../../../shared/studentProfile.js";
 
 export const Route = createFileRoute("/_authed/onboarding")({
   head: () => ({ meta: [{ title: "Welcome | DFG Portal" }] }),
@@ -79,12 +79,9 @@ function OnboardingPage() {
         : password !== "" && password.length < 8
           ? "Passwords need at least 8 characters"
           : null;
-  const otherUnnamed = instruments.some(
-    (item) => item.instrument === "other" && !item.other_instrument?.trim(),
-  );
   const blocked =
     (step === "account" && accountError !== null) ||
-    (step === "instruments" && otherUnnamed) ||
+    (step === "instruments" && instrumentsProblem(instruments) !== null) ||
     // A typed student that was never added would be lost: onboarding does not come back.
     (step === "children" && childName.trim() !== "");
 
