@@ -38,6 +38,6 @@
       }
     ]
   },
-  "include": ["app", "server", "shared", "scripts", "e2e", "worker/email"],
+  "include": ["app", "server", "shared", "scripts", "seeds", "e2e", "worker/email"],
   "exclude": ["node_modules", "dist"]
 }
