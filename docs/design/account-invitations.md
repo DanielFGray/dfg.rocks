@@ -42,6 +42,10 @@ The link's secret is the invited address's `app_private.user_email_secrets.verif
 
 Staff see unclaimed accounts under "Pending invites" on the People page.
 
+## Login links
+
+The login page mails a link only to a verified address. The token is one per account, in `app_private.user_secrets`, and lasts 15 minutes. `magic_link_email_id` names the address it was mailed to. Following the link (`app_private.verify_magic_link`) verifies that address, makes it primary when the account has no primary address, and leaves the other addresses alone. Removing the address ends the link. A bill email's sign-in link ([paid booking](paid-booking.md)) is a separate token and verifies nothing.
+
 ## The free-members list
 
 An account that signed itself up (Google, Apple or password) starts with no role. The People page's "Free members" filter lists those accounts (`app_public.list_free_members`, staff only): sign-up date, the newest linked login or 'password', the newest session row still held (logout deletes it, so null means no session is held now, not that the member never signed in), and the contact-form submissions the member's verified email matches, computed by `lower(email)` and stored nowhere — the submission's address is free text, so the match is context for the admin, never a basis for access. A submission marked spam stays matched and carries its `spam_reason`, the way the inbox labels it. Admin actions on a row: `app_public.admit_free_member` (admit as student or parent, through `app_private.admit_user`), setting a student rate or enrolling (each admits its student), and `app_public.add_family_member` (put the account into a family at once, through `app_private.join_family`, without asking the member, as an admin's own decision; adding an account to a family it is already in is refused as a conflict). The submissions view links a matched submission to its account.

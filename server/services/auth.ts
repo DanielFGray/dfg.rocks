@@ -263,12 +263,12 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
                 (k) =>
                   k
                     .selectFrom(sql<UserRow>`app_private.verify_magic_link(${token})`.as("u"))
-                    .selectAll(),
+                    .selectAll()
+                    // A refused token is one row of nulls.
+                    .where("u.id", "is not", null),
               ),
               () => new Denied({ message: "Invalid or expired magic link" }),
             );
-            // generate_magic_link only mails a verified address, so the account is already
-            // verified. The user's other addresses stay as they are: this link proves none of them.
             return yield* users.sessionFromUser({ ...user, name: user.name ?? "" });
           }),
         );
