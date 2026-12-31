@@ -263,7 +263,9 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
                 (k) =>
                   k
                     .selectFrom(sql<UserRow>`app_private.verify_magic_link(${token})`.as("u"))
-                    .selectAll(),
+                    .selectAll()
+                    // A refused token is one row of nulls.
+                    .where("u.id", "is not", null),
               ),
               () => new Denied({ message: "Invalid or expired magic link" }),
             );
