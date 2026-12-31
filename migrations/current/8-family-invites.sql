@@ -110,6 +110,10 @@ begin
   ) then
     raise exception 'You''re not the owner of this family' using errcode = 'DNIED';
   end if;
+  -- Checked before the address is looked up, so the refusal says nothing about an account.
+  if coalesce(p_name, '') !~ '\S' then
+    raise exception 'A name is required' using errcode = 'DNIED';
+  end if;
 
   perform pg_advisory_xact_lock(hashtext(lower(p_email::text)));
   -- Several accounts may hold one address unverified; only one may hold it verified.

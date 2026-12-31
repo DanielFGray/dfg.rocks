@@ -131,6 +131,27 @@ describe("family invitations", () => {
     await expect(invite(email)).rejects.toMatchObject({ code: "ISMBR" });
   });
 
+  it("answers a blank name the same whether or not the address has an account", async () => {
+    const taken = address();
+    const userId = await db.createUser("parent");
+    await db.owner.query(
+      `insert into app_public.user_emails (user_id, email, is_verified) values ($1, $2, true)`,
+      [userId, taken],
+    );
+
+    for (const name of ["", " ", "\t\n"]) {
+      for (const email of [taken, address()]) {
+        await expect(
+          db.asVisitor(owner.session, `select app_public.invite_to_family($1, $2, $3::citext)`, [
+            familyId,
+            name,
+            email,
+          ]),
+        ).rejects.toMatchObject({ code: "DNIED" });
+      }
+    }
+  });
+
   it("refuses to join an account that has not verified the invited address", async () => {
     const email = address();
     const userId = await db.createUser("parent");
