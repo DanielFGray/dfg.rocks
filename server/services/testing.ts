@@ -905,13 +905,12 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         return { id: row.id, token: row.token ?? "" };
       }),
 
-      /** Moves the account invitation to this address one minute past its expiry. */
+      /** Moves the invitations of the account with this address one minute past their expiry. */
       expireInvitation: Effect.fn("Testing.expireInvitation")(function* (email: string) {
         yield* owner.exec((k) =>
           k
             .updateTable("app_public.family_invitations")
             .set({ expires_at: sql<Date>`now() - interval '1 minute'` })
-            .where("family_id", "is", null)
             .where("user_id", "in", (eb) =>
               eb
                 .selectFrom("app_public.user_emails")

@@ -376,31 +376,43 @@ function FamilyPage() {
       ) : null}
 
       <section>
-        <h2 className="mb-4 text-xl font-semibold tracking-tight">Pending Invitations</h2>
+        <h2 className="mb-4 text-xl font-semibold tracking-tight">Invitations</h2>
         {!data?.pendingInvitations || data.pendingInvitations.length === 0 ? (
-          <p className="text-muted">No pending invitations.</p>
+          <p className="text-muted">No invitations.</p>
         ) : (
           <div className="grid gap-3">
-            {data.pendingInvitations.map((inv) => (
-              <Card key={inv.id} data-testid={`family-invitation-${inv.id}`}>
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="font-medium">{inv.email ?? "Unknown"}</p>
-                    <p className="text-sm text-muted">
-                      Role: {inv.invited_role} &middot;
-                      {inv.expires_at ? (
-                        <> Expires: {inv.expires_at.toLocaleDateString()}</>
-                      ) : (
-                        " No expiry"
-                      )}
-                    </p>
+            {data.pendingInvitations.map((inv) => {
+              const expired = inv.expires_at != null && inv.expires_at < new Date();
+              return (
+                <Card key={inv.id} data-testid={`family-invitation-${inv.id}`}>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <p className="font-medium">{inv.email ?? "Unknown"}</p>
+                      <p className="text-sm text-muted">
+                        Role: {inv.invited_role} &middot;
+                        {inv.expires_at ? (
+                          <>
+                            {" "}
+                            {expired ? "Expired" : "Expires"}: {inv.expires_at.toLocaleDateString()}
+                          </>
+                        ) : (
+                          " No expiry"
+                        )}
+                      </p>
+                    </div>
+                    {expired ? (
+                      <span className="rounded-full bg-red-500/10 px-2.5 py-0.5 text-xs font-medium text-red-600 dark:text-red-400">
+                        Expired
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-yellow-500/10 px-2.5 py-0.5 text-xs font-medium text-yellow-600 dark:text-yellow-400">
+                        Pending
+                      </span>
+                    )}
                   </div>
-                  <span className="rounded-full bg-yellow-500/10 px-2.5 py-0.5 text-xs font-medium text-yellow-600 dark:text-yellow-400">
-                    Pending
-                  </span>
-                </div>
-              </Card>
-            ))}
+                </Card>
+              );
+            })}
           </div>
         )}
       </section>

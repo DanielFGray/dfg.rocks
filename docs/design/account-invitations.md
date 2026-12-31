@@ -15,7 +15,7 @@ When staff pick a family, the account joins it in the same transaction (`app_pri
 
 ## Family offers
 
-`app_public.invite_to_family(family_id, name, email)` is for the family's owner. An email with no account gets one, as a parent. An email that has one gets the offer only, and the account keeps its role when it joins. The API answers the same way in both cases. Inviting the same person again replaces the offer, and sends an unclaimed account its login link again.
+`app_public.invite_to_family(family_id, name, email)` is for the family's owner. An email with no account gets one, as a parent. An email that has one gets the offer only, and the account keeps its role when it joins. The API answers the same way in both cases. Inviting the same person again replaces the offer, and sends an unclaimed account its login link again. Because each invite sends email, the endpoint is rate limited (`family-invite` in `server/rateLimit.ts`). The family page shows an offer past its expiry as Expired; inviting again replaces it.
 
 The person joins only when they choose Join (`app_public.accept_invitation_to_family`). Decline (`app_public.decline_family_invitation`) deletes the offer. Both read the offer through `app_public.my_join_requests()`, which gives the family's name and the inviter's name and nothing else about the family. The card is at the welcome step of onboarding, which waits for an answer (a parent who added a child first would get a second family), and on the dashboard.
 

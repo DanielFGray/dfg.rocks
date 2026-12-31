@@ -127,6 +127,24 @@ test.describe("account invitations", () => {
     expect(family.name).toBe("Test Household");
   });
 
+  test("the family page calls an expired offer Expired, not Pending", async ({ page, testing }) => {
+    await testing.login({ username: "test_owner", role: "parent", name: "Test Owner" });
+    await testing.seedFamily({ name: "Test Household", slug: "test-household", owner_username: "test_owner" });
+    await loginViaUi(page, "test_owner", "testpassword123");
+    await page.goto("/family");
+    await page.getByTestId("invite-name-input").fill("Test Co Parent");
+    await page.getByTestId("invite-email-input").fill("test-co@test.local");
+    await page.getByTestId("invite-submit").click();
+    const offer = page.getByTestId(/^family-invitation-/);
+    await expect(offer).toContainText("Pending");
+
+    await testing.expireInvitation("test-co@test.local");
+    await page.reload();
+
+    await expect(offer).toContainText("Expired");
+    await expect(offer).not.toContainText("Pending");
+  });
+
   test("declining on the dashboard leaves an existing account out", async ({ page, testing }) => {
     await testing.login({ username: "test_owner", role: "parent", name: "Test Owner" });
     await testing.seedFamily({ name: "Test Household", slug: "test-household", owner_username: "test_owner" });
