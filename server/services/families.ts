@@ -130,7 +130,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
 
       inviteFamilyMember: Effect.fn("Families.inviteFamilyMember")(function* (
         userId: string,
-        email: string,
+        invitee: { readonly name: string; readonly email: string },
       ) {
         const membership = yield* visitor
           .maybe(MembershipIdRow, (k) =>
@@ -151,9 +151,8 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
               eb
                 .fn<unknown>("app_public.invite_to_family", [
                   eb.val(membership.family_id),
-                  eb.val(null),
-                  eb.val(email),
-                  eb.val("parent"),
+                  eb.val(invitee.name),
+                  eb.val(invitee.email.trim()),
                 ])
                 .as("invite_to_family"),
             ),
@@ -297,20 +296,23 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         );
       }),
 
+      /** A QR invitation, shown before the person signs up. Email invitations log in at /invite. */
       invitation: Effect.fn("Families.invitation")(function* (invitationId: string, code: string) {
         const invitation = yield* owner
           .maybe(InvitationDetailRow, (k) =>
             k
               .selectFrom("app_public.family_invitations")
-              .select(["id", "family_id", "code", "email", "invited_role", "expires_at"])
-              .where("id", "=", invitationId),
+              .select(["id", "family_id", "code", "invited_role", "expires_at"])
+              .where("id", "=", invitationId)
+              .where("user_id", "is", null)
+              .where("email", "is", null),
           )
           .pipe(Effect.flatMap(Option.match({
             onNone: () => Effect.fail(new NotFound({ message: "Invitation not found" })),
             onSome: Effect.succeed,
           })));
 
-        if (invitation.code && invitation.code !== code) {
+        if (invitation.code !== code) {
           return yield* new NotFound({ message: "Invalid invitation code" });
         }
 
@@ -332,7 +334,6 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
 
         return {
           ...family,
-          email: invitation.email ?? "",
           invited_role: invitation.invited_role
             ? yield* S.decodeUnknownEffect(FamilyInviteRole)(invitation.invited_role).pipe(Effect.orDie)
             : undefined,
@@ -353,8 +354,10 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
               .maybe(InvitationDetailRow, (k) =>
                 k
                   .selectFrom("app_public.family_invitations")
-                  .select(["id", "family_id", "code", "email", "invited_role", "expires_at"])
+                  .select(["id", "family_id", "code", "invited_role", "expires_at"])
                   .where("id", "=", values.invitationId)
+                  .where("user_id", "is", null)
+                  .where("email", "is", null)
                   .forUpdate(),
               )
               .pipe(Effect.flatMap(Option.match({
@@ -362,7 +365,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
                 onSome: Effect.succeed,
               })));
 
-            if (invitation.code && invitation.code !== (values.code ?? "")) {
+            if (invitation.code !== (values.code ?? "")) {
               return yield* new Denied({ message: "Invalid invitation code" });
             }
 
@@ -370,7 +373,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
               return yield* new Denied({ message: "This invitation has expired" });
             }
 
-            const email = invitation.email || values.email || null;
+            const email = values.email || null;
             if (email) {
               const { sent } = yield* owner.one(LoginLinkRow, (k) =>
                 k.selectNoFrom(
@@ -524,7 +527,6 @@ const InvitationDetailRow = S.Struct({
   id: S.String,
   family_id: S.NullOr(S.String),
   code: S.NullOr(S.String),
-  email: S.NullOr(S.String),
   invited_role: S.NullOr(S.String),
   expires_at: S.NullOr(S.Date),
 });

@@ -97,6 +97,16 @@ describe("rateLimit", () => {
       }),
     );
 
+    it.effect("limits co-parent invites to five per hour per address", () =>
+      Effect.gen(function* () {
+        for (let request = 0; request < 5; request++) {
+          yield* checkRateLimit("family-invite", headers);
+        }
+
+        expectRateLimitError(yield* Effect.exit(checkRateLimit("family-invite", headers)));
+      }),
+    );
+
     it.effect("limits verify-magic-link and verify-email to ten per minute per address", () =>
       Effect.gen(function* () {
         for (let request = 0; request < 10; request++) {
@@ -138,6 +148,11 @@ describe("rateLimit", () => {
           yield* TestClock.adjust(storeTimeout);
 
           expectRateLimitError(yield* Fiber.await(resendFiber));
+
+          const inviteFiber = yield* Effect.forkChild(checkRateLimit("family-invite", headers));
+          yield* TestClock.adjust(storeTimeout);
+
+          expectRateLimitError(yield* Fiber.await(inviteFiber));
         }),
       );
 

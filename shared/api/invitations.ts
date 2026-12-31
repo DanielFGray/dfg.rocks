@@ -5,8 +5,8 @@ import { Csrf, Session, Staff } from "./guards.js";
 import { FamilyInviteRole, SuccessResponse, User } from "../schemas.js";
 
 /**
- * Account invitations: staff create an account for a student or parent, and its email logs
- * them in. Design: docs/design/account-invitations.md.
+ * Invitations: an emailed invitation creates the account and its link logs the person in; a
+ * family's offer to them waits for join or decline. Design: docs/design/account-invitations.md.
  */
 
 export const InviteAccountPayload = S.Struct({
@@ -42,6 +42,14 @@ export const PendingInvitation = S.Struct({
   expires_at: S.NullOr(S.DateFromString),
 });
 export type PendingInvitation = typeof PendingInvitation.Type;
+
+/** A family's offer to the signed-in person, which they answer with join or decline. */
+export const JoinRequest = S.Struct({
+  id: S.String,
+  family_name: S.String,
+  inviter_name: S.NullOr(S.String),
+});
+export type JoinRequest = typeof JoinRequest.Type;
 
 /** An invitation's id, checked before it reaches a uuid column. */
 export const InvitationId = S.String.pipe(S.check(S.isUUID()));
@@ -80,4 +88,26 @@ export const invitationsPublicGroup = HttpApiGroup.make("invitationsPublic")
       success: User,
     }).middleware(Csrf),
   )
+  .prefix("/api");
+
+/** The signed-in person's own family offers. */
+export const joinRequestsGroup = HttpApiGroup.make("joinRequests")
+  .add(
+    HttpApiEndpoint.get("joinRequests", "/join-requests", {
+      success: S.Array(JoinRequest),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("join", "/join-requests/:id/join", {
+      params: S.Struct({ id: InvitationId }),
+      success: SuccessResponse,
+    }).middleware(Csrf),
+  )
+  .add(
+    HttpApiEndpoint.post("decline", "/join-requests/:id/decline", {
+      params: S.Struct({ id: InvitationId }),
+      success: SuccessResponse,
+    }).middleware(Csrf),
+  )
+  .middleware(Session)
   .prefix("/api");

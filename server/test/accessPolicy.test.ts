@@ -240,7 +240,7 @@ describe("access policy for signed-in accounts", () => {
     ).rejects.toMatchObject({ code: "DNIED" });
     await expect(
       asVisitor(sessions.stranger, (c) =>
-        c.query(`select app_public.invite_to_family($1, 'acc_kid')`, [familyId]),
+        c.query(`select app_public.invite_to_family($1, 'Someone', 'someone@test.local')`, [familyId]),
       ),
     ).rejects.toMatchObject({ code: "DNIED" });
   });
@@ -299,9 +299,9 @@ describe("access policy for signed-in accounts", () => {
       "app_public.current_effective_user_id()",
       "app_public.current_user_family_member_ids()",
       "app_public.current_user_id()",
-      "app_public.current_user_invited_family_ids()",
       "app_public.current_user_member_family_ids()",
       "app_public.current_user_role()",
+      "app_public.decline_family_invitation(uuid)",
       "app_public.delete_family(uuid)",
       "app_public.enqueue_prepaid_lesson_generation(uuid)",
       "app_public.family_for_invitation(uuid,text)",
@@ -310,11 +310,12 @@ describe("access policy for signed-in accounts", () => {
       "app_public.forgot_password(citext)",
       "app_public.home_visit_mileage_cents(uuid)",
       "app_public.invite_account(text,citext,app_public.user_role,uuid,text)",
-      "app_public.invite_to_family(uuid,citext,citext,text)",
+      "app_public.invite_to_family(uuid,text,citext)",
       "app_public.is_acting_for_family_student(uuid)",
       "app_public.list_free_members()",
       "app_public.logout()",
       "app_public.make_email_primary(uuid)",
+      "app_public.my_join_requests()",
       "app_public.next_bill_number()",
       "app_public.next_payment_number()",
       "app_public.payer_relation()",

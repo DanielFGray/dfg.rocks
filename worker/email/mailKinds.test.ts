@@ -102,9 +102,13 @@ const jobs: ReadonlyArray<readonly [job: QueuedEmail, expected: string]> = [
     {
       options,
       template: familyInvitation.template,
-      variables: { inviteLink: "https://x.invalid/invite" },
+      variables: {
+        familyName: "Sam Family",
+        inviterName: "Pat",
+        loginLink: "https://x.invalid/dashboard",
+      },
     },
-    "https://x.invalid/invite",
+    "https://x.invalid/dashboard",
   ],
   [
     {

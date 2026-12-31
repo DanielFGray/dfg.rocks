@@ -71,3 +71,36 @@ export const InvitationsPublicApiGroupLive = HttpApiBuilder.group(
       }),
     ),
 );
+
+export const JoinRequestsApiGroupLive = HttpApiBuilder.group(Contract, "joinRequests", (handlers) =>
+  handlers
+    .handle(
+      "joinRequests",
+      Effect.fnUntraced(function* () {
+        const auth = yield* CurrentSession;
+        return yield* Invitations.use((invitations) =>
+          invitations.joinRequests().pipe(withAuthContext(auth.session.id)),
+        );
+      }),
+    )
+    .handle(
+      "join",
+      Effect.fnUntraced(function* ({ params }) {
+        const auth = yield* CurrentSession;
+        yield* Invitations.use((invitations) =>
+          invitations.join(params.id).pipe(withAuthContext(auth.session.id)),
+        );
+        return { success: true as const };
+      }),
+    )
+    .handle(
+      "decline",
+      Effect.fnUntraced(function* ({ params }) {
+        const auth = yield* CurrentSession;
+        yield* Invitations.use((invitations) =>
+          invitations.decline(params.id).pipe(withAuthContext(auth.session.id)),
+        );
+        return { success: true as const };
+      }),
+    ),
+);

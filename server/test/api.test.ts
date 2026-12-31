@@ -665,6 +665,24 @@ describe("DFG Portal API", () => {
         [user.id],
       );
       expect(stored.rows).toEqual([{ role: "student", is_owner: false }]);
+
+      // A stored invitation to an address is not a QR invitation, so its code signs nobody up.
+      const mailed = yield* query(
+        `insert into app_public.family_invitations (family_id, email, code, invited_role)
+         values ($1, 'nri_mailed@test.com', 'nri-mailed', 'parent') returning id`,
+        [family.rows[0].id],
+      );
+      const shown = yield* reqEffect("GET", `/api/invitation/${mailed.rows[0].id}?code=nri-mailed`);
+      expect(shown.status).toBe(404);
+      const taken = yield* reqEffect("POST", `/api/invitation/${mailed.rows[0].id}/accept`, {
+        body: {
+          code: "nri-mailed",
+          username: "nri_intruder",
+          password: "nri_intruder1",
+          name: "Intruder",
+        },
+      });
+      expect(taken.status).toBe(400);
     }),
   );
 

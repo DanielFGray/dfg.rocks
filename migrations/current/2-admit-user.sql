@@ -205,63 +205,6 @@ begin
 end;
 $$ language plpgsql volatile security definer set search_path to pg_catalog, public, pg_temp;
 
-create or replace function app_public.invite_account(
-  p_name text,
-  p_email citext,
-  p_role app_public.user_role,
-  p_family_id uuid default null,
-  p_message text default null
-) returns app_public.users as $$
-declare
-  v_user app_public.users;
-  v_email_id uuid;
-begin
-  if app_public.current_user_role() is null
-    or app_public.current_user_role() not in ('admin', 'teacher') then
-    raise exception 'Only staff can invite people' using errcode = 'DNIED';
-  end if;
-  if (p_role in ('student', 'parent')) is not true then
-    raise exception 'Invite a student or a parent' using errcode = 'DNIED';
-  end if;
-  if coalesce(trim(p_name), '') = '' then
-    raise exception 'A name is required' using errcode = 'DNIED';
-  end if;
-
-  -- Two invitations to one address would both pass the check below without this lock.
-  perform pg_advisory_xact_lock(hashtext(lower(p_email::text)));
-  if exists (select 1 from app_public.user_emails where email = p_email) then
-    raise exception 'An account already uses that email address' using errcode = 'EMTKN';
-  end if;
-
-  v_user := app_private.really_create_user(
-    username => app_private.unique_username(p_name),
-    name => trim(p_name),
-    avatar_url => null,
-    email_is_verified => false
-  );
-  perform app_private.admit_user(v_user.id, p_role);
-  select * into v_user from app_public.users where id = v_user.id;
-
-  -- The invitation goes in before the address, so the address's trigger sees it and sends
-  -- no separate verification email. Its insert trigger queues the invitation email.
-  insert into app_public.family_invitations (user_id, invited_by, message, expires_at)
-    values (v_user.id, app_public.current_user_id(), nullif(trim(p_message), ''), now() + interval '30 days');
-
-  insert into app_public.user_emails (user_id, email) values (v_user.id, p_email)
-    returning id into v_email_id;
-  -- The verification token is a login credential here, so it gets the magic link's length.
-  update app_private.user_email_secrets
-    set verification_token = encode(gen_random_bytes(32), 'hex')
-    where user_email_id = v_email_id;
-
-  if p_family_id is not null then
-    perform app_private.join_family(p_family_id, v_user.id);
-  end if;
-
-  return v_user;
-end;
-$$ language plpgsql volatile security definer set search_path to pg_catalog, public, pg_temp;
-
 /*
  * Refusals that a null role would skip. With no role, `current_user_role() = 'admin'` is null,
  * `if not (null or false) then` does not run, and the function goes on. `is not true` refuses on

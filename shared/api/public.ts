@@ -60,7 +60,6 @@ const InvitationResponse = S.Struct({
   name: S.String,
   description: S.NullishOr(S.String),
   created_at: S.DateFromString,
-  email: S.String,
   invited_role: S.optional(FamilyInviteRole),
 });
 

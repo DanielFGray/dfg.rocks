@@ -71,8 +71,8 @@ type TestingApi = {
     periodEndInDays?: number;
     cancelAtPeriodEnd?: boolean;
   }): Promise<void>;
+  /** A QR invitation; returns its /accept-invite link. */
   seedInvitation(data: {
-    email: string;
     family_slug?: string;
     invited_role?: string;
     expires_at?: string;
@@ -82,7 +82,7 @@ type TestingApi = {
   magicLink(username: string): Promise<string>;
   /** The login link in the account invitation emailed to this address. */
   invitationLink(email: string): Promise<string>;
-  /** Moves the account invitation to this address past its expiry. */
+  /** Moves the invitations of the account with this address past their expiry. */
   expireInvitation(email: string): Promise<void>;
   seedLesson(data: {
     username: string;

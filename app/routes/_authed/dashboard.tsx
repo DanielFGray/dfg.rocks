@@ -5,6 +5,7 @@ import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-q
 import { api } from "../../lib/api.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
 import { dashboardQuery, fetchAuthUser } from "../../lib/queries.js";
+import { JoinRequests } from "../../components/JoinRequests.js";
 import { AdminDashboard } from "../../components/dashboard/AdminDashboard.js";
 import { FreeDashboard } from "../../components/dashboard/FreeDashboard.js";
 import { StudentDashboard } from "../../components/dashboard/StudentDashboard.js";
@@ -84,6 +85,7 @@ function DashboardPage() {
   return (
     <main data-testid="dashboard" className="mx-auto max-w-[1100px] px-5 pt-20 pb-16 md:px-8">
       {user && !user.is_verified ? <EmailVerificationBanner /> : null}
+      <JoinRequests className="mb-6" />
       {search.booked === 1 && (
         <p data-testid="deposit-received" className="mb-6 text-sm text-muted">
           Thanks, your deposit is paid. Once Stripe confirms the payment, usually within a minute,

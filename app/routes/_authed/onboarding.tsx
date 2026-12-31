@@ -1,11 +1,12 @@
 import { Effect } from "effect";
 import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api.js";
 import { getErrorMessage } from "../../lib/errors.js";
 import { useAuth } from "../../lib/hooks/useAuth.js";
 import { authUserQuery } from "../../lib/queries.js";
+import { JoinRequests, joinRequestsQuery } from "../../components/JoinRequests.js";
 import { AddStudentForm } from "../../components/AddStudentForm.js";
 import { InstrumentPicker } from "../../components/onboarding/InstrumentPicker.js";
 import { Button } from "../../components/ui/Button.js";
@@ -48,6 +49,7 @@ function OnboardingPage() {
   ]);
   const [background, setBackground] = useState(state.profile.background);
   const [childName, setChildName] = useState("");
+  const { data: joinRequests } = useQuery(joinRequestsQuery);
 
   const finish = useMutation({
     mutationFn: () =>
@@ -80,6 +82,8 @@ function OnboardingPage() {
           ? "Passwords need at least 8 characters"
           : null;
   const blocked =
+    // Answered before going on: a parent who adds a child first would get a family of their own.
+    (step === "welcome" && joinRequests?.length !== 0) ||
     (step === "account" && accountError !== null) ||
     (step === "instruments" && instrumentsProblem(instruments) !== null) ||
     // A typed student that was never added would be lost: onboarding does not come back.
@@ -193,6 +197,7 @@ function Welcome({ state }: { state: OnboardingState }) {
           ) : null}
         </blockquote>
       ) : null}
+      <JoinRequests />
     </section>
   );
 }

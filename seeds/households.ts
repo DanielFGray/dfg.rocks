@@ -118,11 +118,9 @@ const twoParents = Effect.fn("Seeds.household.twoParents")(function* (context: C
       }),
       row("app_public.family_invitations", {
         family_id: home.id,
-        email: `grandparent_${context.unit}@example.com`,
         code: invited.replaceAll("-", "").slice(0, 14),
         invited_role: "parent",
         invited_by: parent.id,
-        message: "Come and see the recital!",
         expires_at: context.calendar.at(7, 12),
       }),
     ],
