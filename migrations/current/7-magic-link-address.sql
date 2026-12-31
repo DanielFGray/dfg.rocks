@@ -18,10 +18,8 @@ declare
   v_address app_public.user_emails;
   v_token text;
 begin
-  select * into v_address
-    from app_public.user_emails
-    where email = v_email and is_verified;
-  if not found then
+  select * into v_address from app_private.email_proof_address(v_email);
+  if v_address.id is null then
     return; -- silently ignore unknown emails
   end if;
   v_token := encode(gen_random_bytes(32), 'hex');
@@ -60,14 +58,7 @@ begin
           magic_link_token_expires_at = null,
           magic_link_email_id = null
       where user_id = v_secrets.user_id;
-    update app_public.user_emails
-      set
-        is_verified = true,
-        is_primary = is_primary or not exists (
-          select 1 from app_public.user_emails other
-            where other.user_id = user_emails.user_id and other.is_primary
-        )
-      where id = v_secrets.magic_link_email_id and not is_verified;
+    perform app_private.verify_address(v_secrets.magic_link_email_id);
     v_user_id := v_secrets.user_id;
   else
     delete from app_private.sign_in_links
