@@ -58,8 +58,11 @@ begin
           magic_link_token_expires_at = null,
           magic_link_email_id = null
       where user_id = v_secrets.user_id;
-    perform app_private.verify_address(v_secrets.magic_link_email_id);
-    v_user_id := v_secrets.user_id;
+    -- Another account may have verified the address since the mail. The link is then dead.
+    if not app_private.is_taken(v_secrets.magic_link_email_id) then
+      perform app_private.verify_address(v_secrets.magic_link_email_id);
+      v_user_id := v_secrets.user_id;
+    end if;
   else
     delete from app_private.sign_in_links
      where token_hash = encode(digest(v_token, 'sha256'), 'hex')

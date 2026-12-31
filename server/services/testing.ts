@@ -859,15 +859,15 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         return token;
       }),
 
-      /** Requests a magic link to the user's address, as the login page does. */
+      /** Requests a magic link to the user's verified address, as the login page does. */
       seedMagicLink: Effect.fn("Testing.seedMagicLink")(function* (username: string) {
-        const address = yield* owner.one(AddressColumns, (k) =>
+        const address = yield* owner.one(VerifiedAddressColumns, (k) =>
           k
             .selectFrom("app_public.user_emails as email")
             .innerJoin("app_public.users as user", "user.id", "email.user_id")
             .select(["email.email", "user.id"])
             .where("user.username", "=", username)
-            .orderBy("email.is_verified", "desc")
+            .where("email.is_verified", "=", true)
             .orderBy("email.is_primary", "desc")
             .limit(1),
         );
@@ -1005,7 +1005,7 @@ const MaterialNotationColumns = Schema.Struct({
   notation_tracks: Schema.Unknown,
 });
 
-const AddressColumns = Schema.Struct({ id: Schema.String, email: Schema.String });
+const VerifiedAddressColumns = Schema.Struct({ id: Schema.String, email: Schema.String });
 
 const MagicLinkColumns = Schema.Struct({ magic_link_token: Schema.String });
 

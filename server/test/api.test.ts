@@ -447,6 +447,54 @@ describe("DFG Portal API", () => {
   );
 
   it.effect(
+    "claiming: a password reset goes to the unclaimed account, not another holder of the address",
+    Effect.fnUntraced(function* () {
+      const userId = yield* inviteStudent("Claim Holder", "claim-holder@test.com");
+      // Another account's unverified copy. A reset used to take the highest id, so give it that.
+      const copy = yield* sql(
+        `insert into app_public.user_emails (id, user_id, email)
+         select 'ffffffff-ffff-4fff-bfff-ffffffffffff', id, 'claim-holder@test.com'
+           from app_public.users where username = 'admin'`,
+      );
+      expect(copy.rowCount).toBe(1);
+      yield* reqEffect("POST", "/api/forgot-password", {
+        body: { email: "claim-holder@test.com" },
+      });
+      const res = yield* reqEffect("POST", "/api/reset-password", {
+        body: { token: (yield* secretsOf(userId)).reset_password_token, password: "claimed123" },
+      });
+      expect(res.status).toBe(200);
+      expect(yield* meOf(res)).toMatchObject(claimed);
+    }),
+  );
+
+  it.effect(
+    "claiming: a mailed link is dead once another account has verified the address",
+    Effect.fnUntraced(function* () {
+      const email = "claim-taken@test.com";
+      const userId = yield* inviteStudent("Claim Taken", email);
+      yield* reqEffect("POST", "/api/magic-link", { body: { email } });
+      yield* reqEffect("POST", "/api/forgot-password", { body: { email } });
+      const tokens = yield* secretsOf(userId);
+      const holder = yield* sql(
+        `insert into app_public.user_emails (user_id, email, is_verified)
+         select id, $1, true from app_public.users where username = 'admin'`,
+        [email],
+      );
+      expect(holder.rowCount).toBe(1);
+
+      const link = yield* reqEffect("POST", "/api/magic-link/verify", {
+        body: { token: tokens.magic_link_token },
+      });
+      expect(link.status).toBe(400);
+      const reset = yield* reqEffect("POST", "/api/reset-password", {
+        body: { token: tokens.reset_password_token, password: "claimed123" },
+      });
+      expect(reset.status).toBe(400);
+    }),
+  );
+
+  it.effect(
     "claiming: signup with an invited address makes no account and mails a login link",
     Effect.fnUntraced(function* () {
       const userId = yield* inviteStudent("Claim Signup", "claim-signup@test.com");

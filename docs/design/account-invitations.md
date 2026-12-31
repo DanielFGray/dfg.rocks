@@ -32,7 +32,7 @@ Proof of the invited address also claims an unclaimed account: it logs in, verif
 - **Password reset.** Setting a password from the mailed link claims the account.
 - **Signup** (`/accept-invite`, the only form that makes an account with a typed address). It makes no account: it says an invitation exists and mails a login link. The form's family is not joined.
 
-`app_private.email_proof_address` picks the account a proof signs in to: the holder of the verified address, else an unclaimed account. A claimed account, or one with a password or linked login, is never claimed this way.
+`app_private.email_proof_address` picks the account a proof signs in to: the holder of the verified address, else an unclaimed account. A claimed account, or one with a password or linked login, is never claimed this way. A password reset for an address with neither still goes to an unverified holder. A login link or an unclaimed account's reset link is refused once another account has verified its address.
 
 ## Login links
 
