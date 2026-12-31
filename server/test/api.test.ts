@@ -340,6 +340,64 @@ describe("DFG Portal API", () => {
   );
 
   it.effect(
+    "auth: a magic link verifies the address it was sent to, and dies with that address",
+    Effect.fnUntraced(function* () {
+      const query = (sql: string, params: unknown[]) =>
+        Effect.tryPromise(() => testDb.query(sql, params));
+      const created = yield* query(
+        `select id from app_private.really_create_user('magic2', 'Magic Two', null, true, 'magic2@test.com', 'magic123')`,
+        [],
+      );
+      const userId = created.rows[0].id;
+      yield* query(
+        `insert into app_public.user_emails (user_id, email, is_verified)
+         values ($1, 'magic2-sent@test.com', true), ($1, 'magic2-other@test.com', true)`,
+        [userId],
+      );
+      const requestLink = Effect.fnUntraced(function* (email: string) {
+        const sent = yield* reqEffect("POST", "/api/magic-link", { body: { email } });
+        expect(sent.status).toBe(200);
+        const secrets = yield* query(
+          `select magic_link_token from app_private.user_secrets where user_id = $1`,
+          [userId],
+        );
+        return secrets.rows[0].magic_link_token as string;
+      });
+      const follow = (token: string) =>
+        reqEffect("POST", "/api/magic-link/verify", { body: { token } });
+
+      // Only a verified address is mailed, so the addresses lose verification after the send:
+      // what the link verifies then shows which address it proves.
+      const token = yield* requestLink("magic2-sent@test.com");
+      yield* query(
+        `update app_public.user_emails set is_verified = false, is_primary = false where user_id = $1`,
+        [userId],
+      );
+      expect((yield* follow(token)).status).toBe(200);
+      const addresses = yield* query(
+        `select email, is_verified, is_primary from app_public.user_emails where user_id = $1 order by email`,
+        [userId],
+      );
+      expect(addresses.rows).toEqual([
+        { email: "magic2-other@test.com", is_verified: false, is_primary: false },
+        { email: "magic2-sent@test.com", is_verified: true, is_primary: true },
+        { email: "magic2@test.com", is_verified: false, is_primary: false },
+      ]);
+
+      const orphaned = yield* requestLink("magic2-sent@test.com");
+      // An account keeps at least one verified address, so another one is verified first.
+      yield* query(
+        `update app_public.user_emails set is_verified = true where email = 'magic2@test.com'`,
+        [],
+      );
+      yield* query(`delete from app_public.user_emails where email = 'magic2-sent@test.com'`, []);
+      const refused = yield* follow(orphaned);
+      expect(refused.status).toBe(400);
+      expect(getCookie(refused)).toBeNull();
+    }),
+  );
+
+  it.effect(
     "onboarding: a refused answer saves nothing, and a finished account cannot finish again",
     Effect.fnUntraced(function* () {
       const query = (sql: string, params: unknown[]) =>
