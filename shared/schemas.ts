@@ -1,6 +1,6 @@
 import { PaymentHandles } from "./api/paymentHandles.js";
 import * as S from "effect/Schema";
-import { StudentInstrument } from "./studentProfile.js";
+import { StudentInstrument, StudentProfile } from "./studentProfile.js";
 import { ContactMethod } from "./contactOptions.js";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
@@ -480,7 +480,7 @@ export const FreeMember = S.Struct({
 
 export type FreeMember = S.Schema.Type<typeof FreeMember>;
 
-// The person page: any account, with its families and recent lessons. The learner fields are
+// The person page: any account, with its families, profile and recent lessons. The learner fields are
 // empty for a non-student.
 export const PersonDetail = S.Struct({
   ...PersonSummary.fields,
@@ -488,6 +488,7 @@ export const PersonDetail = S.Struct({
   assigned_materials: S.Array(AssignedMaterial),
   families: S.Array(PersonFamily),
   lessons: S.Array(Lesson),
+  profile: StudentProfile,
 });
 
 export type PersonDetail = S.Schema.Type<typeof PersonDetail>;

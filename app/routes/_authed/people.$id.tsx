@@ -21,6 +21,8 @@ import { Modal } from "../../components/ui/Modal.js";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog.js";
 import { EmptyState } from "../../components/ui/EmptyState.js";
 import { HomeAddressCard } from "../../components/students/HomeAddressCard.js";
+import { instrumentName } from "../../components/onboarding/InstrumentPicker.js";
+import { experienceLabels, type StudentProfile } from "../../../shared/studentProfile.js";
 import { StudentRecurringBilling } from "../../components/students/StudentRecurringBilling.js";
 import { EnrollCourseModal } from "../../components/students/EnrollCourseModal.js";
 
@@ -42,6 +44,32 @@ function familyRoleLabel(family: PersonFamily): string {
     family.is_billing_contact ? "Billing contact" : null,
   ].filter((flag): flag is string => flag !== null);
   return flags.length > 0 ? flags.join(" · ") : "Member";
+}
+
+/** What the student told us about themself, at onboarding or later in Settings. */
+function ProfileCard({ profile }: { profile: StudentProfile }) {
+  return (
+    <section className="mb-10" data-testid="person-profile">
+      <h2 className="mb-4 text-xl font-semibold text-primary">Profile</h2>
+      {profile.instruments.length === 0 && profile.background === "" ? (
+        <EmptyState message="Nothing filled in yet." />
+      ) : (
+        <Card>
+          <dl className="flex flex-col gap-2 text-sm">
+            {profile.instruments.map((item) => (
+              <div key={item.instrument} className="flex justify-between gap-3">
+                <dt className="font-semibold text-primary">{instrumentName(item)}</dt>
+                <dd className="shrink-0 text-muted">{experienceLabels[item.experience]}</dd>
+              </div>
+            ))}
+          </dl>
+          {profile.background ? (
+            <p className="mt-3 text-sm whitespace-pre-wrap text-primary">{profile.background}</p>
+          ) : null}
+        </Card>
+      )}
+    </section>
+  );
 }
 
 // Staff open this page. Each admin-only action on it calls an admin endpoint, so the page renders
@@ -239,6 +267,8 @@ function PersonPage() {
           </div>
         )}
       </section>
+
+      {isLearner ? <ProfileCard profile={person.profile} /> : null}
 
       {person.lessons.length > 0 ? (
         <section className="mb-10" data-testid="person-lessons">

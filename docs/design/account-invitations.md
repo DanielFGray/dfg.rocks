@@ -50,7 +50,7 @@ The list's page data is gated by the capability policy to "administer", because 
 
 ## Student profile
 
-Onboarding asks what the student wants to learn. `app_public.student_profiles` holds one row per account with the free-text `background`. `app_public.student_instruments` holds one row per instrument, using the contact form's values (`shared/contactOptions.ts`). An `other` row names the instrument in `other_instrument`. Each row has an experience range: `none`, `under_1_year`, `1_to_3_years`, `3_to_5_years`, `5_to_10_years` or `over_10_years`. The student and staff read and write both tables. Family members only read them, as they read a student's practice.
+Onboarding asks what the student wants to learn. A student edits the answers later in Settings (`PUT /api/me/profile`, the signed-in account only), and staff read them on the person page (`/people/$id`). Saving replaces the whole profile, so an instrument left out is removed. `app_public.student_profiles` holds one row per account with the free-text `background`. `app_public.student_instruments` holds one row per instrument, using the contact form's values (`shared/contactOptions.ts`). An `other` row names the instrument in `other_instrument`. Each row has an experience range: `none`, `under_1_year`, `1_to_3_years`, `3_to_5_years`, `5_to_10_years` or `over_10_years`. The student and staff read and write both tables. Family members only read them, as they read a student's practice.
 
 ## Onboarding
 
@@ -67,4 +67,4 @@ The account step edits name and username and offers a first password when the ac
 
 `app_public.add_my_child(name, instruments)` adds a student to the parent's family together with the student's instruments. A parent with no family gets one named after them, with the parent as owner and billing contact. A parent in more than one family is refused, because the family the child joins is not clear. A child account starts with `onboarded_at` null, so a child who later logs in sees the student steps.
 
-Planned next (epic `ep-a247db`): claiming by login link, Google or password reset; a student inviting the paying parent; deleting unclaimed accounts that parents or students made; the profile in Settings and on the person page.
+Planned next (epic `ep-a247db`): claiming by login link, Google or password reset; a student inviting the paying parent; deleting unclaimed accounts that parents or students made.

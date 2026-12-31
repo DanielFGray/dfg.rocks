@@ -16,6 +16,7 @@ import { Invitations } from "../../server/services/invitations.js";
 import { Materials } from "../../server/services/materials.js";
 import { Messages } from "../../server/services/messages.js";
 import { Lessons } from "../../server/services/lessons.js";
+import { StudentProfiles } from "../../server/services/studentProfiles.js";
 import { Practice } from "../../server/services/practice.js";
 import { Account } from "../../server/services/account.js";
 import { Testimonials } from "../../server/services/testimonials.js";
@@ -506,8 +507,12 @@ export const getSettingsPageData = createServerFn({ method: "GET" }).handler(() 
         const emailsEffect = Account.use((accountService) => accountService.myEmails());
 
         if (!userCan(session.user, "administer")) {
-          const [emails, testimonial] = yield* Effect.all([
+          const [emails, profile, testimonial] = yield* Effect.all([
             emailsEffect,
+            // Only a student has a profile to edit; a parent gives a child's when adding them.
+            session.user.role === "student"
+              ? StudentProfiles.use((profiles) => profiles.read(session.user.id))
+              : Effect.succeed(null),
             Testimonials.use((testimonialService) =>
               testimonialService.testimonial(session.user.id),
             ),
@@ -515,6 +520,7 @@ export const getSettingsPageData = createServerFn({ method: "GET" }).handler(() 
 
           return {
             emails: emails.map(serializeUserEmail),
+            profile,
             testimonial: testimonial ? serializeTestimonial(testimonial) : null,
             gcalStatus: null,
             workingHours: null,
@@ -538,6 +544,7 @@ export const getSettingsPageData = createServerFn({ method: "GET" }).handler(() 
 
         return {
           emails: emails.map(serializeUserEmail),
+          profile: null,
           testimonial: null,
           gcalStatus,
           workingHours,

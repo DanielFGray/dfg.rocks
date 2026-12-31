@@ -87,6 +87,7 @@ import { Courses } from "./services/courses.js";
 import { Families } from "./services/families.js";
 import { Invitations } from "./services/invitations.js";
 import { Onboarding } from "./services/onboarding.js";
+import { StudentProfiles } from "./services/studentProfiles.js";
 import { StaticScores } from "./services/staticScores.js";
 import { Account } from "./services/account.js";
 import { Testimonials } from "./services/testimonials.js";
@@ -210,6 +211,7 @@ const servicesLayer = Layer.mergeAll(
   Families.layer,
   Invitations.layer,
   Onboarding.layer,
+  StudentProfiles.layer,
   Courses.layer,
   Materials.layer,
   Practice.layer,
