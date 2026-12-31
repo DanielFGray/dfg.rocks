@@ -348,7 +348,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
         name: string;
         email?: string;
       }) {
-        return yield* owner.withTransaction(
+        const session = yield* owner.withTransaction(
           Effect.gen(function* () {
             const invitation = yield* owner
               .maybe(InvitationDetailRow, (k) =>
@@ -373,6 +373,17 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
               return yield* new Denied({ message: "This invitation has expired" });
             }
 
+            const email = values.email || null;
+            if (email) {
+              const { sent } = yield* owner.one(LoginLinkRow, (k) =>
+                k.selectNoFrom(
+                  sql<boolean>`app_private.send_invitation_login_link(${email}::citext)`.as("sent"),
+                ),
+              );
+              // Returned, not failed: a failure would roll the queued link back.
+              if (sent) return null;
+            }
+
             const created = yield* owner.one(CreatedUserRow, (k) =>
               k
                 .selectFrom(
@@ -381,7 +392,7 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
                     ${values.name},
                     null,
                     false,
-                    ${values.email || null},
+                    ${email},
                     ${values.password}
                   )`.as("u"),
                 )
@@ -420,6 +431,13 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
             return yield* users.sessionFromUser({ ...user, name: user.name ?? "" });
           }),
         );
+        if (!session) {
+          return yield* new Denied({
+            message:
+              "You already have an invitation for this email address. We sent it a login link: open it to sign in.",
+          });
+        }
+        return session;
       }),
     };
   }),
@@ -428,6 +446,8 @@ export class Families extends Context.Service<Families>()("dfg-rocks/families", 
 }
 
 // Row schemas
+const LoginLinkRow = S.Struct({ sent: S.Boolean });
+
 const ChildRow = S.Struct({
   id: S.String,
   username: S.String,

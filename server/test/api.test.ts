@@ -397,6 +397,172 @@ describe("DFG Portal API", () => {
     }),
   );
 
+  const sql = (text: string, params: unknown[] = []) =>
+    Effect.tryPromise(() => testDb.query(text, params));
+  /** Invites a student as staff do. The account is unclaimed. */
+  const inviteStudent = Effect.fnUntraced(function* (name: string, email: string) {
+    const res = yield* reqEffect("POST", "/api/admin/invitations", {
+      cookie: adminCookie,
+      body: { name, email, role: "student" },
+    });
+    expect(res.status).toBe(200);
+    return (yield* resJson(res)).person.id as string;
+  });
+  const secretsOf = (userId: string) =>
+    sql(
+      `select magic_link_token, reset_password_token from app_private.user_secrets where user_id = $1`,
+      [userId],
+    ).pipe(Effect.map((result) => result.rows[0]));
+  const meOf = Effect.fnUntraced(function* (res: HttpClientResponse.HttpClientResponse) {
+    return yield* resJson(yield* reqEffect("GET", "/api/me", { cookie: getCookie(res)! }));
+  });
+  const claimed = { needsOnboarding: true, user: { role: "student", is_verified: true } };
+
+  it.effect(
+    "claiming: a login link logs an unclaimed account in and starts onboarding",
+    Effect.fnUntraced(function* () {
+      const userId = yield* inviteStudent("Claim Link", "claim-link@test.com");
+      yield* reqEffect("POST", "/api/magic-link", { body: { email: "claim-link@test.com" } });
+      const res = yield* reqEffect("POST", "/api/magic-link/verify", {
+        body: { token: (yield* secretsOf(userId)).magic_link_token },
+      });
+      expect(res.status).toBe(200);
+      expect(yield* meOf(res)).toMatchObject(claimed);
+    }),
+  );
+
+  it.effect(
+    "claiming: a password reset logs an unclaimed account in and starts onboarding",
+    Effect.fnUntraced(function* () {
+      const userId = yield* inviteStudent("Claim Reset", "claim-reset@test.com");
+      yield* reqEffect("POST", "/api/forgot-password", {
+        body: { email: "claim-reset@test.com" },
+      });
+      const res = yield* reqEffect("POST", "/api/reset-password", {
+        body: { token: (yield* secretsOf(userId)).reset_password_token, password: "claimed123" },
+      });
+      expect(res.status).toBe(200);
+      expect(yield* meOf(res)).toMatchObject(claimed);
+    }),
+  );
+
+  it.effect(
+    "claiming: a password reset goes to the unclaimed account, not another holder of the address",
+    Effect.fnUntraced(function* () {
+      const userId = yield* inviteStudent("Claim Holder", "claim-holder@test.com");
+      // Another account's unverified copy. A reset used to take the highest id, so give it that.
+      const copy = yield* sql(
+        `insert into app_public.user_emails (id, user_id, email)
+         select 'ffffffff-ffff-4fff-bfff-ffffffffffff', id, 'claim-holder@test.com'
+           from app_public.users where username = 'admin'`,
+      );
+      expect(copy.rowCount).toBe(1);
+      yield* reqEffect("POST", "/api/forgot-password", {
+        body: { email: "claim-holder@test.com" },
+      });
+      const res = yield* reqEffect("POST", "/api/reset-password", {
+        body: { token: (yield* secretsOf(userId)).reset_password_token, password: "claimed123" },
+      });
+      expect(res.status).toBe(200);
+      expect(yield* meOf(res)).toMatchObject(claimed);
+    }),
+  );
+
+  it.effect(
+    "claiming: a mailed link is dead once another account has verified the address",
+    Effect.fnUntraced(function* () {
+      const email = "claim-taken@test.com";
+      const userId = yield* inviteStudent("Claim Taken", email);
+      yield* reqEffect("POST", "/api/magic-link", { body: { email } });
+      yield* reqEffect("POST", "/api/forgot-password", { body: { email } });
+      const tokens = yield* secretsOf(userId);
+      const holder = yield* sql(
+        `insert into app_public.user_emails (user_id, email, is_verified)
+         select id, $1, true from app_public.users where username = 'admin'`,
+        [email],
+      );
+      expect(holder.rowCount).toBe(1);
+
+      const link = yield* reqEffect("POST", "/api/magic-link/verify", {
+        body: { token: tokens.magic_link_token },
+      });
+      expect(link.status).toBe(400);
+      const reset = yield* reqEffect("POST", "/api/reset-password", {
+        body: { token: tokens.reset_password_token, password: "claimed123" },
+      });
+      expect(reset.status).toBe(400);
+    }),
+  );
+
+  it.effect(
+    "claiming: signup with an invited address makes no account and mails a login link",
+    Effect.fnUntraced(function* () {
+      const userId = yield* inviteStudent("Claim Signup", "claim-signup@test.com");
+      const family = yield* sql(
+        `insert into app_public.families (name, slug) values ('Claim QR', 'claim-qr') returning id`,
+      );
+      const invitation = yield* sql(
+        `insert into app_public.family_invitations (family_id, code, invited_role)
+         values ($1, 'claim-code', 'parent') returning id`,
+        [family.rows[0].id],
+      );
+      const res = yield* reqEffect("POST", `/api/invitation/${invitation.rows[0].id}/accept`, {
+        body: {
+          code: "claim-code",
+          name: "Claim Signup",
+          username: "claim_signup_again",
+          password: "claimed123",
+          email: "claim-signup@test.com",
+        },
+      });
+      expect(res.status).toBe(400);
+      expect((yield* resJson(res)).message).toContain("login link");
+      expect(getCookie(res)).toBeNull();
+      const accounts = yield* sql(
+        `select user_id from app_public.user_emails where email = 'claim-signup@test.com'`,
+      );
+      expect(accounts.rows).toEqual([{ user_id: userId }]);
+      expect((yield* secretsOf(userId)).magic_link_token).toBeTruthy();
+    }),
+  );
+
+  it.effect(
+    "claiming: an invited account with a password or a linked login is never claimed by email",
+    Effect.fnUntraced(function* () {
+      const withPassword = yield* inviteStudent("Has Password", "has-password@test.com");
+      yield* sql(
+        `update app_private.user_secrets set password_hash = crypt('mine12345', gen_salt('bf'))
+          where user_id = $1`,
+        [withPassword],
+      );
+      const withIdentity = yield* inviteStudent("Has Identity", "has-identity@test.com");
+      yield* sql(
+        `insert into app_public.user_authentications (user_id, service, identifier, details)
+         values ($1, 'google', 'claim-has-identity', '{}')`,
+        [withIdentity],
+      );
+
+      for (const [userId, email] of [
+        [withPassword, "has-password@test.com"],
+        [withIdentity, "has-identity@test.com"],
+      ]) {
+        yield* reqEffect("POST", "/api/magic-link", { body: { email } });
+        expect((yield* secretsOf(userId)).magic_link_token).toBeNull();
+
+        yield* reqEffect("POST", "/api/forgot-password", { body: { email } });
+        const reset = yield* reqEffect("POST", "/api/reset-password", {
+          body: { token: (yield* secretsOf(userId)).reset_password_token, password: "other12345" },
+        });
+        expect(reset.status).toBe(200);
+        const address = yield* sql(
+          `select is_verified from app_public.user_emails where user_id = $1`,
+          [userId],
+        );
+        expect(address.rows).toEqual([{ is_verified: false }]);
+      }
+    }),
+  );
+
   it.effect(
     "onboarding: a refused answer saves nothing, and a finished account cannot finish again",
     Effect.fnUntraced(function* () {
