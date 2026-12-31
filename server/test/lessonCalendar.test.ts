@@ -581,7 +581,8 @@ const makeFixture = Effect.gen(function* () {
       billing_model: "monthly_prepaid",
     }),
   );
-  const time = new Date(Date.now() + 365 * 86400000);
+  // The files share one database, so this fixture takes 1 January of its own year.
+  const time = new Date(Date.UTC(new Date().getUTCFullYear() + 6, 0, 1, 12));
   const lesson = yield* owner.one(
     Schema.Struct({ id: Schema.String, gcal_event_id: Schema.NullOr(Schema.String) }),
     (k) =>
