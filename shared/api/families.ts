@@ -63,7 +63,9 @@ const RemoveMemberPayload = S.Struct({
 });
 
 const InviteFamilyMemberPayload = S.Struct({
-  email: S.String,
+  /** Names the account, when the address has none yet. */
+  name: S.String.pipe(S.check(S.isNonEmpty())),
+  email: S.String.pipe(S.check(S.isNonEmpty())),
 });
 
 const SetChildEmailPayload = S.Struct({

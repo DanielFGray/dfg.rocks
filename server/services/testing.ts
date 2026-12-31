@@ -793,7 +793,6 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
       }),
 
       seedInvitation: Effect.fn("Testing.seedInvitation")(function* (values: {
-        email: string;
         familySlug?: string | null;
         invitedRole?: string;
         expiresAt?: Date;
@@ -833,7 +832,6 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
             .insertInto("app_public.family_invitations")
             .values({
               family_id: familyId,
-              email: values.email,
               code,
               invited_role: values.invitedRole ?? "parent",
               ...(values.expiresAt ? { expires_at: values.expiresAt } : {}),

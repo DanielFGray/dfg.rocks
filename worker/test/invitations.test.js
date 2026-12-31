@@ -147,3 +147,75 @@ describe("account invitation email", () => {
     expect(await sendInvite(expired.invitationId, expiredEmail)).toEqual([]);
   });
 });
+
+describe("family offer email", () => {
+  /** A parent who owns a family invites the address, as the family page does. */
+  async function offer(/** @type {string} */ email) {
+    const parent = await pool.query(
+      "select id from app_private.really_create_user($1::citext, 'Parent Pia', null, true, $2::citext, 'testpass')",
+      [`inv_par_${suffix()}`, `inv-par-${suffix()}@example.invalid`],
+    );
+    const parentId = parent.rows[0].id;
+    userIds.push(parentId);
+    await pool.query("update app_public.users set role = 'parent' where id = $1", [parentId]);
+    const family = await pool.query(
+      "insert into app_public.families (slug, name) values ($1, 'Pia Family') returning id",
+      [`pia-${suffix()}`.replaceAll("_", "-")],
+    );
+    await pool.query(
+      "insert into app_public.family_memberships (family_id, user_id, is_owner, is_billing_contact) values ($1, $2, true, true)",
+      [family.rows[0].id, parentId],
+    );
+    const session = await pool.query(
+      "insert into app_private.sessions (user_id) values ($1) returning id",
+      [parentId],
+    );
+    const client = await pool.connect();
+    try {
+      await client.query("begin");
+      await client.query("select set_config('my.session_id', $1, true)", [session.rows[0].id]);
+      await client.query("select app_public.invite_to_family($1, 'Co Cal', $2::citext)", [
+        family.rows[0].id,
+        email,
+      ]);
+      await client.query("commit");
+    } finally {
+      client.release();
+    }
+    const rows = await pool.query(
+      "select i.id, i.family_id, e.user_id from app_public.family_invitations i join app_public.user_emails e on e.user_id = i.user_id where e.email = $1::citext",
+      [email],
+    );
+    userIds.push(rows.rows[0].user_id);
+    return {
+      offerId: rows.rows.find((row) => row.family_id !== null).id,
+      accountId: rows.rows.find((row) => row.family_id === null)?.id,
+    };
+  }
+
+  test("an address with no account gets the login link and no second email", async () => {
+    const email = `inv-${suffix()}@example.invalid`;
+    const { offerId, accountId } = await offer(email);
+    expect(await sendInvite(offerId, email)).toEqual([]);
+    expect(await sendInvite(accountId, email)).toMatchObject([
+      { template: "account_invitation.mjml", variables: { inviterName: "Parent Pia" } },
+    ]);
+  });
+
+  test("someone with an account is asked to log in and answer", async () => {
+    const email = `inv-${suffix()}@example.invalid`;
+    await pool.query(
+      "select app_private.really_create_user($1::citext, 'Has Account', null, true, $2::citext, 'testpass')",
+      [`inv_has_${suffix()}`, email],
+    );
+    const { offerId } = await offer(email);
+    const mail = await sendInvite(offerId, email);
+    expect(mail).toMatchObject([
+      {
+        template: "invitation.mjml",
+        variables: { familyName: "Pia Family", inviterName: "Parent Pia" },
+      },
+    ]);
+    expect(linkIn(mail[0]).pathname).toBe("/dashboard");
+  });
+});

@@ -39,9 +39,14 @@ export const accountActivity = mailKind(
   { notice: true },
 );
 
-export const familyInvitation = mailKind("invitation.mjml", { inviteLink: Schema.String });
+/** A family offer to someone who already has an account: they log in to answer it. */
+export const familyInvitation = mailKind("invitation.mjml", {
+  familyName: Schema.String,
+  inviterName: Schema.String,
+  loginLink: Schema.String,
+});
 
-/** An account staff created: the link logs its owner in. Empty strings mean "not given". */
+/** An account an invitation created: the link logs its owner in. Empty strings mean "not given". */
 export const accountInvitation = mailKind("account_invitation.mjml", {
   inviteeName: Schema.String,
   inviterName: Schema.String,

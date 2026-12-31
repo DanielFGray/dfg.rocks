@@ -71,8 +71,8 @@ type TestingApi = {
     periodEndInDays?: number;
     cancelAtPeriodEnd?: boolean;
   }): Promise<void>;
+  /** A QR invitation; returns its /accept-invite link. */
   seedInvitation(data: {
-    email: string;
     family_slug?: string;
     invited_role?: string;
     expires_at?: string;

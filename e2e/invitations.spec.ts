@@ -101,6 +101,55 @@ test.describe("account invitations", () => {
     expect(me.user).toMatchObject({ username: "Test_Parent_Pat", role: "parent" });
   });
 
+  test("a parent's co-parent invite joins the family only after Join", async ({ page, testing }) => {
+    await testing.login({ username: "test_owner", role: "parent", name: "Test Owner" });
+    await testing.seedFamily({ name: "Test Household", slug: "test-household", owner_username: "test_owner" });
+    await loginViaUi(page, "test_owner", "testpassword123");
+
+    await page.goto("/family");
+    await page.getByTestId("invite-name-input").fill("Test Co Parent");
+    await page.getByTestId("invite-email-input").fill("test-co@test.local");
+    await page.getByTestId("invite-submit").click();
+    await expect(page.getByText("test-co@test.local")).toBeVisible();
+
+    const link = await testing.invitationLink("test-co@test.local");
+    await signOut(page);
+    await page.goto(link);
+    await page.getByTestId("invite-continue").click();
+
+    const requests = page.getByTestId("join-requests");
+    await expect(requests).toContainText("Test Owner invited you to join Test Household");
+    await expect(page.getByTestId("onboarding-next")).toBeDisabled();
+    await requests.getByTestId("join-request-join").click();
+    await expect(requests).toBeHidden();
+    await expect(page.getByTestId("onboarding-next")).toBeEnabled();
+    const family = await (await page.request.get("/api/family")).json();
+    expect(family.name).toBe("Test Household");
+  });
+
+  test("declining on the dashboard leaves an existing account out", async ({ page, testing }) => {
+    await testing.login({ username: "test_owner", role: "parent", name: "Test Owner" });
+    await testing.seedFamily({ name: "Test Household", slug: "test-household", owner_username: "test_owner" });
+    await testing.login({
+      username: "test_other",
+      role: "parent",
+      name: "Other Parent",
+      email: "test-other@test.local",
+    });
+    await loginViaUi(page, "test_owner", "testpassword123");
+    await page.goto("/family");
+    await page.getByTestId("invite-name-input").fill("Other Parent");
+    await page.getByTestId("invite-email-input").fill("test-other@test.local");
+    await page.getByTestId("invite-submit").click();
+    await expect(page.getByText("test-other@test.local")).toBeVisible();
+
+    await signOut(page);
+    await loginViaUi(page, "test_other", "testpassword123");
+    await page.getByTestId("join-request-decline").click();
+    await expect(page.getByTestId("join-requests")).toBeHidden();
+    expect((await page.request.get("/api/family")).status()).toBe(404);
+  });
+
   test("an expired link shows the not-valid page", async ({ page, testing }) => {
     await testing.login();
     await loginViaUi(page, "test_admin", "testpassword123");

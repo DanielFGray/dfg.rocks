@@ -60,7 +60,7 @@ export const FamiliesApiGroupLive = HttpApiBuilder.group(Contract, "families", (
         const auth = yield* CurrentSession;
         yield* Families.use((familyService) =>
           familyService
-            .inviteFamilyMember(auth.user.id, payload.email)
+            .inviteFamilyMember(auth.user.id, payload)
             .pipe(withAuthContext(auth.session.id)),
         );
         return { success: true as const };

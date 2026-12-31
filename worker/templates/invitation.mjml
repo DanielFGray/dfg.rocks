@@ -29,7 +29,7 @@
           padding-bottom="28px"
           padding-top="28px"
         >
-          You've been invited to [[projectName]]!
+          <% if (inviterName) { %>[[inviterName]] invited you<% } else { %>You're invited<% } %> to join [[familyName]]
         </mj-text>
       </mj-column>
     </mj-section>
@@ -37,7 +37,7 @@
     <mj-section mj-class="white-section">
       <mj-column width="100%">
         <mj-text mj-class="text" padding-bottom="10px">
-          Click below to create your account and get started.
+          Log in to [[projectName]] to join or decline.
         </mj-text>
         <mj-button
           mj-class="text"
@@ -47,13 +47,13 @@
           border="none"
           padding="15px 30px"
           border-radius="10px"
-          href="[[inviteLink]]"
+          href="[[loginLink]]"
           font-family="Helvetica"
           padding-left="25px"
           padding-right="25px"
           padding-bottom="20px"
         >
-          Accept Invitation
+          Log in
         </mj-button>
         <mj-text mj-class="small-text" color="#777" padding-bottom="20px">
           If you weren't expecting this invitation, you can safely ignore this email.

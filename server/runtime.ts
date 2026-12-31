@@ -26,7 +26,11 @@ import { CalendarConnectAdminApiGroupLive, CalendarAdminApiGroupLive } from "./a
 import { GuardsLive } from "./api/guards.js";
 import { StudentsAdminApiGroupLive } from "./api/students.js";
 import { PeopleStaffApiGroupLive, PeopleAdminApiGroupLive } from "./api/people.js";
-import { InvitationsStaffApiGroupLive, InvitationsPublicApiGroupLive } from "./api/invitations.js";
+import {
+  InvitationsStaffApiGroupLive,
+  InvitationsPublicApiGroupLive,
+  JoinRequestsApiGroupLive,
+} from "./api/invitations.js";
 import { OnboardingApiGroupLive } from "./api/onboarding.js";
 import { MonthlyBillingAdminApiGroupLive } from "./api/monthlyBilling.js";
 import { PayersAdminApiGroupLive } from "./api/payers.js";
@@ -259,6 +263,7 @@ const GroupHandlersLive = Layer.mergeAll(
   PeopleAdminApiGroupLive,
   InvitationsStaffApiGroupLive,
   InvitationsPublicApiGroupLive,
+  JoinRequestsApiGroupLive,
   OnboardingApiGroupLive,
   StudentsAdminApiGroupLive,
   MonthlyBillingAdminApiGroupLive,

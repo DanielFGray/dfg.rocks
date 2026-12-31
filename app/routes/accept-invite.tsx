@@ -108,15 +108,9 @@ function AcceptInvitePage() {
     );
   }
 
-  const invitedEmail = invitation.email.trim();
-  const emailLocked = invitedEmail.length > 0;
   const invitedRole = invitation.invited_role
     ? invitation.invited_role.charAt(0).toUpperCase() + invitation.invited_role.slice(1)
     : null;
-
-  if (emailLocked && !form.getFieldValue("email")) {
-    form.setFieldValue("email", invitedEmail);
-  }
 
   return (
     <main data-testid="accept-invite-page" className="flex min-h-screen items-center px-4 py-10">
@@ -168,7 +162,6 @@ function AcceptInvitePage() {
           >
             <input type="hidden" name="id" value={id} />
             {code ? <input type="hidden" name="code" value={code} /> : null}
-            {emailLocked ? <input type="hidden" name="email" value={invitedEmail} /> : null}
 
             <form.Field name="name" validators={requiredValidator}>
               {(field) => (
@@ -215,19 +208,12 @@ function AcceptInvitePage() {
                   autoComplete="email"
                   data-testid="accept-invite-email"
                   value={field.state.value}
-                  disabled={emailLocked}
                   onChange={field.handleChange}
                   onBlur={field.handleBlur}
                   error={fieldError(field.state.meta.errors)}
                 />
               )}
             </form.Field>
-
-            {emailLocked ? (
-              <p className="text-xs text-muted">
-                This invitation was sent to {invitedEmail}.
-              </p>
-            ) : null}
 
             <form.Field name="password" validators={passwordValidator}>
               {(field) => (

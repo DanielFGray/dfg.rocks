@@ -1,12 +1,31 @@
 # Account invitations
 
-Staff invite an existing student or parent by name and email. The account exists as soon as the form is sent, so staff can add lessons, rates and bills before the person logs in. The invitation email carries a link that logs the person in once.
+Staff invite an existing student or parent by name and email, and a family's owner invites a co-parent the same way. The account exists as soon as the form is sent, so staff can add lessons, rates and bills before the person logs in. The invitation email carries a link that logs the person in once.
 
 ## Data
 
-An account invitation is a `app_public.family_invitations` row with `family_id` null and `user_id` set to the new account. It holds `invited_by`, the optional `message`, `created_at` and `expires_at` (30 days). A partial unique index allows one per account. A row with a family keeps its old meaning: an offer to join that family.
+An invitation is up to two `app_public.family_invitations` rows, one for each thing it did.
 
-When staff pick a family, the account joins it in the same transaction (`app_private.join_family`, with its rules: a family needs a parent billing contact before it takes a student). The invitation row still has no family.
+- An **account invitation** (`family_id` null, `user_id` the new account) says the invite created this account. It holds `invited_by`, the optional `message`, `created_at` and `expires_at` (30 days). A partial unique index allows one per account. The login link, the unclaimed rule and the staff pending list read this row.
+- A **family offer** (`family_id`, `user_id` and the invited `email`) asks the account to join that family. It is the same row for a new account and an existing one.
+
+Both are separate because an account can have an offer without having been created by an invite, and only an account an invite created may be entered by the link.
+
+When staff pick a family, the account joins it in the same transaction (`app_private.join_family`, with its rules: a family needs a parent billing contact before it takes a student). Staff make no offer.
+
+## Family offers
+
+`app_public.invite_to_family(family_id, name, email)` is for the family's owner. An email with no account gets one, as a parent. An email that has one gets the offer only, and the account keeps its role when it joins. The API answers the same way in both cases. Inviting the same person again replaces the offer, and sends an unclaimed account its login link again.
+
+The person joins only when they choose Join (`app_public.accept_invitation_to_family`). Decline (`app_public.decline_family_invitation`) deletes the offer. Both read the offer through `app_public.my_join_requests()`, which gives the family's name and the inviter's name and nothing else about the family. The card is at the welcome step of onboarding, which waits for an answer (a parent who added a child first would get a second family), and on the dashboard.
+
+Join needs the invited address verified on the joining account: anyone can sign up with another person's address. Following a login link verifies it.
+
+A new account gets one email, the login link. An existing account gets `invitation.mjml`, which asks them to log in and answer.
+
+## QR invitations
+
+A QR invitation (`family_id` and `code`, no account and no email) is the only kind `/accept-invite` serves: the person creates an account there, and joins at once. Email invitations made before accounts were created on send have expired.
 
 ## The secret
 
@@ -19,13 +38,13 @@ The link's secret is the invited address's `app_private.user_email_secrets.verif
 1. `app_public.invite_account(name, email, role, family_id, message)` (staff only) refuses an email that any account holds, verified or not (`EMTKN`). The API looks the holder up first and returns `EmailTaken` with that account, so the form links to it. The function makes a username with `app_private.unique_username`, which also serves OAuth signup. It creates the account, inserts the invitation and then the address. The address trigger sees the invitation and queues no verification email. The invitation insert trigger queues `family_invitations__send_invite`.
 2. The worker task (`Invitations.sendInvitation`) sends `account_invitation.mjml` with a link to `/invite?id=…&token=…`. It sends nothing for an account that is already claimed.
 3. `/invite` reads the invitation in its loader and uses nothing up, because mail scanners fetch links. The Continue button posts to `POST /api/invitations/:id/claim`, which runs `app_private.claim_account_invitation`. That function clears the token, verifies the address and makes it primary when the account has no primary address, and returns the account. The endpoint sets the session cookie. A wrong, expired or used token gets 400.
-4. `app_public.resend_account_invitation(id)` (staff only) works on an unclaimed account. It replaces the token, extends the expiry by 30 days and queues the email again. The old link stops working.
+4. `app_public.resend_account_invitation(id)` (staff only) works on an unclaimed account. It replaces the token, extends the expiry of the account's invitations by 30 days and queues the email again. The old link stops working.
 
 Staff see unclaimed accounts under "Pending invites" on the People page.
 
 ## The free-members list
 
-An account that signed itself up (Google, Apple or password) starts with no role. The People page's "Free members" filter lists those accounts (`app_public.list_free_members`, staff only): sign-up date, the newest linked login or 'password', the newest session row still held (logout deletes it, so null means no session is held now, not that the member never signed in), and the contact-form submissions the member's verified email matches, computed by `lower(email)` and stored nowhere — the submission's address is free text, so the match is context for the admin, never a basis for access. A submission marked spam stays matched and carries its `spam_reason`, the way the inbox labels it. Admin actions on a row: `app_public.admit_free_member` (admit as student or parent, through `app_private.admit_user`), setting a student rate or enrolling (each admits its student), and `app_public.add_family_member` (put the account into a family at once, through `app_private.join_family`, without asking the member, because no invitation exists that an existing account can accept; adding an account to a family it is already in is refused as a conflict). The submissions view links a matched submission to its account.
+An account that signed itself up (Google, Apple or password) starts with no role. The People page's "Free members" filter lists those accounts (`app_public.list_free_members`, staff only): sign-up date, the newest linked login or 'password', the newest session row still held (logout deletes it, so null means no session is held now, not that the member never signed in), and the contact-form submissions the member's verified email matches, computed by `lower(email)` and stored nowhere — the submission's address is free text, so the match is context for the admin, never a basis for access. A submission marked spam stays matched and carries its `spam_reason`, the way the inbox labels it. Admin actions on a row: `app_public.admit_free_member` (admit as student or parent, through `app_private.admit_user`), setting a student rate or enrolling (each admits its student), and `app_public.add_family_member` (put the account into a family at once, through `app_private.join_family`, without asking the member, as an admin's own decision; adding an account to a family it is already in is refused as a conflict). The submissions view links a matched submission to its account.
 
 The list's page data is gated by the capability policy to "administer", because the matched submissions are submissions data: only an admin receives the free-member rows, and a teacher who opens the People page reads the plain account list instead.
 
@@ -44,8 +63,8 @@ The `_authed` layout sends a person who needs onboarding to `/onboarding` from e
 
 The account step edits name and username and offers a first password when the account has none. A password needs at least 8 characters.
 
-`POST /api/onboarding/finish` saves the answers in one visitor transaction: the name and username, the first password (`app_public.set_initial_password`, which never replaces a password), the student profile, then `app_public.finish_onboarding()`. A refused answer, such as a taken username, saves nothing. The endpoint refuses an account that has finished onboarding; such an account edits itself in Settings. The welcome step reads the account invitation as the visitor: the invited person may read their own.
+`POST /api/onboarding/finish` saves the answers in one visitor transaction: the name and username, the first password (`app_public.set_initial_password`, which never replaces a password), the student profile, then `app_public.finish_onboarding()`. A refused answer, such as a taken username, saves nothing. The endpoint refuses an account that has finished onboarding; such an account edits itself in Settings. The welcome step reads the account invitation as the visitor: the invited person may read their own. It also shows any family offer (see Family offers).
 
 `app_public.add_my_child(name, instruments)` adds a student to the parent's family together with the student's instruments. A parent with no family gets one named after them, with the parent as owner and billing contact. A parent in more than one family is refused, because the family the child joins is not clear. A child account starts with `onboarded_at` null, so a child who later logs in sees the student steps.
 
-Planned next (epic `ep-a247db`): claiming by login link, Google or password reset; parent and student invites with Join/Decline; deleting unclaimed accounts that parents or students made; the profile in Settings and on the person page.
+Planned next (epic `ep-a247db`): claiming by login link, Google or password reset; a student inviting the paying parent; deleting unclaimed accounts that parents or students made; the profile in Settings and on the person page.

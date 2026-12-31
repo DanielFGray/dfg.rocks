@@ -3,7 +3,7 @@ import { test, expect, loginViaUi } from "./helpers.js";
 test.describe("account link flows", () => {
   test("accept invite page creates an account", async ({ page, testing }) => {
     await testing.login();
-    const inviteUrl = await testing.seedInvitation({ email: "new-parent@test.local" });
+    const inviteUrl = await testing.seedInvitation({});
 
     await page.goto(inviteUrl);
     await page.waitForLoadState("networkidle");
@@ -13,6 +13,7 @@ test.describe("account link flows", () => {
 
     await page.getByTestId("accept-invite-name").fill("New Parent");
     await page.getByTestId("accept-invite-username").fill("test_new_parent");
+    await page.getByTestId("accept-invite-email").fill("new-parent@test.local");
     await page.getByTestId("accept-invite-password").fill("testpassword123");
 
     await page.getByTestId("accept-invite-submit").click();

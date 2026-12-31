@@ -128,7 +128,6 @@ const TestingPayBillQuery = S.Struct({
 });
 
 const TestingSeedInvitationQuery = S.Struct({
-  email: S.String,
   family_slug: S.optional(S.String),
   invited_role: S.optional(FamilyInviteRole),
   expires_at: S.optional(S.String),
@@ -463,7 +462,6 @@ export const TestingApiGroupLive = HttpApiBuilder.group(testingApi, "testing", (
       Effect.fnUntraced(function* ({ query }) {
         const invitation = yield* Testing.use((testingService) =>
           testingService.seedInvitation({
-            email: query.email,
             familySlug: query.family_slug,
             invitedRole: query.invited_role,
             expiresAt: query.expires_at ? new Date(query.expires_at) : undefined,

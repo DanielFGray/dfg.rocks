@@ -16,8 +16,8 @@ const visitor = visitorDb<PublicDB>();
 
 /**
  * Invitations and their email. An account invitation (a family_invitations row with no family)
- * belongs to an account staff created; following its link verifies the address and logs in. A
- * row with a family offers to join that family. Design: docs/design/account-invitations.md.
+ * belongs to an account an invitation created; following its link verifies the address and logs
+ * in. A row with a family offers to join that family. Design: docs/design/account-invitations.md.
  */
 export class Invitations extends Context.Service<Invitations>()("dfg-rocks/invitations", {
   make: Effect.gen(function* () {
@@ -64,37 +64,44 @@ export class Invitations extends Context.Service<Invitations>()("dfg-rocks/invit
             .where("secret.verification_token", "is not", null),
       );
 
-    const sendFamilyInvitation = Effect.fnUntraced(function* (id: string) {
-      const invitation = yield* owner.maybe(
-        FamilyInviteRow,
-        (k) =>
-          k
-            .selectFrom("app_public.family_invitations as invitation")
-            .leftJoinLateral(
-              (eb) =>
-                eb
-                  .selectFrom("app_public.user_emails")
-                  .select("email")
-                  .whereRef("user_id", "=", "invitation.user_id")
-                  .orderBy("is_primary", "desc")
-                  .orderBy("is_verified", "desc")
-                  .limit(1)
-                  .as("address"),
-              (join) => join.onTrue(),
-            )
-            .select((eb) => [
-              "invitation.code",
-              eb.fn.coalesce("invitation.email", "address.email").as("email"),
-            ])
-            .where("invitation.id", "=", id),
+    /**
+     * Tells someone who already has an account that a family offer waits for them. A QR
+     * invitation has no account, and an unclaimed account's login link is its notice.
+     */
+    const sendFamilyOffer = Effect.fnUntraced(function* (id: string) {
+      const offer = yield* owner.maybe(FamilyOfferRow, (k) =>
+        k
+          .selectFrom("app_public.family_invitations as invitation")
+          .innerJoin("app_public.users as invitee", "invitee.id", "invitation.user_id")
+          .innerJoin("app_public.families as family", "family.id", "invitation.family_id")
+          .leftJoin("app_public.users as inviter", "inviter.id", "invitation.invited_by")
+          .select(["invitation.email", "family.name as family_name", "inviter.name as inviter_name"])
+          .where("invitation.id", "=", id)
+          .where((eb) =>
+            eb.or([
+              eb("invitee.is_verified", "=", true),
+              eb.not(
+                eb.exists(
+                  eb
+                    .selectFrom("app_public.family_invitations as account")
+                    .select("account.id")
+                    .whereRef("account.user_id", "=", "invitee.id")
+                    .where("account.family_id", "is", null),
+                ),
+              ),
+            ]),
+          ),
       );
-      if (Option.isNone(invitation) || !invitation.value.email) return;
-      const query = new URLSearchParams({ id });
-      if (invitation.value.code) query.set("code", invitation.value.code);
+      if (Option.isNone(offer) || !offer.value.email) return;
+      const { email, family_name, inviter_name } = offer.value;
       yield* addJob("send_email", {
-        options: { to: invitation.value.email, subject: "You've been invited to DFG Portal" },
+        options: { to: email, subject: `You're invited to join ${family_name} on DFG Portal` },
         template: "invitation.mjml",
-        variables: { inviteLink: `${yield* rootUrl}/accept-invite?${query}` },
+        variables: {
+          familyName: family_name,
+          inviterName: inviter_name ?? "",
+          loginLink: new URL("/dashboard", yield* rootUrl).toString(),
+        },
       });
     });
 
@@ -114,7 +121,7 @@ export class Invitations extends Context.Service<Invitations>()("dfg-rocks/invit
                 .where("family_id", "is", null),
           ),
         );
-        if (!isAccount) return yield* sendFamilyInvitation(id);
+        if (!isAccount) return yield* sendFamilyOffer(id);
         const mail = yield* accountInvitationMail(id);
         if (Option.isNone(mail))
           return yield* Effect.logInfo("Invitation already claimed or expired");
@@ -212,6 +219,33 @@ export class Invitations extends Context.Service<Invitations>()("dfg-rocks/invit
         );
       }),
 
+      /** The family offers waiting for the signed-in person's answer. */
+      joinRequests: Effect.fn("Invitations.joinRequests")(function* () {
+        return yield* visitor.all(JoinRequestRow, (k) =>
+          k
+            .selectFrom(
+              sql<typeof JoinRequestRow.Type>`app_public.my_join_requests()`.as("request"),
+            )
+            .selectAll(),
+        );
+      }),
+
+      join: Effect.fn("Invitations.join")(function* (id: string) {
+        yield* visitor.exec((k) =>
+          k.selectNoFrom((eb) =>
+            eb.fn<unknown>("app_public.accept_invitation_to_family", [eb.val(id)]).as("join"),
+          ),
+        );
+      }),
+
+      decline: Effect.fn("Invitations.decline")(function* (id: string) {
+        yield* visitor.exec((k) =>
+          k.selectNoFrom((eb) =>
+            eb.fn<unknown>("app_public.decline_family_invitation", [eb.val(id)]).as("decline"),
+          ),
+        );
+      }),
+
       resendInvitation: Effect.fn("Invitations.resendInvitation")(function* (id: string) {
         yield* visitor.exec((k) =>
           k.selectNoFrom((eb) =>
@@ -273,9 +307,16 @@ const AccountInvitationMailRow = Schema.Struct({
   message: Schema.NullOr(Schema.String),
 });
 
-const FamilyInviteRow = Schema.Struct({
-  code: Schema.NullOr(Schema.String),
+const FamilyOfferRow = Schema.Struct({
   email: Schema.NullOr(Schema.String),
+  family_name: Schema.String,
+  inviter_name: Schema.NullOr(Schema.String),
+});
+
+const JoinRequestRow = Schema.Struct({
+  id: Schema.String,
+  family_name: Schema.String,
+  inviter_name: Schema.NullOr(Schema.String),
 });
 
 const IdRow = Schema.Struct({

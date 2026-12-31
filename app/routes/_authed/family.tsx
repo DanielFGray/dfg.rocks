@@ -23,6 +23,7 @@ export const Route = createFileRoute("/_authed/family")({
 function FamilyPage() {
   const { user, can, isParent } = useAuth();
   const queryClient = useQueryClient();
+  const [inviteName, setInviteName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [childEmail, setChildEmail] = useState<string>("");
@@ -46,9 +47,10 @@ function FamilyPage() {
   });
 
   const inviteMutation = useMutation({
-    mutationFn: (email: string) =>
-      Effect.runPromise(api.families.inviteFamilyMember({ payload: { email } })),
+    mutationFn: (payload: { name: string; email: string }) =>
+      Effect.runPromise(api.families.inviteFamilyMember({ payload })),
     onSuccess: () => {
+      setInviteName("");
       setInviteEmail("");
       setInviteError(null);
       queryClient.invalidateQueries({ queryKey: ["family"] });
@@ -332,7 +334,20 @@ function FamilyPage() {
         <section className="mb-8">
           <h2 className="mb-4 text-xl font-semibold tracking-tight">Invite Co-Parent</h2>
           <Card>
-            <div className="flex items-end gap-3">
+            <p className="mb-4 text-sm text-muted">
+              We email them an invitation. They join the family when they accept it.
+            </p>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <div className="flex-1">
+                <Input
+                  id="invite-name"
+                  name="invite-name"
+                  label="Name"
+                  value={inviteName}
+                  onChange={setInviteName}
+                  data-testid="invite-name-input"
+                />
+              </div>
               <div className="flex-1">
                 <Input
                   id="invite-email"
@@ -348,8 +363,10 @@ function FamilyPage() {
               </div>
               <Button
                 data-testid="invite-submit"
-                disabled={!inviteEmail.trim() || inviteMutation.isPending}
-                onClick={() => inviteMutation.mutate(inviteEmail.trim())}
+                disabled={!inviteName.trim() || !inviteEmail.trim() || inviteMutation.isPending}
+                onClick={() =>
+                  inviteMutation.mutate({ name: inviteName.trim(), email: inviteEmail.trim() })
+                }
               >
                 {inviteMutation.isPending ? "Sending..." : "Send Invite"}
               </Button>

@@ -441,6 +441,21 @@ describe("DFG Portal API", () => {
         [user.id],
       );
       expect(stored.rows).toEqual([{ role: "student", is_owner: false }]);
+
+      // An offer made to an account has no code. It is not a QR invitation, so its id alone
+      // signs nobody up.
+      const offer = yield* query(
+        `insert into app_public.family_invitations (family_id, user_id, invited_role)
+         select $1, id, 'parent' from app_public.users where username = 'nri_payer'
+         returning id`,
+        [family.rows[0].id],
+      );
+      const shown = yield* reqEffect("GET", `/api/invitation/${offer.rows[0].id}`);
+      expect(shown.status).toBe(404);
+      const taken = yield* reqEffect("POST", `/api/invitation/${offer.rows[0].id}/accept`, {
+        body: { username: "nri_intruder", password: "nri_intruder1", name: "Intruder" },
+      });
+      expect(taken.status).toBe(400);
     }),
   );
 
