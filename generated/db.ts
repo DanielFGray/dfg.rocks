@@ -159,6 +159,10 @@ export interface AppPrivateUserSecrets {
   first_failed_password_attempt: Timestamp | null;
   first_failed_reset_password_attempt: Timestamp | null;
   last_login_at: Generated<Timestamp>;
+  /**
+   * The address magic_link_token was mailed to. Null once that address is removed, which ends the link.
+   */
+  magic_link_email_id: string | null;
   magic_link_token: string | null;
   magic_link_token_expires_at: Timestamp | null;
   messages_emailed_until: Generated<Timestamp>;

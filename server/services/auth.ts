@@ -269,8 +269,6 @@ export class Auth extends Context.Service<Auth>()("dfg-rocks/auth", {
               ),
               () => new Denied({ message: "Invalid or expired magic link" }),
             );
-            // generate_magic_link only mails a verified address, so the account is already
-            // verified. The user's other addresses stay as they are: this link proves none of them.
             return yield* users.sessionFromUser({ ...user, name: user.name ?? "" });
           }),
         );

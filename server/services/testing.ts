@@ -859,20 +859,33 @@ export class Testing extends Context.Service<Testing>()("dfg-rocks/testing", {
         return token;
       }),
 
-      /** Makes a 15-minute magic link token for the user, as the login page's request would. */
+      /** Requests a magic link to the user's verified address, as the login page does. */
       seedMagicLink: Effect.fn("Testing.seedMagicLink")(function* (username: string) {
-        const user = yield* queries.userIdByUsername(username);
-        const token = crypto.randomBytes(16).toString("hex");
-        yield* owner.exec((k) =>
+        const address = yield* owner.one(VerifiedAddressColumns, (k) =>
           k
-            .updateTable("app_private.user_secrets")
-            .set({
-              magic_link_token: token,
-              magic_link_token_expires_at: sql<Date>`now() + interval '15 minutes'`,
-            })
-            .where("user_id", "=", user.id),
+            .selectFrom("app_public.user_emails as email")
+            .innerJoin("app_public.users as user", "user.id", "email.user_id")
+            .select(["email.email", "user.id"])
+            .where("user.username", "=", username)
+            .where("email.is_verified", "=", true)
+            .orderBy("email.is_primary", "desc")
+            .limit(1),
         );
-        return token;
+        yield* owner.exec((k) =>
+          k.selectNoFrom(
+            sql`app_private.generate_magic_link(${address.email}::citext)`.as(
+              "generate_magic_link",
+            ),
+          ),
+        );
+        const secrets = yield* owner.one(MagicLinkColumns, (k) =>
+          k
+            .selectFrom("app_private.user_secrets")
+            .select("magic_link_token")
+            .where("user_id", "=", address.id)
+            .$narrowType<{ magic_link_token: string }>(),
+        );
+        return secrets.magic_link_token;
       }),
 
       /** The link the invitation email to this address carries, as the worker would build it. */
@@ -991,6 +1004,10 @@ const MaterialNotationColumns = Schema.Struct({
   id: Schema.String,
   notation_tracks: Schema.Unknown,
 });
+
+const VerifiedAddressColumns = Schema.Struct({ id: Schema.String, email: Schema.String });
+
+const MagicLinkColumns = Schema.Struct({ magic_link_token: Schema.String });
 
 const InvitationLinkColumns = Schema.Struct({
   id: Schema.String,
