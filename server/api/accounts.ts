@@ -7,6 +7,7 @@ import { Contract } from "../../shared/httpApi.js";
 import { CurrentSession } from "../../shared/api/guards.js";
 import { Account } from "../services/account.js";
 import { Sessions } from "../services/sessions.js";
+import { StudentProfiles } from "../services/studentProfiles.js";
 import { expireSessionCookie } from "./raw.js";
 import { Forbidden } from "@danielfgray/stompbox/http";
 import { Denied } from "../../shared/api/errors.js";
@@ -86,6 +87,16 @@ export const AccountsApiGroupLive = HttpApiBuilder.group(Contract, "accounts", (
         const auth = yield* CurrentSession;
         yield* Account.use((accountService) =>
           accountService.resendEmailVerification(params.id).pipe(withAuthContext(auth.session.id)),
+        );
+        return { success: true as const };
+      }),
+    )
+    .handle(
+      "saveMyProfile",
+      Effect.fnUntraced(function* ({ payload }) {
+        const auth = yield* CurrentSession;
+        yield* StudentProfiles.use((profiles) =>
+          profiles.save(auth.user.id, payload).pipe(withAuthContext(auth.session.id)),
         );
         return { success: true as const };
       }),

@@ -1,4 +1,4 @@
-/** The answers a student profile holds. migrations/current/2-student-profiles.sql checks the same values. */
+/** The answers a student profile holds. The student_profiles migration checks the same values. */
 import { Schema as S } from "effect";
 import { ContactInstrument } from "./contactOptions.js";
 
@@ -30,6 +30,15 @@ export const StudentInstrument = S.Struct({
   other_instrument: S.optional(S.NullOr(S.String.pipe(S.check(S.isMaxLength(100))))),
 });
 export type StudentInstrument = typeof StudentInstrument.Type;
+
+/** Why these instruments cannot be sent yet, in words for the person; null when they can. */
+export function instrumentsProblem(instruments: readonly StudentInstrument[]): string | null {
+  const other = instruments.find((item) => item.instrument === "other");
+  if (!other) return null;
+  const name = other.other_instrument ?? "";
+  if (name.trim() === "") return "Name your other instrument.";
+  return name.length > 100 ? "Keep the instrument name to 100 characters." : null;
+}
 
 export const StudentProfile = S.Struct({
   background: S.String.pipe(S.check(S.isMaxLength(4000))),
