@@ -7,6 +7,7 @@ import { Families } from "../services/families.js";
 import { Sessions } from "../services/sessions.js";
 import { Forbidden } from "@danielfgray/stompbox/http";
 import { Denied } from "../../shared/api/errors.js";
+import { checkRateLimit } from "../rateLimit.js";
 
 export const FamiliesApiGroupLive = HttpApiBuilder.group(Contract, "families", (handlers) =>
   handlers
@@ -56,7 +57,8 @@ export const FamiliesApiGroupLive = HttpApiBuilder.group(Contract, "families", (
     )
     .handle(
       "inviteFamilyMember",
-      Effect.fnUntraced(function* ({ payload }) {
+      Effect.fnUntraced(function* ({ request, payload }) {
+        yield* checkRateLimit("family-invite", request.headers);
         const auth = yield* CurrentSession;
         yield* Families.use((familyService) =>
           familyService
